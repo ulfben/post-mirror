@@ -11,7 +11,10 @@ for version in "${versions[@]}"; do
     docker run --rm -v "$PWD:$PWD" -w "$PWD" "php:${version}-cli" sh -eu -c '
         count=0
         for file in $(find plugin/post-mirror tests -name "*.php" | sort); do
-            php -l "$file" >/dev/null
+            if ! output=$(php -l "$file" 2>&1); then
+                printf "%s\n" "$output" >&2
+                exit 1
+            fi
             count=$((count + 1))
         done
         echo "OK $count files on PHP $(php -r "echo PHP_VERSION;")"
