@@ -189,14 +189,24 @@ function pmir_route_prepare($request) {
 function pmir_route_images($request) {
     global $wpdb;
     $body = $request->get_json_params();
-    if (!is_array($body) || !is_array($body['results'] ?? null)) {
+    if (!is_array($body) || !is_array($body['results'] ?? null)
+        || ($body['results'] !== [] && array_is_list($body['results']))) {
         return pmir_bad_request('Expected a LinkedIn batch images response with results');
+    }
+    $errors = $body['errors'] ?? [];
+    if ($errors === null) {
+        $errors = [];
+    }
+    if (!is_array($errors) || ($errors !== [] && array_is_list($errors))) {
+        return pmir_bad_request('Expected a LinkedIn image error map');
     }
     $supplied = $unavailable = 0;
     $rejected = [];
+    $answered = [];
     $now = time();
     foreach ($body['results'] as $urn => $image) {
         $urn = (string) $urn;
+        $answered[$urn] = true;
         if (!preg_match(PMIR_IMAGE_URN, $urn) || !is_array($image) || ($image['id'] ?? null) !== $urn) {
             $rejected[] = ['id' => $urn, 'reason' => 'Image result is invalid'];
             continue;
@@ -210,25 +220,31 @@ function pmir_route_images($request) {
                 continue;
             }
             $wpdb->query($wpdb->prepare(
-                "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1 WHERE urn = %s AND attachment_id IS NULL",
+                "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
+                 WHERE urn = %s AND attachment_id IS NULL
+                   AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
                 $urn
             ));
             continue;
         }
-        $expires = isset($image['downloadUrlExpiresAt']) ? intdiv((int) $image['downloadUrlExpiresAt'], 1000) : $now + 600;
-        if (!pmir_valid_download_url($image['downloadUrl'] ?? null) || $expires <= $now + 30) {
+        $url = $image['downloadUrl'] ?? null;
+        $expires = pmir_image_expiry($image['downloadUrlExpiresAt'] ?? null, $now);
+        if (!is_string($url) || !pmir_valid_download_url($url) || $expires === null) {
             $unavailable++;
             $rejected[] = ['id' => $urn, 'reason' => 'Image download URL is invalid or expired'];
             $wpdb->query($wpdb->prepare(
-                "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1 WHERE urn = %s AND attachment_id IS NULL",
+                "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
+                 WHERE urn = %s AND attachment_id IS NULL
+                   AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
                 $urn
             ));
         } else {
+            $alt = is_string($image['altText'] ?? null) ? $image['altText'] : '';
             $changed = (int) $wpdb->query($wpdb->prepare(
                 "UPDATE {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
-                 SET i.url = %s, i.expires = %d, i.unavailable = 0
+                 SET i.url = %s, i.expires = %d, i.alt = %s, i.unavailable = 0
                  WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state = 'pending'",
-                $image['downloadUrl'], $expires, $urn
+                $url, $expires, $alt, $urn
             ));
             $supplied += $changed;
             if ($changed > 0) {
@@ -246,11 +262,39 @@ function pmir_route_images($request) {
             }
         }
     }
+    foreach ($errors as $urn => $error) {
+        $urn = (string) $urn;
+        if (isset($answered[$urn])) {
+            continue;
+        }
+        $status = is_array($error) && array_key_exists('status', $error) ? $error['status'] : null;
+        $reason = $status !== null
+            ? 'LinkedIn reported status ' . pmir_scalar_text($status)
+            : 'LinkedIn image lookup failed';
+        $rejected[] = ['id' => $urn, 'reason' => $reason];
+        if (!preg_match(PMIR_IMAGE_URN, $urn)) {
+            continue;
+        }
+        if (pmir_transient_image_status($status)) {
+            pmir_defer_transient_image($urn, $status, $now);
+            continue;
+        }
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
+             WHERE urn = %s AND attachment_id IS NULL
+               AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
+            $urn
+        ));
+    }
     $wpdb->query("UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
         SET j.state = 'blocked', j.error = 'LinkedIn keeps reporting an image as unavailable'
         WHERE j.state = 'pending' AND i.unavailable >= 3");
     pmir_kick(true);
-    return ['supplied_references' => $supplied, 'unavailable_images' => $unavailable, 'rejected' => $rejected];
+    return [
+        'supplied_references' => $supplied,
+        'unavailable_images' => $unavailable + count($errors),
+        'rejected' => $rejected,
+    ];
 }
 
 function pmir_route_status() {

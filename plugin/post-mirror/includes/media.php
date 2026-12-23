@@ -14,15 +14,59 @@ function pmir_valid_download_url($url) {
         && preg_match('/\.licdn(-ei)?\.com$/D', $parts['host'] ?? '');
 }
 
+const PMIR_IMAGE_URL_MIN_LIFETIME = 30;
+const PMIR_IMAGE_URL_MAX_LIFETIME = 365 * 24 * 60 * 60;
+const PMIR_IMAGE_URL_DEFAULT_LIFETIME = 600;
+
+/** A status value as Python's f-string prints it. */
+function pmir_scalar_text($value) {
+    if (is_bool($value)) {
+        return $value ? 'True' : 'False';
+    }
+    if (is_float($value)) {
+        if (!is_finite($value)) {
+            return is_nan($value) ? 'nan' : ($value > 0 ? 'inf' : '-inf');
+        }
+        if (floor($value) === $value && abs($value) < 1e16) {
+            return sprintf('%.1f', $value);
+        }
+        return (string) $value;
+    }
+    if (is_int($value) || is_string($value)) {
+        return (string) $value;
+    }
+    if ($value === []) {
+        return '[]';
+    }
+    return '';
+}
+
 /** The status as LinkedIn's reason text prints it. */
 function pmir_image_status_text($status) {
     if ($status === null || $status === false || $status === '' || $status === 0 || $status === 0.0 || $status === []) {
         return 'UNKNOWN';
     }
-    if (is_bool($status)) {
-        return $status ? 'True' : 'UNKNOWN';
+    $text = pmir_scalar_text($status);
+    return $text !== '' ? $text : 'UNKNOWN';
+}
+
+/** Convert LinkedIn's millisecond expiry to seconds, or null when invalid. */
+function pmir_image_expiry($value, $now) {
+    $now = (int) $now;
+    if ($value === null) {
+        return $now + PMIR_IMAGE_URL_DEFAULT_LIFETIME;
     }
-    return is_scalar($status) ? (string) $status : 'UNKNOWN';
+    if (is_bool($value) || (!is_int($value) && !is_float($value))) {
+        return null;
+    }
+    if (is_float($value) && (!is_finite($value) || $value >= PHP_INT_MAX || $value <= PHP_INT_MIN)) {
+        return null;
+    }
+    $expires = intdiv((int) $value, 1000);
+    if (!($expires > $now + PMIR_IMAGE_URL_MIN_LIFETIME && $expires <= $now + PMIR_IMAGE_URL_MAX_LIFETIME)) {
+        return null;
+    }
+    return $expires;
 }
 
 /** Whether an image status asks for a later retry rather than blocking the post. */
