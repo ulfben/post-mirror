@@ -26,6 +26,7 @@ require_once __DIR__ . '/includes/text.php';
 require_once __DIR__ . '/includes/model.php';
 require_once __DIR__ . '/includes/render.php';
 require_once __DIR__ . '/includes/links.php';
+require_once __DIR__ . '/includes/admin.php';
 
 // --- Setup ------------------------------------------------------------------
 
@@ -51,23 +52,12 @@ add_filter('cron_schedules', function ($schedules) {
 // The safety net: WP-Cron resumes work when a chained request was lost.
 add_action('pmir_tick', 'pmir_work');
 
-// Tell administrators when work is stuck.
-add_action('admin_notices', function () {
-    if (!current_user_can('manage_options')) {
-        return;
-    }
-    $health = pmir_health();
-    if (!$health['messages']) {
-        return;
-    }
-    $url = admin_url('options-general.php?page=post-mirror');
-    echo '<div class="notice notice-error"><p><strong>' . esc_html('Post Mirror') . '</strong></p>';
-    foreach ($health['messages'] as $message) {
-        echo '<p>' . esc_html($message) . ' <a href="' . esc_url($url) . '">'
-            . esc_html('Open Post Mirror settings') . '</a></p>';
-    }
-    echo '</div>';
-});
+add_action('admin_menu', 'pmir_admin_menu');
+add_action('admin_notices', 'pmir_admin_notice');
+add_action('admin_post_pmir_save_settings', 'pmir_handle_save_settings');
+add_action('admin_post_pmir_new_token', 'pmir_handle_new_token');
+add_action('admin_post_pmir_check_reachability', 'pmir_handle_check_reachability');
+add_action('admin_post_pmir_retry', 'pmir_handle_retry');
 
 // --- Endpoints --------------------------------------------------------------
 
@@ -757,6 +747,20 @@ function pmir_create_post($job) {
     $done = wp_update_post(['ID' => $id, 'post_status' => 'pending', 'meta_input' => ['_linkedin_mirror_complete' => '1']], true);
     if (is_wp_error($done)) {
         throw new RuntimeException('Could not finish the post: ' . $done->get_error_message());
+    }
+    $category = (int) get_option('pmir_category', 0);
+    if ($category > 0 && term_exists($category, 'category')) {
+        $set = wp_set_post_categories($id, [$category]);
+        if (is_wp_error($set)) {
+            throw new RuntimeException('Could not set the post category: ' . $set->get_error_message());
+        }
+    }
+    $tag = (int) get_option('pmir_tag', 0);
+    if ($tag > 0 && term_exists($tag, 'post_tag')) {
+        $set = wp_set_object_terms($id, [$tag], 'post_tag', false);
+        if (is_wp_error($set)) {
+            throw new RuntimeException('Could not set the post tag: ' . $set->get_error_message());
+        }
     }
     return (int) $id;
 }
