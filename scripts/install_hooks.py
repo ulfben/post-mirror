@@ -26,7 +26,7 @@ exec "$py" "$root/scripts/format_staged.py" "$@"
 
 def main() -> int:
     hook = Path(subprocess.check_output(["git", "rev-parse", "--git-path", "hooks/pre-commit"], text=True).strip())
-    hook.write_text(HOOK)
+    hook.write_text(HOOK, encoding="utf-8", newline="\n")
     hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     print(f"Installed {hook}")
     return 0

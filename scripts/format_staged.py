@@ -98,7 +98,7 @@ def main() -> int:
         command = formatter(relative)
         if command is None:
             continue
-        staged = git("show", f":{relative}")
+        staged = git("show", f":{relative.as_posix()}")
         formatted = format_bytes(relative, staged, command)
         if formatted == staged:
             continue
