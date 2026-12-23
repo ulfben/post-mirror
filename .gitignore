@@ -1,6 +1,7 @@
 .env
 __pycache__/
 reference
+dist/
 .venv/
 .ruff_cache/
 .mypy_cache/
