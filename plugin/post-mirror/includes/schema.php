@@ -7,7 +7,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const PMIR_SCHEMA_VERSION = 1;
+const PMIR_SCHEMA_VERSION = 2;
 
 function pmir_table($name) {
     global $wpdb;
@@ -20,6 +20,7 @@ function pmir_install_schema() {
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
     $links = pmir_table('links');
+    $seen = pmir_table('seen_posts');
     // LinkedIn IDs are case-sensitive; WordPress's default collation is not.
     $urn = 'varchar(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL';
     $charset = $wpdb->get_charset_collate();
@@ -58,6 +59,16 @@ function pmir_install_schema() {
         resolved tinyint NOT NULL DEFAULT 0,
         PRIMARY KEY  (post_urn, position),
         KEY pending (post_urn, resolved)
+    ) $charset;");
+    dbDelta("CREATE TABLE $seen (
+        urn $urn,
+        outcome varchar(20) NOT NULL,
+        reason text NOT NULL,
+        first_seen bigint NOT NULL,
+        last_seen bigint NOT NULL,
+        seen int NOT NULL DEFAULT 1,
+        PRIMARY KEY  (urn),
+        KEY outcome (outcome)
     ) $charset;");
     update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
 }

@@ -131,7 +131,9 @@ def parity():
     sys.path.insert(0, str(LAB.parent / "reference"))
     from linkedin_mirror.queue import Queue
     posts = [post(400, 2), post(401, 1), post(402), post(403, author="urn:li:organization:9"),
-             post(404, visibility="LOGGED_IN"), post(405, publishedAt=None), post(406)]
+             post(404, visibility="LOGGED_IN"), post(405, publishedAt=None), post(406),
+             post(410, text="a" * 200, reshareContext={"parent": "urn:li:share:5"}),
+             post(411, text="short reshare", reshareContext={"parent": "urn:li:share:6"})]
     results = {p["id"]: p for p in posts}
     errors = {"urn:li:share:407": {"status": 404}, "urn:li:share:408": {"status": 500}}
     body = {"requested_ids": [i for i in results if not i.endswith("406")] + list(errors) + ["urn:li:share:409"],

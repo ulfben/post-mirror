@@ -59,3 +59,17 @@ to 5 seconds each, 30 seconds per post, 256,000 bytes for redirect and
 interstitial reads, and 512,000 bytes for HTML pages. WordPress's HTTP API
 cannot pin a connection to the checked IP, so a hostname that changes address
 between the check and the request is a known gap.
+
+## Reshares and skipped posts
+
+A public organization reshare is imported when its own visible text is 200
+characters or more. Its title starts with `Reshare: ` and a note at the top
+tells the editor to remove the prefix and note before publishing. Shorter
+reshares, posts from another author, and posts that are no longer public and
+published are skipped.
+
+Skipped and rejected posts are recorded with their reason and first and last
+sightings. A post that was skipped or rejected is removed from that list and
+imported when it later becomes eligible. Posts LinkedIn reports as missing
+(404) are not recorded as seen. `/status` lists rejected posts and skipped
+reshares with their reasons and dates.

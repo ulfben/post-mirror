@@ -91,6 +91,25 @@ function pmir_bad_request($message) {
     return new WP_REST_Response(['error' => $message], 400);
 }
 
+/** Record a skipped or rejected post, keeping the first date and counting sightings. */
+function pmir_record_seen($outcome, $entries, $now) {
+    global $wpdb;
+    $seen = pmir_table('seen_posts');
+    foreach ($entries as $entry) {
+        $wpdb->query($wpdb->prepare(
+            "INSERT INTO $seen (urn, outcome, reason, first_seen, last_seen, seen)
+             VALUES (%s, %s, %s, %d, %d, 1)
+             ON DUPLICATE KEY UPDATE outcome = VALUES(outcome), reason = VALUES(reason),
+                 last_seen = VALUES(last_seen), seen = seen + 1",
+            (string) $entry['id'],
+            (string) $outcome,
+            (string) $entry['reason'],
+            (int) $now,
+            (int) $now
+        ));
+    }
+}
+
 function pmir_route_prepare($request) {
     global $wpdb;
     $jobs = pmir_table('jobs');
@@ -113,7 +132,8 @@ function pmir_route_prepare($request) {
     $organization = (string) get_option('pmir_organization');
     $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
     $accepted = $duplicates = $skipped = 0;
-    $rejected = $not_found = [];
+    $rejected = $not_found = $seen_skipped = $seen_rejected = [];
+    $now = time();
     $ids = array_unique(array_merge(array_keys($body['results']), $requested ?? [], array_keys($errors)));
     foreach ($ids as $urn) {
         $urn = (string) $urn;
@@ -138,6 +158,11 @@ function pmir_route_prepare($request) {
                 if ($parsed === null) {
                     $reason = pmir_skip_reason($raw, $organization);
                     $skip = true;
+                } elseif (!empty($parsed['is_reshare'])
+                    && mb_strlen(pmir_visible_text($parsed['commentary']), 'UTF-8') < PMIR_RESHARE_MIN_CHARS
+                    && !$wpdb->get_var($wpdb->prepare("SELECT 1 FROM $jobs WHERE urn = %s", $urn))) {
+                    $reason = PMIR_SHORT_RESHARE_REASON;
+                    $skip = true;
                 }
             } catch (InvalidArgumentException $e) {
                 $reason = $e->getMessage();
@@ -145,10 +170,14 @@ function pmir_route_prepare($request) {
         }
         if ($skip) {
             $skipped++;
+            $seen_skipped[] = ['id' => $urn, 'reason' => $reason];
             continue;
         }
         if ($reason !== null) {
             $rejected[] = ['id' => $urn, 'reason' => $reason];
+            if (!in_array($urn, $not_found, true)) {
+                $seen_rejected[] = ['id' => $urn, 'reason' => $reason];
+            }
             continue;
         }
         // The job, its images and its saved link steps are stored together or not at all.
@@ -186,11 +215,14 @@ function pmir_route_prepare($request) {
         } else {
             $duplicates++;
         }
+        $saved = $saved && $wpdb->delete(pmir_table('seen_posts'), ['urn' => $urn]) !== false;
         $wpdb->query($saved ? 'COMMIT' : 'ROLLBACK');
         if (!$saved) {
             return new WP_REST_Response(['error' => 'Could not save the queue'], 500);
         }
     }
+    pmir_record_seen('rejected', $seen_rejected, $now);
+    pmir_record_seen('skipped', $seen_skipped, $now);
     $missing = $wpdb->get_col($wpdb->prepare(
         "SELECT DISTINCT i.urn FROM $images i JOIN $jobs j ON j.urn = i.post_urn
          WHERE j.state = 'pending' AND i.attachment_id IS NULL AND (i.url IS NULL OR i.expires <= %d)
@@ -254,19 +286,55 @@ function pmir_route_images($request) {
     return ['supplied_references' => $supplied, 'unavailable_images' => $unavailable, 'rejected' => $rejected];
 }
 
+function pmir_iso_time($timestamp) {
+    return gmdate('c', (int) $timestamp);
+}
+
 function pmir_route_status() {
     global $wpdb;
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
+    $seen = pmir_table('seen_posts');
     $counts = [];
     foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM $jobs GROUP BY state") as $row) {
         $counts[$row->state] = (int) $row->n;
+    }
+    $rejected = [];
+    foreach ($wpdb->get_results(
+        "SELECT urn, reason, first_seen, last_seen, seen FROM $seen
+         WHERE outcome = 'rejected' AND urn NOT IN (SELECT urn FROM $jobs) ORDER BY urn"
+    ) as $row) {
+        $rejected[] = [
+            'urn' => $row->urn,
+            'reason' => $row->reason,
+            'first_seen' => pmir_iso_time($row->first_seen),
+            'last_seen' => pmir_iso_time($row->last_seen),
+            'seen' => (int) $row->seen,
+        ];
+    }
+    $skipped_reshares = [];
+    foreach ($wpdb->get_results($wpdb->prepare(
+        "SELECT urn, reason, first_seen, last_seen FROM $seen
+         WHERE outcome = 'skipped' AND reason IN (%s, %s)
+           AND urn NOT IN (SELECT urn FROM $jobs)
+         ORDER BY last_seen DESC, urn",
+        PMIR_SHORT_RESHARE_REASON,
+        PMIR_LEGACY_RESHARE_REASON
+    )) as $row) {
+        $skipped_reshares[] = [
+            'urn' => $row->urn,
+            'reason' => $row->reason,
+            'first_seen' => pmir_iso_time($row->first_seen),
+            'last_seen' => pmir_iso_time($row->last_seen),
+        ];
     }
     return [
         'counts' => (object) $counts,
         'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM $images WHERE attachment_id IS NULL"),
         'problems' => $wpdb->get_results("SELECT urn, state, attempts, error FROM $jobs WHERE error IS NOT NULL ORDER BY urn"),
         'last_run' => get_option('pmir_last_run', null),
+        'rejected' => $rejected,
+        'skipped_reshares' => $skipped_reshares,
     ];
 }
 
@@ -409,6 +477,14 @@ function pmir_step($job) {
             $done = ['state' => 'imported', 'wp_id' => pmir_create_post($job), 'payload' => null] + $done;
         }
         $wpdb->update($jobs, $done, ['urn' => $job->urn]);
+    } catch (PmirPermanentImportException $e) {
+        $message = preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
+        $wpdb->update($jobs, [
+            'attempts' => PMIR_MAX_ATTEMPTS,
+            'retry_at' => 0,
+            'state' => 'failed',
+            'error' => 'parse stored post: ' . mb_substr($message, 0, 300),
+        ], ['urn' => $job->urn]);
     } catch (Throwable $e) {
         if ($image) {
             // Ask Make for a fresh address before trying this image again.
@@ -505,13 +581,20 @@ function pmir_create_post($job) {
         return $existing;
     }
     $raw = json_decode((string) $job->payload, true);
-    if (!is_array($raw)) {
-        throw new RuntimeException('Stored post is empty');
+    if (json_last_error() !== JSON_ERROR_NONE) {
+        throw new PmirPermanentImportException('stored payload is not valid JSON: ' . json_last_error_msg());
+    }
+    if ($raw === null) {
+        throw new PmirPermanentImportException('stored LinkedIn post payload is empty');
     }
     $organization = (string) get_option('pmir_organization');
-    $post = pmir_parse_post($raw, $organization);
+    try {
+        $post = pmir_parse_post($raw, $organization);
+    } catch (InvalidArgumentException $e) {
+        throw new PmirPermanentImportException($e->getMessage());
+    }
     if ($post === null) {
-        throw new RuntimeException(pmir_skip_reason($raw, $organization));
+        throw new PmirPermanentImportException(pmir_skip_reason($raw, $organization));
     }
     $rows = $wpdb->get_results($wpdb->prepare(
         'SELECT * FROM ' . pmir_table('images') . ' WHERE post_urn = %s ORDER BY position', $job->urn
