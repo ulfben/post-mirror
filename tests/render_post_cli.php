@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Test helper: render a batch of posts through the plugin and print JSON.
  * Run with `wp eval-file`.
@@ -36,7 +37,7 @@ foreach ($input['cases'] as $case) {
         $post,
         $attachments,
         $resolver,
-        array_key_exists('omit_trailing_people', $case) ? (bool) $case['omit_trailing_people'] : true
+        array_key_exists('omit_trailing_people', $case) ? (bool) $case['omit_trailing_people'] : true,
     );
     $results[$case['name']] = [
         'title' => $title,

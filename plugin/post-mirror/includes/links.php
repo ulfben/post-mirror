@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Shortened link expansion and page titles, with the Python version's safety rules.
  */
@@ -29,7 +30,8 @@ const PMIR_ERROR_PAGE_TITLES = [
 ];
 
 /** Remove tracking parameters and add https:// before www. links. */
-function pmir_clean_url($value) {
+function pmir_clean_url($value)
+{
     $value = (string) $value;
     $candidate = stripos($value, 'www.') === 0 ? 'https://' . $value : $value;
     $parts = wp_parse_url($candidate);
@@ -72,12 +74,14 @@ function pmir_clean_url($value) {
     return $url;
 }
 
-function pmir_is_shortened_link($value) {
+function pmir_is_shortened_link($value)
+{
     return (bool) preg_match('~^https?://lnkd\.in/~i', (string) $value);
 }
 
 /** Resolve a relative URL against a base, like Python's urllib.parse.urljoin. */
-function pmir_urljoin($base, $relative) {
+function pmir_urljoin($base, $relative)
+{
     $relative = (string) $relative;
     if ($relative === '') {
         return $base;
@@ -94,13 +98,15 @@ function pmir_urljoin($base, $relative) {
     return is_string($absolute) && $absolute !== '' ? $absolute : $relative;
 }
 
-function pmir_normalize_space($value) {
+function pmir_normalize_space($value)
+{
     $parts = preg_split('~(*UCP)\s+~u', pmir_trim((string) $value), -1, PREG_SPLIT_NO_EMPTY);
     return implode(' ', is_array($parts) ? $parts : []);
 }
 
 /** Whether a page title looks like an error or access gate rather than content. */
-function pmir_is_error_page_title($title) {
+function pmir_is_error_page_title($title)
+{
     $normalized = pmir_normalize_space($title);
     $parts = preg_split('~(*UCP)\s+[-\x{2013}\x{2014}|]\s+~u', $normalized, 2);
     $headline = $parts[0] ?? '';
@@ -116,12 +122,14 @@ const PMIR_HTML_TAGEND_PATTERN = '~\G[a-zA-Z][^\t\n\r\f />]*[\t\n\r\f /]*(?:(?<=
 const PMIR_HTML_TAGFIND_PATTERN = '~\G([a-zA-Z][^\t\n\r\f />]*)(?:[\t\n\r\f ]|/(?!>))*~';
 const PMIR_HTML_ATTRFIND_PATTERN = '~\G(?<=[\'"\t\n\r\f /])([^\t\n\r\f />][^\t\n\r\f /=>]*)((?:[\t\n\r\f ]*=[\t\n\r\f ]*(?:\'[^\']*\'|"[^"]*"|(?![\'"])[^>\t\n\r\f ]*))?)(?:[\t\n\r\f ]|/(?!>))*~';
 
-function pmir_html_letter($char) {
+function pmir_html_letter($char)
+{
     return ($char >= 'a' && $char <= 'z') || ($char >= 'A' && $char <= 'Z');
 }
 
 /** Python's html.unescape(), including semicolonless legacy entities and invalid numeric refs. */
-function pmir_html_unescape($text) {
+function pmir_html_unescape($text)
+{
     $text = (string) $text;
     if (strpos($text, '&') === false) {
         return $text;
@@ -188,12 +196,13 @@ function pmir_html_unescape($text) {
             }
             return '&' . $value;
         },
-        $text
+        $text,
     );
 }
 
 /** Parse attributes from an opening tag into lowercased names with decoded values. */
-function pmir_parse_attributes($raw) {
+function pmir_parse_attributes($raw)
+{
     $raw = ' ' . ltrim((string) $raw, "\t\n\r\f /");
     $attributes = [];
     $position = 1;
@@ -225,7 +234,8 @@ function pmir_parse_attributes($raw) {
 }
 
 /** End of a tag matched like Python's locatetagend, or -1. */
-function pmir_html_locatetag_end($html, $start) {
+function pmir_html_locatetag_end($html, $start)
+{
     if (!preg_match(PMIR_HTML_TAGEND_PATTERN, $html, $match, 0, $start) || $match[0] === '') {
         return -1;
     }
@@ -233,7 +243,8 @@ function pmir_html_locatetag_end($html, $start) {
 }
 
 /** Parse a start tag at $i like HTMLParser.parse_starttag(). */
-function pmir_html_start_tag($html, $i) {
+function pmir_html_start_tag($html, $i)
+{
     $endpos = pmir_html_locatetag_end($html, $i + 1);
     if ($endpos < 0 || $html[$endpos - 1] !== '>') {
         return null;
@@ -280,7 +291,8 @@ function pmir_html_start_tag($html, $i) {
 }
 
 /** Parse an end tag at $i like HTMLParser.parse_endtag(). */
-function pmir_html_end_tag($html, $i) {
+function pmir_html_end_tag($html, $i)
+{
     $gt = strpos($html, '>', $i + 2);
     if ($gt === false) {
         return null;
@@ -305,7 +317,8 @@ function pmir_html_end_tag($html, $i) {
     return ['name' => strtolower(substr($html, $position, $name_end - $position)), 'end' => $end];
 }
 
-function pmir_html_comment_end($html, $i) {
+function pmir_html_comment_end($html, $i)
+{
     $position = $i + 4;
     $length = strlen($html);
     $search = $position;
@@ -323,7 +336,8 @@ function pmir_html_comment_end($html, $i) {
     return $abrupt ? $position + strlen($match[0]) : -1;
 }
 
-function pmir_html_decl_end($html, $i) {
+function pmir_html_decl_end($html, $i)
+{
     if (substr($html, $i, 9) === '<![CDATA[') {
         $end = strpos($html, ']]>', $i + 9);
         return $end === false ? -1 : $end + 3;
@@ -341,7 +355,8 @@ function pmir_html_decl_end($html, $i) {
 }
 
 /** Walk the tags and text of an HTML fragment like Python's HTMLParser. */
-function pmir_html_events($html) {
+function pmir_html_events($html)
+{
     $html = (string) $html;
     $length = strlen($html);
     $i = 0;
@@ -453,7 +468,8 @@ function pmir_html_events($html) {
 }
 
 /** The page headline: first h1, then og:title, then title. */
-function pmir_page_headline($html) {
+function pmir_page_headline($html)
+{
     $social_title = '';
     $heading = '';
     $document_title = '';
@@ -495,7 +511,8 @@ function pmir_page_headline($html) {
 }
 
 /** Destination embedded in a LinkedIn or other interstitial page. */
-function pmir_interstitial_target($html) {
+function pmir_interstitial_target($html)
+{
     $destination = null;
     $refresh = null;
     foreach (pmir_html_events($html) as $event) {
@@ -521,11 +538,12 @@ function pmir_interstitial_target($html) {
     return null;
 }
 
-function pmir_interstitial_js_target($body) {
+function pmir_interstitial_js_target($body)
+{
     if (preg_match(
         '~(?:window\.)?location(?:\.href)?\s*=\s*[\'"]([^\'"]+)[\'"]|(?:window\.)?location\.(?:replace|assign)\s*\(\s*[\'"]([^\'"]+)[\'"]~iu',
         (string) $body,
-        $match
+        $match,
     )) {
         if (!empty($match[1])) {
             return $match[1];
@@ -538,7 +556,8 @@ function pmir_interstitial_js_target($body) {
 }
 
 /** Whether an IP address is a public destination (mirrors page_titles.public_address). */
-function pmir_public_address($address) {
+function pmir_public_address($address)
+{
     $packed = @inet_pton((string) $address);
     if ($packed === false) {
         return false;
@@ -593,7 +612,8 @@ function pmir_public_address($address) {
     return true;
 }
 
-function pmir_ip_in_network($packed, $network, $bits) {
+function pmir_ip_in_network($packed, $network, $bits)
+{
     $net = @inet_pton($network);
     if ($net === false || strlen($net) !== strlen($packed)) {
         return false;
@@ -613,7 +633,8 @@ function pmir_ip_in_network($packed, $network, $bits) {
 }
 
 /** Resolve a hostname to its A and AAAA addresses. Filterable for tests. */
-function pmir_resolve_host($host) {
+function pmir_resolve_host($host)
+{
     $host = trim((string) $host, '[]');
     $filtered = apply_filters('pmir_resolve_host', null, $host);
     if (is_array($filtered)) {
@@ -656,7 +677,8 @@ function pmir_resolve_host($host) {
 }
 
 /** Resolve a host and return its addresses only when all of them are public. */
-function pmir_public_addresses($host) {
+function pmir_public_addresses($host)
+{
     $addresses = pmir_resolve_host($host);
     if (!$addresses) {
         return [];
@@ -669,12 +691,14 @@ function pmir_public_addresses($host) {
     return $addresses;
 }
 
-function pmir_check_public_host($host) {
+function pmir_check_public_host($host)
+{
     return !empty(pmir_public_addresses($host));
 }
 
 /** CURLOPT_RESOLVE entries pinning a hostname to the addresses that were checked. */
-function pmir_curl_resolve_entries($host, $port, $addresses) {
+function pmir_curl_resolve_entries($host, $port, $addresses)
+{
     $host = trim((string) $host, '[]');
     if ($host === '' || filter_var($host, FILTER_VALIDATE_IP)) {
         return [];
@@ -704,7 +728,8 @@ function pmir_curl_resolve_entries($host, $port, $addresses) {
     return array_values(array_unique($entries));
 }
 
-function pmir_valid_fetch_url($url) {
+function pmir_valid_fetch_url($url)
+{
     $parts = wp_parse_url((string) $url);
     if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])
         || isset($parts['user']) || isset($parts['pass'])) {
@@ -719,7 +744,8 @@ function pmir_valid_fetch_url($url) {
 }
 
 /** One bounded HTTP GET of a public address, pinned to the checked addresses. */
-function pmir_http_get_public($url, $timeout, $limit, $accept_html = false) {
+function pmir_http_get_public($url, $timeout, $limit, $accept_html = false)
+{
     if (!pmir_valid_fetch_url($url)) {
         throw new InvalidArgumentException('Invalid page URL');
     }
@@ -768,7 +794,8 @@ function pmir_http_get_public($url, $timeout, $limit, $accept_html = false) {
     return $response;
 }
 
-function pmir_remote_header($response, $name) {
+function pmir_remote_header($response, $name)
+{
     $value = wp_remote_retrieve_header($response, $name);
     if (is_array($value)) {
         $value = end($value);
@@ -777,7 +804,8 @@ function pmir_remote_header($response, $name) {
 }
 
 /** Decode a response body using its declared charset, falling back to UTF-8. */
-function pmir_decode_body($body, $content_type = '') {
+function pmir_decode_body($body, $content_type = '')
+{
     $encoding = 'UTF-8';
     if (preg_match('~charset\s*=\s*["\']?([^\s;"\']+)~i', (string) $content_type, $match)) {
         $encoding = strtoupper(trim($match[1]));
@@ -794,7 +822,8 @@ function pmir_decode_body($body, $content_type = '') {
 }
 
 /** Fetch redirect/interstitial content without following redirects. */
-function pmir_redirect_fetch($url, $timeout) {
+function pmir_redirect_fetch($url, $timeout)
+{
     $response = pmir_http_get_public($url, $timeout, PMIR_REDIRECT_READ_BYTES, false);
     $status = (int) wp_remote_retrieve_response_code($response);
     if ($status >= 300 && $status < 400) {
@@ -807,7 +836,8 @@ function pmir_redirect_fetch($url, $timeout) {
 }
 
 /** Fetch an HTML page without following redirects, enforcing public addresses and byte limits. */
-function pmir_fetch_html($url, $timeout) {
+function pmir_fetch_html($url, $timeout)
+{
     $response = pmir_http_get_public($url, $timeout, PMIR_MAX_HTML_BYTES, true);
     $status = (int) wp_remote_retrieve_response_code($response);
     if ($status >= 300 && $status < 400) {
@@ -822,7 +852,8 @@ function pmir_fetch_html($url, $timeout) {
 }
 
 /** Expand an lnkd.in link, following redirects and interstitials one at a time. */
-function pmir_resolve_url($value, $fetch = null, $deadline = null) {
+function pmir_resolve_url($value, $fetch = null, $deadline = null)
+{
     $value = (string) $value;
     if (!pmir_is_shortened_link($value)) {
         return pmir_clean_url($value);
@@ -878,7 +909,7 @@ function pmir_resolve_url($value, $fetch = null, $deadline = null) {
             }
             $current = pmir_urljoin(
                 $current,
-                html_entity_decode($target, ENT_QUOTES | ENT_HTML5, 'UTF-8')
+                html_entity_decode($target, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
             );
         }
     } catch (Throwable $e) {
@@ -888,7 +919,8 @@ function pmir_resolve_url($value, $fetch = null, $deadline = null) {
 }
 
 /** Resolve the destination and page-title label of a link. */
-function pmir_resolve_link($value, $fetch = null, $page_fetch = null, $deadline = null) {
+function pmir_resolve_link($value, $fetch = null, $page_fetch = null, $deadline = null)
+{
     $value = (string) $value;
     $deadline = $deadline === null ? microtime(true) + 15.0 : (float) $deadline;
     $destination = pmir_resolve_url($value, $fetch, $deadline);
@@ -925,7 +957,8 @@ function pmir_resolve_link($value, $fetch = null, $page_fetch = null, $deadline 
 }
 
 /** Distinct links in a post's own text, in the order the renderer meets them. */
-function pmir_extract_links($commentary, $omit_trailing_people = true) {
+function pmir_extract_links($commentary, $omit_trailing_people = true)
+{
     [, $token_paragraphs] = pmir_split_commentary($commentary, $omit_trailing_people);
     $urls = [];
     foreach ($token_paragraphs as $tokens) {

@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Real cURL checks for DNS pinning. Runs in the web container against a
  * throwaway HTTP server on a temporary public-subnet network; see
@@ -11,7 +12,8 @@ $ip = (string) (getenv('PMIR_PIN_IP') ?: '93.184.216.2');
 $unreachable = (string) (getenv('PMIR_UNREACHABLE_IP') ?: '93.184.216.99');
 
 $checks = 0;
-function pmir_pin_check($condition, $message) {
+function pmir_pin_check($condition, $message)
+{
     global $checks;
     $checks++;
     if (!$condition) {
@@ -20,7 +22,8 @@ function pmir_pin_check($condition, $message) {
     }
 }
 
-function pmir_pin_action_count() {
+function pmir_pin_action_count()
+{
     if (!isset($GLOBALS['wp_filter']['http_api_curl']->callbacks)) {
         return 0;
     }
@@ -117,7 +120,7 @@ pmir_pin_check($refused, 'request that bypasses cURL is refused');
 pmir_pin_check(pmir_pin_action_count() === $before, 'pin hook removed after bypass');
 pmir_pin_check(
     pmir_resolve_url('https://lnkd.in/preempted') === 'https://lnkd.in/preempted',
-    'link that bypasses cURL keeps its short address'
+    'link that bypasses cURL keeps its short address',
 );
 
 echo json_encode(['ok' => true, 'checks' => $checks]), "\n";

@@ -8,18 +8,21 @@ if (!defined('ABSPATH')) {
 }
 
 /** Register the page under Settings. */
-function pmir_admin_menu() {
+function pmir_admin_menu()
+{
     add_options_page('Post Mirror', 'Post Mirror', 'manage_options', 'post-mirror', 'pmir_render_settings_page');
 }
 
 /** The settings page address, optionally with query arguments. */
-function pmir_admin_url($args = []) {
+function pmir_admin_url($args = [])
+{
     $url = admin_url('options-general.php?page=post-mirror');
     return $args ? add_query_arg($args, $url) : $url;
 }
 
 /** Redirect after a form post, keeping validation errors short-lived for this user. */
-function pmir_admin_redirect($notice, $errors = []) {
+function pmir_admin_redirect($notice, $errors = [])
+{
     $user = get_current_user_id();
     if ($errors) {
         set_transient('pmir_admin_errors_' . $user, array_values($errors), 60);
@@ -29,7 +32,8 @@ function pmir_admin_redirect($notice, $errors = []) {
 }
 
 /** Tell administrators in wp-admin when work is stuck. */
-function pmir_admin_notice() {
+function pmir_admin_notice()
+{
     if (!current_user_can('manage_options')) {
         return;
     }
@@ -47,7 +51,8 @@ function pmir_admin_notice() {
 }
 
 /** Accept an organisation number or a full URN and return the canonical URN, or null. */
-function pmir_normalize_organization($value) {
+function pmir_normalize_organization($value)
+{
     $value = trim((string) $value);
     if (!preg_match('/^(?:urn:li:organization:)?([0-9]+)$/i', $value, $matches)) {
         return null;
@@ -56,7 +61,8 @@ function pmir_normalize_organization($value) {
 }
 
 /** A message describing the settings still needed before importing, or an empty string. */
-function pmir_setup_message() {
+function pmir_setup_message()
+{
     $missing = [];
     if (pmir_normalize_organization(get_option('pmir_organization')) === null) {
         $missing[] = 'the LinkedIn organisation';
@@ -75,7 +81,8 @@ function pmir_setup_message() {
  * Validate settings input. Returns [options to save, validation errors].
  * Nothing is saved when any field is invalid.
  */
-function pmir_validate_settings($input) {
+function pmir_validate_settings($input)
+{
     $errors = [];
     $organization = pmir_normalize_organization($input['pmir_organization'] ?? '');
     if ($organization === null) {
@@ -104,7 +111,8 @@ function pmir_validate_settings($input) {
 }
 
 /** Save validated settings. Returns a list of validation errors, empty on success. */
-function pmir_save_settings($input) {
+function pmir_save_settings($input)
+{
     [$options, $errors] = pmir_validate_settings($input);
     if ($errors) {
         return $errors;
@@ -116,14 +124,16 @@ function pmir_save_settings($input) {
 }
 
 /** Replace the Make token. Only its hash is stored; the new token is returned once. */
-function pmir_generate_token() {
+function pmir_generate_token()
+{
     $token = wp_generate_password(48, false, false);
     update_option('pmir_token_hash', hash('sha256', $token), false);
     return $token;
 }
 
 /** Check whether the site can call its own status endpoint, without a token or worker. */
-function pmir_check_reachability() {
+function pmir_check_reachability()
+{
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
     $response = wp_remote_get(set_url_scheme(rest_url('post-mirror/v1/status'), $scheme), [
         'timeout' => 3,
@@ -161,11 +171,13 @@ function pmir_check_reachability() {
 }
 
 /** Reset one failed or blocked job so the worker tries it again. */
-function pmir_retry_job($urn) {
+function pmir_retry_job($urn)
+{
     global $wpdb;
     $jobs = pmir_table('jobs');
     $state = $wpdb->get_var($wpdb->prepare(
-        "SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s", $urn
+        "SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s",
+        $urn,
     ));
     if (!in_array($state, ['failed', 'blocked'], true)) {
         return false;
@@ -180,13 +192,15 @@ function pmir_retry_job($urn) {
         return false;
     }
     $wpdb->query($wpdb->prepare(
-        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s", $urn
+        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s",
+        $urn,
     ));
     return true;
 }
 
 /** Save the settings form. */
-function pmir_handle_save_settings() {
+function pmir_handle_save_settings()
+{
     if (!current_user_can('manage_options')) {
         wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
     }
@@ -199,7 +213,8 @@ function pmir_handle_save_settings() {
 }
 
 /** Create a new Make token. */
-function pmir_handle_new_token() {
+function pmir_handle_new_token()
+{
     if (!current_user_can('manage_options')) {
         wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
     }
@@ -211,7 +226,8 @@ function pmir_handle_new_token() {
 }
 
 /** Run the self-reachability check and keep the result briefly for this user. */
-function pmir_handle_check_reachability() {
+function pmir_handle_check_reachability()
+{
     if (!current_user_can('manage_options')) {
         wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
     }
@@ -221,7 +237,8 @@ function pmir_handle_check_reachability() {
 }
 
 /** Retry one failed or blocked post and start a worker. */
-function pmir_handle_retry() {
+function pmir_handle_retry()
+{
     if (!current_user_can('manage_options')) {
         wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
     }
@@ -235,13 +252,15 @@ function pmir_handle_retry() {
 }
 
 /** Local date and time for an ISO string or Unix timestamp. */
-function pmir_admin_time($value) {
+function pmir_admin_time($value)
+{
     $timestamp = is_numeric($value) ? (int) $value : strtotime((string) $value);
     return $timestamp > 0 ? wp_date('Y-m-d H:i:s', $timestamp) : '—';
 }
 
 /** Print the settings and status page. */
-function pmir_render_settings_page($new_token = '') {
+function pmir_render_settings_page($new_token = '')
+{
     if (!current_user_can('manage_options')) {
         wp_die(esc_html('You are not allowed to view this page.'), '', ['response' => 403]);
     }
@@ -411,7 +430,7 @@ function pmir_render_settings_page($new_token = '') {
                             if (!$omit_trailing_people) {
                                 echo ' checked="checked"';
                             }
-                            ?> />
+    ?> />
                             <?php echo esc_html('Keep trailing paragraphs that only tag people'); ?>
                         </label>
                         <p class="description"><?php echo esc_html('When unchecked (the default), a trailing paragraph that only tags people is left out of imported posts.'); ?></p>
@@ -471,22 +490,22 @@ function pmir_render_settings_page($new_token = '') {
         <p>
             <?php
             $last_run = $status['last_run'];
-            if (is_array($last_run) && !empty($last_run['at'])) {
-                echo esc_html('Last worker run: ' . pmir_admin_time((int) $last_run['at'])
-                    . ' (' . (int) ($last_run['steps'] ?? 0) . ' steps, '
-                    . (float) ($last_run['seconds'] ?? 0) . 's).');
-            } else {
-                echo esc_html('Last worker run: never.');
-            }
-            ?>
+    if (is_array($last_run) && !empty($last_run['at'])) {
+        echo esc_html('Last worker run: ' . pmir_admin_time((int) $last_run['at'])
+            . ' (' . (int) ($last_run['steps'] ?? 0) . ' steps, '
+            . (float) ($last_run['seconds'] ?? 0) . 's).');
+    } else {
+        echo esc_html('Last worker run: never.');
+    }
+    ?>
         </p>
         <p>
             <?php
-            $last_asked = $status['last_asked'];
-            echo $last_asked
-                ? esc_html('Work last asked for: ' . pmir_admin_time((string) $last_asked) . '.')
-                : esc_html('Work has not been asked for yet.');
-            ?>
+    $last_asked = $status['last_asked'];
+    echo $last_asked
+        ? esc_html('Work last asked for: ' . pmir_admin_time((string) $last_asked) . '.')
+        : esc_html('Work has not been asked for yet.');
+    ?>
         </p>
         <table class="widefat striped" style="max-width: 30em">
             <thead><tr><th><?php echo esc_html('Queue'); ?></th><th><?php echo esc_html('Count'); ?></th></tr></thead>

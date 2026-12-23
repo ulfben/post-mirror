@@ -1,4 +1,5 @@
 """Run the work notice and health checks, and prove Make's requests alone finish an import."""
+
 import json
 import os
 import subprocess
@@ -28,8 +29,7 @@ def php(code):
 
 
 def web_php(code):
-    result = compose("exec", "-T", "web", "php", "-r",
-                     "require '/var/www/html/wp-load.php'; " + code)
+    result = compose("exec", "-T", "web", "php", "-r", "require '/var/www/html/wp-load.php'; " + code)
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     return json.loads(result.stdout)
@@ -73,7 +73,8 @@ def make_only():
     """Self-request and WP-Cron are blocked: Make's prepare and images requests finish the import."""
     web_php(CLEANUP % ((json.dumps(URN),) * 4))
     saved = web_php("echo json_encode(['org' => get_option('pmir_organization', null)]);")
-    web_php("""
+    web_php(
+        """
     global $wpdb;
     $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'test_paused' WHERE state = 'pending'");
     update_option('pmir_organization', %s);
@@ -83,11 +84,17 @@ def make_only():
     delete_option('pmir_test_http_log');
     delete_option('pmir_last_run');
     echo 1;
-    """ % json.dumps(ORG))
+    """
+        % json.dumps(ORG)
+    )
     try:
         payload = {
-            "id": URN, "author": ORG, "visibility": "PUBLIC", "lifecycleState": "PUBLISHED",
-            "publishedAt": 1600000064500, "commentary": "Synthetic Make-only import\n\nBody.",
+            "id": URN,
+            "author": ORG,
+            "visibility": "PUBLIC",
+            "lifecycleState": "PUBLISHED",
+            "publishedAt": 1600000064500,
+            "commentary": "Synthetic Make-only import\n\nBody.",
             "content": {"media": {"id": IMAGE_URN, "altText": "Photo"}},
         }
         started = time.time()
@@ -99,11 +106,19 @@ def make_only():
         assert batch_urns == [IMAGE_URN], batch_urns
 
         started = time.time()
-        status, images = call("images", {"results": {IMAGE_URN: {
-            "id": IMAGE_URN, "status": "AVAILABLE",
-            "downloadUrl": f"https://fake.licdn.com/photo/{IMAGE_URN[-6:]}?sig=secret",
-            "downloadUrlExpiresAt": int((time.time() + 3600) * 1000),
-        }}})
+        status, images = call(
+            "images",
+            {
+                "results": {
+                    IMAGE_URN: {
+                        "id": IMAGE_URN,
+                        "status": "AVAILABLE",
+                        "downloadUrl": f"https://fake.licdn.com/photo/{IMAGE_URN[-6:]}?sig=secret",
+                        "downloadUrlExpiresAt": int((time.time() + 3600) * 1000),
+                    }
+                }
+            },
+        )
         images_seconds = time.time() - started
         assert status == 200 and images["supplied_references"] == 1, (status, images)
         assert images_seconds < 60, f"Make's request took {images_seconds:.1f}s"
@@ -116,7 +131,8 @@ def make_only():
             "'SELECT state FROM ' . pmir_table('jobs') . ' WHERE urn = %%s', %s)));" % json.dumps(URN)
         )
         assert state == "imported", state
-        post = web_php("""
+        post = web_php(
+            """
         $id = pmir_find('post', ['_linkedin_mirror_source' => %s]);
         $attachment = pmir_find('attachment', ['_linkedin_mirror_image_source' => %s]);
         echo json_encode([
@@ -126,7 +142,9 @@ def make_only():
             'attachment' => $attachment,
             'file' => $attachment ? is_readable(get_attached_file($attachment)) : false,
         ]);
-        """ % (json.dumps(URN), json.dumps(IMAGE_URN)))
+        """
+            % (json.dumps(URN), json.dumps(IMAGE_URN))
+        )
         assert post["id"] and post["status"] == "pending", post
         assert post["attachment"] and post["file"] and post["thumb"] == post["attachment"], post
         assert current["health"]["ok"] is True, current["health"]
@@ -154,11 +172,18 @@ def make_only():
 
 def setup_gate():
     """Make's posts are refused with 503 until an organisation and author exist."""
-    saved = web_php("echo json_encode(['org' => get_option('pmir_organization', null), 'author' => get_option('pmir_author', null)]);")
+    saved = web_php(
+        "echo json_encode(['org' => get_option('pmir_organization', null), 'author' => get_option('pmir_author', null)]);"
+    )
     urn = "urn:li:share:6451"
     payload = {
-        "id": urn, "author": ORG, "visibility": "PUBLIC", "lifecycleState": "PUBLISHED",
-        "publishedAt": 1600000064510, "commentary": "Setup gate\n\nBody.", "content": {},
+        "id": urn,
+        "author": ORG,
+        "visibility": "PUBLIC",
+        "lifecycleState": "PUBLISHED",
+        "publishedAt": 1600000064510,
+        "commentary": "Setup gate\n\nBody.",
+        "content": {},
     }
     try:
         web_php("update_option('pmir_organization', ''); update_option('pmir_author', 0); echo 1;")
@@ -169,7 +194,8 @@ def setup_gate():
         status, current = call("status")
         assert status == 200 and current["health"]["ok"] is False, current["health"]
         assert error in current["health"]["messages"], current["health"]
-        counts = web_php("""
+        counts = web_php(
+            """
         global $wpdb;
         echo json_encode([
             'jobs' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('jobs') . ' WHERE urn = %%s', %s)),
@@ -177,7 +203,9 @@ def setup_gate():
             'links' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('links') . ' WHERE post_urn = %%s', %s)),
             'seen' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('seen_posts') . ' WHERE urn = %%s', %s)),
         ]);
-        """ % ((json.dumps(urn),) * 4))
+        """
+            % ((json.dumps(urn),) * 4)
+        )
         assert counts == {"jobs": 0, "images": 0, "links": 0, "seen": 0}, counts
 
         web_php("update_option('pmir_organization', %s); update_option('pmir_author', 0); echo 1;" % json.dumps(ORG))
@@ -202,7 +230,9 @@ def setup_gate():
 def main():
     result = subprocess.run(
         ["docker", "compose", "run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/work_cli.php"],
-        cwd=LAB, text=True, capture_output=True,
+        cwd=LAB,
+        text=True,
+        capture_output=True,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)

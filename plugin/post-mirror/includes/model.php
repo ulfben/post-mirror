@@ -1,4 +1,5 @@
 <?php
+
 /**
  * LinkedIn post validation and extraction, following the Python model rules.
  */
@@ -12,15 +13,15 @@ const PMIR_SHORT_RESHARE_REASON = 'reshare with under 200 characters of its own 
 const PMIR_LEGACY_RESHARE_REASON = 'post became a reshare';
 
 /** A stored job that can never succeed on retry. */
-class PmirPermanentImportException extends RuntimeException {
-}
+class PmirPermanentImportException extends RuntimeException {}
 
 /**
  * Return a public organization post or reshare, or null when another author or
  * visibility makes it ineligible. Throws InvalidArgumentException for payloads
  * that cannot be parsed.
  */
-function pmir_parse_post($raw, $organization) {
+function pmir_parse_post($raw, $organization)
+{
     if (!is_array($raw)) {
         throw new InvalidArgumentException('LinkedIn post must be an object');
     }
@@ -102,7 +103,8 @@ function pmir_parse_post($raw, $organization) {
 }
 
 /** Why a stored or fetched post is not eligible for the mirror. */
-function pmir_skip_reason($raw, $organization) {
+function pmir_skip_reason($raw, $organization)
+{
     if (!is_array($raw)) {
         return 'stored LinkedIn post payload is empty';
     }

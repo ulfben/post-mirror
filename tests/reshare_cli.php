@@ -1,18 +1,21 @@
 <?php
+
 /**
  * Reshare eligibility, skipped/rejected persistence and reporting.
  * Run with `wp eval-file /tests/reshare_cli.php`.
  */
 
 $GLOBALS['pmir_checks'] = 0;
-function pmir_check($condition, $message) {
+function pmir_check($condition, $message)
+{
     $GLOBALS['pmir_checks']++;
     if (!$condition) {
         fwrite(STDERR, "FAIL: $message\n");
         exit(1);
     }
 }
-function pmir_check_same($actual, $expected, $message) {
+function pmir_check_same($actual, $expected, $message)
+{
     if ($actual !== $expected) {
         fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
         exit(1);
@@ -44,7 +47,8 @@ foreach ($urns as $urn) {
     }
 }
 
-function reshare_raw($urn, $commentary, $extra = []) {
+function reshare_raw($urn, $commentary, $extra = [])
+{
     return array_merge([
         'id' => $urn,
         'author' => $GLOBALS['pmir_test_org'],
@@ -57,7 +61,8 @@ function reshare_raw($urn, $commentary, $extra = []) {
     ], $extra);
 }
 
-function prepare_batch($results, $errors = []) {
+function prepare_batch($results, $errors = [])
+{
     $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
     $request->set_header('content-type', 'application/json');
     $request->set_body(wp_json_encode(['results' => $results, 'errors' => $errors]));
@@ -146,7 +151,7 @@ $again = prepare_batch([
 pmir_check_same(
     [$again['accepted'], $again['duplicates'], $again['skipped']],
     [0, 0, 1],
-    'short reshare seen again is skipped'
+    'short reshare seen again is skipped',
 );
 $row = $wpdb->get_row("SELECT * FROM $seen WHERE urn = 'urn:li:share:6201'");
 pmir_check_same((int) $row->seen, 2, 'seen count incremented');
@@ -160,7 +165,7 @@ $grown = prepare_batch([
 pmir_check_same(
     [$grown['accepted'], $grown['duplicates'], $grown['skipped']],
     [1, 0, 0],
-    'previously skipped reshare accepted once it is long enough'
+    'previously skipped reshare accepted once it is long enough',
 );
 pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM $seen WHERE urn = 'urn:li:share:6201'"), 0, 'accepted post removed from seen_posts');
 pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM $jobs WHERE urn = 'urn:li:share:6201'"), 1, 'grown reshare has a job');

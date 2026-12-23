@@ -1,4 +1,5 @@
 """Run the saved link-step end-to-end checks."""
+
 import json
 import subprocess
 from pathlib import Path
@@ -9,7 +10,9 @@ LAB = Path(__file__).resolve().parent.parent / "lab"
 def main():
     result = subprocess.run(
         ["docker", "compose", "run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/link_steps_cli.php"],
-        cwd=LAB, text=True, capture_output=True,
+        cwd=LAB,
+        text=True,
+        capture_output=True,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)

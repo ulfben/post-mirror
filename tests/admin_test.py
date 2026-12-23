@@ -1,4 +1,5 @@
 """Run the settings, token, reachability, retry and uninstall checks."""
+
 import hashlib
 import http.cookiejar
 import json
@@ -28,8 +29,7 @@ def php(code):
 
 
 def web_php(code):
-    result = compose("exec", "-T", "web", "php", "-r",
-                     "require '/var/www/html/wp-load.php'; " + code)
+    result = compose("exec", "-T", "web", "php", "-r", "require '/var/www/html/wp-load.php'; " + code)
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     return json.loads(result.stdout)
@@ -54,13 +54,15 @@ def field(html, name):
 
 
 def admin_flow():
-    saved = web_php("echo json_encode(["
-                    "'pmir_organization'=>get_option('pmir_organization', null),"
-                    "'pmir_author'=>get_option('pmir_author', null),"
-                    "'pmir_category'=>get_option('pmir_category', null),"
-                    "'pmir_tag'=>get_option('pmir_tag', null),"
-                    "'pmir_omit_trailing_people'=>get_option('pmir_omit_trailing_people', null),"
-                    "'pmir_token_hash'=>get_option('pmir_token_hash', null)]);")
+    saved = web_php(
+        "echo json_encode(["
+        "'pmir_organization'=>get_option('pmir_organization', null),"
+        "'pmir_author'=>get_option('pmir_author', null),"
+        "'pmir_category'=>get_option('pmir_category', null),"
+        "'pmir_tag'=>get_option('pmir_tag', null),"
+        "'pmir_omit_trailing_people'=>get_option('pmir_omit_trailing_people', null),"
+        "'pmir_token_hash'=>get_option('pmir_token_hash', null)]);"
+    )
     urn = "urn:li:share:6701"
     web_php(f"""
     global $wpdb;
@@ -77,10 +79,15 @@ def admin_flow():
     poster = f"{BASE}/wp-admin/admin-post.php"
     try:
         opener.open(f"{BASE}/wp-login.php", timeout=20).read()
-        login = urllib.parse.urlencode({
-            "log": "tester", "pwd": ENV["ADMIN_PASSWORD"], "wp-submit": "Log In",
-            "redirect_to": f"{BASE}/wp-admin/", "testcookie": "1",
-        }).encode()
+        login = urllib.parse.urlencode(
+            {
+                "log": "tester",
+                "pwd": ENV["ADMIN_PASSWORD"],
+                "wp-submit": "Log In",
+                "redirect_to": f"{BASE}/wp-admin/",
+                "testcookie": "1",
+            }
+        ).encode()
         response = opener.open(f"{BASE}/wp-login.php", data=login, timeout=20)
         assert response.geturl().startswith(f"{BASE}/wp-admin/"), response.geturl()
         page = opener.open(settings_url, timeout=20).read().decode()
@@ -91,9 +98,13 @@ def admin_flow():
         save_nonce = field(page, "pmir_save_settings_nonce")
 
         # Without a nonce the handler refuses the request and saves nothing.
-        form = urllib.parse.urlencode({
-            "action": "pmir_save_settings", "pmir_organization": "888888", "pmir_author": "1",
-        }).encode()
+        form = urllib.parse.urlencode(
+            {
+                "action": "pmir_save_settings",
+                "pmir_organization": "888888",
+                "pmir_author": "1",
+            }
+        ).encode()
         try:
             opener.open(poster, data=form, timeout=20)
             raise AssertionError("a missing nonce should be refused")
@@ -102,20 +113,30 @@ def admin_flow():
         assert web_php("echo json_encode(get_option('pmir_organization'));") == saved["pmir_organization"]
 
         # Invalid settings show their errors and are not saved.
-        form = urllib.parse.urlencode({
-            "action": "pmir_save_settings", "pmir_save_settings_nonce": save_nonce,
-            "pmir_organization": "not-an-org", "pmir_author": "999999",
-        }).encode()
+        form = urllib.parse.urlencode(
+            {
+                "action": "pmir_save_settings",
+                "pmir_save_settings_nonce": save_nonce,
+                "pmir_organization": "not-an-org",
+                "pmir_author": "999999",
+            }
+        ).encode()
         page = opener.open(poster, data=form, timeout=20).read().decode()
         assert "Settings were not saved" in page and "Organisation must be" in page
         assert web_php("echo json_encode(get_option('pmir_organization'));") == saved["pmir_organization"]
 
         # Valid settings save and redirect back with a notice.
-        form = urllib.parse.urlencode({
-            "action": "pmir_save_settings", "pmir_save_settings_nonce": save_nonce,
-            "pmir_organization": "777777", "pmir_author": "1",
-            "pmir_category": "0", "pmir_tag": "0", "pmir_keep_trailing_people": "1",
-        }).encode()
+        form = urllib.parse.urlencode(
+            {
+                "action": "pmir_save_settings",
+                "pmir_save_settings_nonce": save_nonce,
+                "pmir_organization": "777777",
+                "pmir_author": "1",
+                "pmir_category": "0",
+                "pmir_tag": "0",
+                "pmir_keep_trailing_people": "1",
+            }
+        ).encode()
         page = opener.open(poster, data=form, timeout=20).read().decode()
         assert "Settings saved." in page
         assert web_php("echo json_encode(get_option('pmir_organization'));") == "urn:li:organization:777777"
@@ -123,20 +144,26 @@ def admin_flow():
 
         # The self-reachability check answers in plain words from an admin request.
         page = opener.open(settings_url, timeout=20).read().decode()
-        form = urllib.parse.urlencode({
-            "action": "pmir_check_reachability",
-            "pmir_check_reachability_nonce": field(page, "pmir_check_reachability_nonce"),
-        }).encode()
+        form = urllib.parse.urlencode(
+            {
+                "action": "pmir_check_reachability",
+                "pmir_check_reachability_nonce": field(page, "pmir_check_reachability_nonce"),
+            }
+        ).encode()
         page = opener.open(poster, data=form, timeout=20).read().decode()
         assert "Reachable: the site answered its own status address (HTTP 401)" in page
 
         # A new token is shown once; the old one stops working and only the hash is stored.
-        web_php("global $wpdb; $wpdb->query(\"DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_pmir_new_token_%' OR option_name LIKE '_transient_timeout_pmir_new_token_%'\"); echo 1;")
+        web_php(
+            "global $wpdb; $wpdb->query(\"DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_pmir_new_token_%' OR option_name LIKE '_transient_timeout_pmir_new_token_%'\"); echo 1;"
+        )
         page = opener.open(settings_url, timeout=20).read().decode()
-        form = urllib.parse.urlencode({
-            "action": "pmir_new_token",
-            "pmir_new_token_nonce": field(page, "pmir_new_token_nonce"),
-        }).encode()
+        form = urllib.parse.urlencode(
+            {
+                "action": "pmir_new_token",
+                "pmir_new_token_nonce": field(page, "pmir_new_token_nonce"),
+            }
+        ).encode()
         response = opener.open(poster, data=form, timeout=20)
         page = response.read().decode()
         assert "New Make token" in page
@@ -147,14 +174,17 @@ def admin_flow():
         assert re.fullmatch(r"[A-Za-z0-9]{48}", token), len(token)
         stored_hash = web_php("echo json_encode(get_option('pmir_token_hash'));")
         assert stored_hash != token and stored_hash == hashlib.sha256(token.encode()).hexdigest()
-        leaked = web_php("""
+        leaked = web_php(
+            """
         global $wpdb;
         $t = %s;
         echo json_encode([
             'transients' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '%%_transient_pmir_new_token_%%'"),
             'plain' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_value LIKE %%s", '%%' . $wpdb->esc_like($t) . '%%')),
         ]);
-        """ % json.dumps(token))
+        """
+            % json.dumps(token)
+        )
         assert leaked == {"transients": 0, "plain": 0}, leaked
         assert status_code(ENV["MIRROR_TOKEN"]) == 401
         assert status_code(token) == 200
@@ -166,22 +196,30 @@ def admin_flow():
         page = opener.open(settings_url, timeout=20).read().decode()
         match = re.search(
             r'name="urn" value="' + re.escape(urn) + r'" />\s*<input type="hidden" id="pmir_retry_nonce"'
-            r' name="pmir_retry_nonce" value="([^"]+)"', page)
+            r' name="pmir_retry_nonce" value="([^"]+)"',
+            page,
+        )
         assert match, "retry form for the failed post"
-        form = urllib.parse.urlencode({
-            "action": "pmir_retry", "urn": urn, "pmir_retry_nonce": match.group(1),
-        }).encode()
+        form = urllib.parse.urlencode(
+            {
+                "action": "pmir_retry",
+                "urn": urn,
+                "pmir_retry_nonce": match.group(1),
+            }
+        ).encode()
         page = opener.open(poster, data=form, timeout=20).read().decode()
         assert "queued for retry" in page
         state = web_php(
             "global $wpdb; echo json_encode($wpdb->get_row($wpdb->prepare("
             "'SELECT state, attempts, error, retry_at FROM ' . pmir_table('jobs') . ' WHERE urn = %s', "
-            + json.dumps(urn) + "), ARRAY_A));"
+            + json.dumps(urn)
+            + "), ARRAY_A));"
         )
         assert state["state"] == "pending" and int(state["attempts"]) == 0, state
         assert state["error"] is None and int(state["retry_at"]) == 0, state
     finally:
-        web_php("""
+        web_php(
+            """
         global $wpdb;
         $wpdb->delete(pmir_table('jobs'), ['urn' => %s]);
         $wpdb->delete(pmir_table('images'), ['post_urn' => %s]);
@@ -194,13 +232,17 @@ def admin_flow():
             }
         }
         echo 1;
-        """ % (json.dumps(urn), json.dumps(urn), json.dumps(json.dumps(saved))))
+        """
+            % (json.dumps(urn), json.dumps(urn), json.dumps(json.dumps(saved)))
+        )
 
 
 def main():
     result = subprocess.run(
         ["docker", "compose", "run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/admin_cli.php"],
-        cwd=LAB, text=True, capture_output=True,
+        cwd=LAB,
+        text=True,
+        capture_output=True,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
@@ -208,9 +250,19 @@ def main():
     assert summary.get("ok") is True, summary
     # A real self-check from inside the web container, where the admin page runs.
     check = subprocess.run(
-        ["docker", "compose", "exec", "-T", "web", "php", "-r",
-         'require "/var/www/html/wp-load.php"; echo json_encode(pmir_check_reachability()), "\\n";'],
-        cwd=LAB, text=True, capture_output=True,
+        [
+            "docker",
+            "compose",
+            "exec",
+            "-T",
+            "web",
+            "php",
+            "-r",
+            'require "/var/www/html/wp-load.php"; echo json_encode(pmir_check_reachability()), "\\n";',
+        ],
+        cwd=LAB,
+        text=True,
+        capture_output=True,
     )
     if check.returncode != 0:
         raise SystemExit(check.stderr or check.stdout)

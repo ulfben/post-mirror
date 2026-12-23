@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Plugin Name: Post Mirror
  * Description: Receives LinkedIn posts from Make and imports them as Pending Review posts, without a separate server.

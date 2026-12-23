@@ -1,31 +1,36 @@
 <?php
+
 /**
  * Image response handling: transient statuses, error maps, expiry and shared images.
  * Run with `wp eval-file /tests/images_cli.php`.
  */
 
 $GLOBALS['pmir_checks'] = 0;
-function pmir_check($condition, $message) {
+function pmir_check($condition, $message)
+{
     $GLOBALS['pmir_checks']++;
     if (!$condition) {
         fwrite(STDERR, "FAIL: $message\n");
         exit(1);
     }
 }
-function pmir_check_same($actual, $expected, $message) {
+function pmir_check_same($actual, $expected, $message)
+{
     if ($actual !== $expected) {
         fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
         exit(1);
     }
     pmir_check(true, $message);
 }
-function pmir_images_post($body) {
+function pmir_images_post($body)
+{
     $request = new WP_REST_Request('POST', '/post-mirror/v1/images');
     $request->set_header('content-type', 'application/json');
     $request->set_body(wp_json_encode($body));
     return pmir_route_images($request);
 }
-function pmir_images_seed($post_urn, $image_urn, $alt = '') {
+function pmir_images_seed($post_urn, $image_urn, $alt = '')
+{
     global $wpdb;
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
@@ -34,16 +39,20 @@ function pmir_images_seed($post_urn, $image_urn, $alt = '') {
     $wpdb->insert($jobs, ['urn' => $post_urn, 'payload' => null, 'published_ms' => 1, 'state' => 'pending', 'links_ready' => 1]);
     $wpdb->insert($images, ['post_urn' => $post_urn, 'position' => 1, 'urn' => $image_urn, 'alt' => $alt]);
 }
-function pmir_images_row($post_urn) {
+function pmir_images_row($post_urn)
+{
     global $wpdb;
     return $wpdb->get_row($wpdb->prepare(
-        "SELECT * FROM " . pmir_table('images') . " WHERE post_urn = %s AND position = 1", $post_urn
+        "SELECT * FROM " . pmir_table('images') . " WHERE post_urn = %s AND position = 1",
+        $post_urn,
     ));
 }
-function pmir_images_job($post_urn) {
+function pmir_images_job($post_urn)
+{
     global $wpdb;
     return $wpdb->get_row($wpdb->prepare(
-        "SELECT * FROM " . pmir_table('jobs') . " WHERE urn = %s", $post_urn
+        "SELECT * FROM " . pmir_table('jobs') . " WHERE urn = %s",
+        $post_urn,
     ));
 }
 

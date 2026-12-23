@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Database tables and their stored schema version.
  */
@@ -9,12 +10,14 @@ if (!defined('ABSPATH')) {
 
 const PMIR_SCHEMA_VERSION = 4;
 
-function pmir_table($name) {
+function pmir_table($name)
+{
     global $wpdb;
     return $wpdb->prefix . 'pmir_' . $name;
 }
 
-function pmir_install_schema() {
+function pmir_install_schema()
+{
     global $wpdb;
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     $jobs = pmir_table('jobs');
@@ -75,7 +78,8 @@ function pmir_install_schema() {
     update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
 }
 
-function pmir_maybe_upgrade_schema() {
+function pmir_maybe_upgrade_schema()
+{
     if ((int) get_option('pmir_schema_version', 0) < PMIR_SCHEMA_VERSION) {
         pmir_install_schema();
     }

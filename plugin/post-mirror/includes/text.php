@@ -1,4 +1,5 @@
 <?php
+
 /**
  * LinkedIn's "little" markup, paragraph rules and small HTML helpers.
  */
@@ -7,7 +8,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-function pmir_html_text($value) {
+function pmir_html_text($value)
+{
     return strtr((string) $value, [
         '&' => '&amp;',
         '<' => '&lt;',
@@ -18,32 +20,38 @@ function pmir_html_text($value) {
 }
 
 /** Text inside HTML: square brackets must not become a WordPress shortcode. */
-function pmir_html_inline($value) {
+function pmir_html_inline($value)
+{
     return str_replace(['[', ']'], ['&#91;', '&#93;'], pmir_html_text($value));
 }
 
 /** An HTML attribute value: brackets are percent-encoded first. */
-function pmir_html_url($value) {
+function pmir_html_url($value)
+{
     return pmir_html_text(str_replace(['[', ']'], ['%5B', '%5D'], (string) $value));
 }
 
-function pmir_trim($value) {
+function pmir_trim($value)
+{
     return preg_replace('~(*UCP)\A[\s\p{Z}]+|[\s\p{Z}]+\z~u', '', (string) $value);
 }
 
-function pmir_rtrim($value) {
+function pmir_rtrim($value)
+{
     return preg_replace('~(*UCP)\s+\z~u', '', (string) $value);
 }
 
 /** Undo the backslash escapes LinkedIn puts in little markup. */
-function pmir_unescape_little($value) {
+function pmir_unescape_little($value)
+{
     return preg_replace('!\\\\([|{}@\[\]()<>#\\\\*_~])!u', '$1', (string) $value);
 }
 
 /**
  * LinkedIn's little markup as plain strings and ['text' => ..., 'urn' => ...] mentions.
  */
-function pmir_little_tokens($value) {
+function pmir_little_tokens($value)
+{
     $value = (string) $value;
     $pattern = '!\\\\([|{}@\[\]()<>#\\\\*_~])|@(?:\[((?:\\\\.|[^\\\\\]])*)\]\s*)?\((urn:li:[^)]+)\)|\{hashtag\|\\\\?([#＃])\|((?:\\\\.|[^\\\\}])*)\}!u';
     $tokens = [];
@@ -80,7 +88,8 @@ function pmir_little_tokens($value) {
     return $tokens;
 }
 
-function pmir_parse_little($value) {
+function pmir_parse_little($value)
+{
     $plain = '';
     foreach (pmir_little_tokens($value) as $token) {
         $plain .= is_array($token) ? $token['text'] : $token;
@@ -89,7 +98,8 @@ function pmir_parse_little($value) {
 }
 
 /** Only a standalone paragraph of recognized person mentions and whitespace. */
-function pmir_person_tag_list($tokens) {
+function pmir_person_tag_list($tokens)
+{
     $mentions = 0;
     foreach ($tokens as $token) {
         if (is_array($token)) {
@@ -109,7 +119,8 @@ function pmir_person_tag_list($tokens) {
  *
  * With $omit_trailing_people, drop trailing paragraphs that only tag people.
  */
-function pmir_split_commentary($commentary, $omit_trailing_people = true) {
+function pmir_split_commentary($commentary, $omit_trailing_people = true)
+{
     $normalized = str_replace(["\r\n", "\r"], "\n", (string) $commentary);
     $raw = preg_split('~(*UCP)\n(?:[^\S\n]*\n)+~u', $normalized);
     $paragraphs = [];
@@ -129,7 +140,8 @@ function pmir_split_commentary($commentary, $omit_trailing_people = true) {
 }
 
 /** The text a reader sees, without trailing paragraphs that only tag people. */
-function pmir_visible_text($commentary) {
+function pmir_visible_text($commentary)
+{
     [$paragraphs] = pmir_split_commentary($commentary, true);
     $visible = [];
     foreach ($paragraphs as $paragraph) {
@@ -138,12 +150,14 @@ function pmir_visible_text($commentary) {
     return pmir_trim(implode("\n\n", $visible));
 }
 
-function pmir_url_pattern() {
+function pmir_url_pattern()
+{
     return '~(*UCP)(?:https?://|www\.)[^\s<>"\']+~iu';
 }
 
 /** Python urllib.parse.parse_qsl(query, keep_blank_values=True). */
-function pmir_url_pairs($query) {
+function pmir_url_pairs($query)
+{
     $pairs = [];
     if ($query === null || $query === '') {
         return $pairs;
@@ -162,7 +176,8 @@ function pmir_url_pairs($query) {
 }
 
 /** Python urllib.parse.urlencode(pairs). */
-function pmir_url_encode_pairs($pairs) {
+function pmir_url_encode_pairs($pairs)
+{
     $encoded = [];
     foreach ($pairs as $pair) {
         $key = str_replace('%20', '+', rawurlencode((string) $pair[0]));

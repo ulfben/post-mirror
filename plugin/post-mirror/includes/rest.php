@@ -1,4 +1,5 @@
 <?php
+
 /**
  * REST endpoints and authentication.
  */
@@ -7,7 +8,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-function pmir_register_routes() {
+function pmir_register_routes()
+{
     $routes = ['prepare' => 'POST', 'images' => 'POST', 'status' => 'GET'];
     foreach ($routes as $name => $method) {
         register_rest_route('post-mirror/v1', '/' . $name, [
@@ -29,7 +31,8 @@ function pmir_register_routes() {
     ]);
 }
 
-function pmir_authorized($request) {
+function pmir_authorized($request)
+{
     // Only a hash is stored. Some hosts drop Authorization before PHP sees it,
     // so the same value is accepted in a header of our own.
     $stored = (string) get_option('pmir_token_hash');
@@ -41,11 +44,13 @@ function pmir_authorized($request) {
     return true;
 }
 
-function pmir_bad_request($message) {
+function pmir_bad_request($message)
+{
     return new WP_REST_Response(['error' => $message], 400);
 }
 
-function pmir_route_prepare($request) {
+function pmir_route_prepare($request)
+{
     global $wpdb;
     $setup = pmir_setup_message();
     if ($setup !== '') {
@@ -123,7 +128,9 @@ function pmir_route_prepare($request) {
         $wpdb->query('START TRANSACTION');
         $inserted = $wpdb->query($wpdb->prepare(
             "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready) VALUES (%s, %s, %d, 0)",
-            $urn, wp_json_encode($raw), (int) $parsed['published_ms']
+            $urn,
+            wp_json_encode($raw),
+            (int) $parsed['published_ms'],
         ));
         $saved = $inserted !== false;
         if ($inserted) {
@@ -173,7 +180,7 @@ function pmir_route_prepare($request) {
         "SELECT DISTINCT i.urn FROM {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
          WHERE j.state = 'pending' AND i.attachment_id IS NULL AND (i.url IS NULL OR i.expires <= %d)
          ORDER BY i.urn LIMIT 200",
-        time() + 30
+        time() + 30,
     ));
     pmir_kick(true);
     return [
@@ -184,13 +191,14 @@ function pmir_route_prepare($request) {
         'not_found' => $not_found,
         'image_batches' => array_map(
             fn($batch) => ['ids_query' => 'List(' . implode(',', array_map('rawurlencode', $batch)) . ')'],
-            array_chunk($missing, 20)
+            array_chunk($missing, 20),
         ),
         'post_batches' => [],
     ];
 }
 
-function pmir_route_images($request) {
+function pmir_route_images($request)
+{
     global $wpdb;
     $body = $request->get_json_params();
     if (!is_array($body) || !is_array($body['results'] ?? null)
@@ -227,7 +235,7 @@ function pmir_route_images($request) {
                 "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
                  WHERE urn = %s AND attachment_id IS NULL
                    AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
-                $urn
+                $urn,
             ));
             continue;
         }
@@ -240,7 +248,7 @@ function pmir_route_images($request) {
                 "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
                  WHERE urn = %s AND attachment_id IS NULL
                    AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
-                $urn
+                $urn,
             ));
         } else {
             // The description in the post wins, as in the Python version.
@@ -249,7 +257,10 @@ function pmir_route_images($request) {
                 "UPDATE {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
                  SET i.url = %s, i.expires = %d, i.alt = IF(i.alt IS NULL OR i.alt = '', %s, i.alt), i.unavailable = 0
                  WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state = 'pending'",
-                $url, $expires, $alt, $urn
+                $url,
+                $expires,
+                $alt,
+                $urn,
             ));
             $supplied += $changed;
             if ($changed > 0) {
@@ -257,7 +268,7 @@ function pmir_route_images($request) {
                     "UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
                      SET j.retry_at = 0, j.error = NULL
                      WHERE i.urn = %s AND j.state = 'pending'",
-                    $urn
+                    $urn,
                 ));
             }
         }
@@ -283,7 +294,7 @@ function pmir_route_images($request) {
             "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
              WHERE urn = %s AND attachment_id IS NULL
                AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
-            $urn
+            $urn,
         ));
     }
     $wpdb->query("UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
@@ -297,7 +308,8 @@ function pmir_route_images($request) {
     ];
 }
 
-function pmir_route_status() {
+function pmir_route_status()
+{
     global $wpdb;
     $counts = [];
     foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
@@ -306,7 +318,7 @@ function pmir_route_status() {
     $rejected = [];
     foreach ($wpdb->get_results(
         "SELECT urn, reason, first_seen, last_seen, seen FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE outcome = 'rejected' AND urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs) ORDER BY urn"
+         WHERE outcome = 'rejected' AND urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs) ORDER BY urn",
     ) as $row) {
         $rejected[] = [
             'urn' => $row->urn,
@@ -323,7 +335,7 @@ function pmir_route_status() {
            AND urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs)
          ORDER BY last_seen DESC, urn",
         PMIR_SHORT_RESHARE_REASON,
-        PMIR_LEGACY_RESHARE_REASON
+        PMIR_LEGACY_RESHARE_REASON,
     )) as $row) {
         $skipped_reshares[] = [
             'urn' => $row->urn,

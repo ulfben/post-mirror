@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Remove Post Mirror's options, queue tables and scheduled work.
  * Imported posts, attachments and their files are left alone.
@@ -42,5 +43,5 @@ foreach ($pmir_table_names as $pmir_table_name) {
 $wpdb->query($wpdb->prepare(
     "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
     $wpdb->esc_like('_transient_pmir_') . '%',
-    $wpdb->esc_like('_transient_timeout_pmir_') . '%'
+    $wpdb->esc_like('_transient_timeout_pmir_') . '%',
 ));
