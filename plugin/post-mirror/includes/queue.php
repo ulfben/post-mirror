@@ -255,9 +255,13 @@ function pmir_step($job) {
         ], ['urn' => $job->urn]);
     } catch (Throwable $e) {
         if ($image) {
-            // Ask Make for a fresh address before trying this image again.
-            $wpdb->update($images, ['url' => null, 'expires' => null],
-                ['post_urn' => $image->post_urn, 'position' => $image->position]);
+            // A refused signed address means the rest of the batch is suspect too.
+            // Ask Make for fresh addresses for every image still unattempted.
+            $wpdb->query($wpdb->prepare(
+                "UPDATE {$wpdb->prefix}pmir_images SET url = NULL, expires = NULL
+                 WHERE post_urn = %s AND attachment_id IS NULL",
+                $image->post_urn
+            ));
         }
         $message = preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
         $wpdb->update($jobs, ['error' => mb_substr($message, 0, 300)], ['urn' => $job->urn]);

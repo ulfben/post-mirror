@@ -207,12 +207,26 @@ function pmir_route_images($request) {
                 $urn
             ));
         } else {
-            $supplied += (int) $wpdb->query($wpdb->prepare(
+            $changed = (int) $wpdb->query($wpdb->prepare(
                 "UPDATE {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
                  SET i.url = %s, i.expires = %d, i.unavailable = 0
                  WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state = 'pending'",
                 $image['downloadUrl'], $expires, $urn
             ));
+            $supplied += $changed;
+            if ($changed > 0) {
+                $post_urn = $wpdb->get_var($wpdb->prepare(
+                    "SELECT post_urn FROM {$wpdb->prefix}pmir_images WHERE urn = %s",
+                    $urn
+                ));
+                if ($post_urn) {
+                    $wpdb->update(
+                        pmir_table('jobs'),
+                        ['retry_at' => 0, 'error' => null],
+                        ['urn' => $post_urn, 'state' => 'pending']
+                    );
+                }
+            }
         }
     }
     $wpdb->query("UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
