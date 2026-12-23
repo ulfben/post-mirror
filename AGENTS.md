@@ -24,6 +24,10 @@ WordPress for what you can find yourself, and confirm it. Don't guess.
 - **Don't edit the queue tables.** Use **Settings > Post Mirror** and its
   Retry button. Don't work around a permission error by opening files to
   everyone or running WordPress as root.
+- **WordPress first.** When WordPress has a function, class or screen for
+  something, use it instead of writing our own. Port what the reference
+  importer does, not how it does it. If you still write something WordPress
+  offers, give the reason in the pull request.
 - **Keep this repository public.** Use synthetic posts, made-up names and
   `example.org`-style addresses in files, commits, issues and pull requests.
   Do not include real posts, names, URNs, hosts or server paths.
