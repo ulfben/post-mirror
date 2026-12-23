@@ -35,6 +35,7 @@ $pmir_table_names = [
     $wpdb->prefix . 'pmir_images',
     $wpdb->prefix . 'pmir_links',
     $wpdb->prefix . 'pmir_seen_posts',
+    $wpdb->prefix . 'pmir_requests',
 ];
 foreach ($pmir_table_names as $pmir_table_name) {
     $wpdb->query("DROP TABLE IF EXISTS $pmir_table_name"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Uninstall removes the plugin's own tables; the table name is built from $wpdb->prefix and a fixed list.

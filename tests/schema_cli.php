@@ -30,7 +30,7 @@ function pmir_schema_columns($table)
 function pmir_schema_drop_tables($prefix)
 {
     global $wpdb;
-    foreach (['jobs', 'images', 'links', 'seen_posts'] as $name) {
+    foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
         $table = $prefix . 'pmir_' . $name;
         $wpdb->query("DROP TABLE IF EXISTS $table");
     }
@@ -61,6 +61,7 @@ $jobs = $test_prefix . 'pmir_jobs';
 $images = $test_prefix . 'pmir_images';
 $links = $test_prefix . 'pmir_links';
 $seen = $test_prefix . 'pmir_seen_posts';
+$requests = $test_prefix . 'pmir_requests';
 $wpdb->query("CREATE TABLE $jobs (
     urn $urn_col, payload longtext, published_ms bigint NOT NULL,
     state varchar(20) NOT NULL DEFAULT 'pending', wp_id bigint, error text,
@@ -83,6 +84,7 @@ pmir_check(in_array('links_started_ms', $columns, true), 'the POC upgrade adds l
 pmir_check(in_array('ready_at', $columns, true), 'the POC upgrade adds ready_at');
 pmir_check((bool) $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($links))), 'the POC upgrade creates the links table');
 pmir_check((bool) $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($seen))), 'the POC upgrade creates the seen_posts table');
+pmir_check((bool) $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($requests))), 'the POC upgrade creates the requests table');
 $legacy = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:7001'");
 pmir_check($legacy !== null, 'the POC upgrade keeps the stored job');
 pmir_check_same((string) $legacy->payload, '{"id":"urn:li:share:7001"}', 'the stored payload is unchanged');

@@ -75,6 +75,7 @@ $wpdb->insert(pmir_table('jobs'), ['urn' => $urn, 'payload' => '{}', 'published_
 $wpdb->insert(pmir_table('images'), ['post_urn' => $urn, 'position' => 1, 'urn' => $image_urn]);
 $wpdb->insert(pmir_table('links'), ['post_urn' => $urn, 'position' => 1, 'url' => 'https://example.org/']);
 $wpdb->insert(pmir_table('seen_posts'), ['urn' => 'urn:li:share:6602', 'outcome' => 'skipped', 'reason' => 'test', 'first_seen' => 1, 'last_seen' => 2]);
+$wpdb->insert(pmir_table('requests'), ['urn' => 'urn:li:share:6603', 'requested_at' => 1]);
 set_transient('pmir_reachability_1', ['ok' => true], 60);
 if (!wp_next_scheduled('pmir_tick')) {
     wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
@@ -91,7 +92,7 @@ foreach (['pmir_worker_key', 'pmir_token_hash', 'pmir_organization', 'pmir_autho
 }
 pmir_check_same(wp_next_scheduled('pmir_tick'), false, 'uninstall clears the scheduled tick');
 pmir_check_same(get_transient('pmir_reachability_1'), false, 'uninstall removes plugin transients');
-foreach (['jobs', 'images', 'links', 'seen_posts'] as $name) {
+foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
     $table = $wpdb->prefix . 'pmir_' . $name;
     $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
     pmir_check($exists === null, "uninstall drops the $name table");
