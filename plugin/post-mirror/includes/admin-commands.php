@@ -1,0 +1,395 @@
+<?php
+
+/**
+ * The fetch, reconcile, report and retry-all commands in wp-admin.
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for these administrator actions.
+// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names come from $wpdb->prefix and fixed suffixes; all values are prepared.
+
+/** Register the Post Mirror command pages under Settings. */
+function pmir_register_command_pages()
+{
+    add_submenu_page(
+        'options-general.php',
+        __('Post Mirror Reconcile', 'post-mirror'),
+        __('Post Mirror Reconcile', 'post-mirror'),
+        'manage_options',
+        'post-mirror-reconcile',
+        'pmir_render_reconcile_page',
+    );
+    add_submenu_page(
+        'options-general.php',
+        __('Post Mirror Report', 'post-mirror'),
+        __('Post Mirror Report', 'post-mirror'),
+        'manage_options',
+        'post-mirror-report',
+        'pmir_render_report_page',
+    );
+}
+
+/** A link to a Post Mirror page under Settings. */
+function pmir_admin_page_url($page, $args = [])
+{
+    $url = admin_url('options-general.php?page=' . rawurlencode((string) $page));
+    return $args ? add_query_arg($args, $url) : $url;
+}
+
+/** Keep a fetch command's result briefly for this user and redirect back. */
+function pmir_set_fetch_result($kind, $messages)
+{
+    set_transient('pmir_fetch_results_' . get_current_user_id(), [
+        'kind' => (string) $kind,
+        'messages' => array_values(array_map('strval', (array) $messages)),
+    ], 60);
+}
+
+function pmir_results_kind($results)
+{
+    $any_bad = false;
+    foreach ($results as $result) {
+        if (empty($result['ok'])) {
+            $any_bad = true;
+        }
+    }
+    if ($any_bad) {
+        return 'warning';
+    }
+    return 'success';
+}
+
+/** Redirect back to the page that made the request, within wp-admin. */
+function pmir_redirect_back()
+{
+    $target = wp_get_referer();
+    if (!$target || strpos($target, admin_url()) !== 0) {
+        $target = pmir_admin_url();
+    }
+    wp_safe_redirect($target);
+    exit;
+}
+
+/** Show and clear the short-lived result of a fetch or retry action. */
+function pmir_render_fetch_result()
+{
+    $key = 'pmir_fetch_results_' . get_current_user_id();
+    $flash = get_transient($key);
+    if (!is_array($flash) || empty($flash['messages'])) {
+        return;
+    }
+    delete_transient($key);
+    $kind = (string) ($flash['kind'] ?? 'warning');
+    $classes = ['success' => 'notice-success', 'warning' => 'notice-warning', 'error' => 'notice-error'];
+    $class = $classes[$kind] ?? 'notice-warning';
+    echo '<div class="notice ' . esc_attr($class) . ' is-dismissible"><ul>';
+    foreach ((array) $flash['messages'] as $message) {
+        echo '<li>' . esc_html((string) $message) . '</li>';
+    }
+    echo '</ul></div>';
+}
+
+/** The form for fetching a post by URN or LinkedIn address. */
+function pmir_render_fetch_form()
+{
+    ?>
+    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="pmir-fetch-form">
+        <input type="hidden" name="action" value="pmir_fetch_input" />
+        <?php wp_nonce_field('pmir_fetch_input', 'pmir_fetch_input_nonce'); ?>
+        <label for="pmir_fetch" class="screen-reader-text"><?php esc_html_e('Post URN or LinkedIn address', 'post-mirror'); ?></label>
+        <input type="text" id="pmir_fetch" name="pmir_fetch" class="regular-text code"
+            placeholder="urn:li:share:1234567890 or https://www.linkedin.com/feed/update/..." />
+        <button type="submit" class="button"><?php esc_html_e('Fetch post', 'post-mirror'); ?></button>
+    </form>
+    <p class="description"><?php esc_html_e('Enter a post\'s URN or its LinkedIn address. An activity number cannot be used.', 'post-mirror'); ?></p>
+    <?php
+}
+
+/** Fetch button beside one post. */
+function pmir_fetch_button($urn)
+{
+    $html = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+    $html .= '<input type="hidden" name="action" value="pmir_fetch_urn" />';
+    $html .= '<input type="hidden" name="urn" value="' . esc_attr((string) $urn) . '" />';
+    $html .= wp_nonce_field('pmir_fetch_' . $urn, 'pmir_fetch_nonce', true, false);
+    $html .= '<button type="submit" class="button button-small">' . esc_html__('Fetch', 'post-mirror') . '</button>';
+    $html .= '</form>';
+    return $html;
+}
+
+/** Retry button beside one failed or blocked post. */
+function pmir_retry_form($urn)
+{
+    $html = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+    $html .= '<input type="hidden" name="action" value="pmir_retry" />';
+    $html .= '<input type="hidden" name="urn" value="' . esc_attr((string) $urn) . '" />';
+    $html .= wp_nonce_field('pmir_retry_' . $urn, 'pmir_retry_nonce', true, false);
+    $html .= '<button type="submit" class="button button-small">' . esc_html__('Retry', 'post-mirror') . '</button>';
+    $html .= '</form>';
+    return $html;
+}
+
+/** The button that retries every failed and blocked post. */
+function pmir_retry_all_form()
+{
+    ?>
+    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="pmir-retry-all">
+        <input type="hidden" name="action" value="pmir_retry_all" />
+        <?php wp_nonce_field('pmir_retry_all', 'pmir_retry_all_nonce'); ?>
+        <button type="submit" class="button"><?php esc_html_e('Retry all failed and blocked posts', 'post-mirror'); ?></button>
+    </form>
+    <?php
+}
+
+/** Reset every failed and blocked job. Returns how many jobs were reset. */
+function pmir_retry_all_jobs()
+{
+    global $wpdb;
+    $urns = $wpdb->get_col("SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('failed', 'blocked') ORDER BY urn");
+    if (!$urns) {
+        return 0;
+    }
+    $updated = $wpdb->query("UPDATE {$wpdb->prefix}pmir_jobs SET state = 'pending', attempts = 0, error = NULL, retry_at = 0 WHERE state IN ('failed', 'blocked')");
+    if ($updated === false) {
+        return 0;
+    }
+    foreach ($urns as $urn) {
+        $wpdb->query($wpdb->prepare("UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s", (string) $urn));
+    }
+    return count($urns);
+}
+
+/** Apply a bulk action selected in one of the list tables. */
+function pmir_handle_list_bulk()
+{
+    $method = sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? ''));
+    if ($method !== 'POST' || empty($_POST['pmir_table'])) {
+        return;
+    }
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
+    }
+    $which = sanitize_key(wp_unslash($_POST['pmir_table']));
+    pmir_require_list_tables();
+    $table = pmir_list_table_for($which);
+    if (!$table) {
+        return;
+    }
+    check_admin_referer('bulk-' . $table->pmir_plural());
+    $action = sanitize_key(wp_unslash($_POST['action'] ?? ''));
+    if ($action === '' && isset($_POST['action2'])) {
+        $action = sanitize_key(wp_unslash($_POST['action2']));
+    }
+    $raw_urns = isset($_POST['urn']) ? (array) map_deep(wp_unslash($_POST['urn']), 'sanitize_text_field') : [];
+    $urns = [];
+    foreach ($raw_urns as $urn) {
+        $urn = trim((string) $urn);
+        if (preg_match(PMIR_POST_URN, $urn)) {
+            $urns[] = $urn;
+        }
+    }
+    if (!$urns) {
+        pmir_set_fetch_result('error', [__('Select at least one post.', 'post-mirror')]);
+        pmir_redirect_back();
+    }
+    if ($action === 'retry') {
+        $count = 0;
+        foreach ($urns as $urn) {
+            if (pmir_retry_job($urn)) {
+                $count++;
+            }
+        }
+        if ($count > 0) {
+            pmir_kick(true);
+        }
+        $message = $count > 0
+            ? sprintf(
+                /* translators: %d: number of posts. */
+                _n('%d post was queued for retry.', '%d posts were queued for retry.', $count, 'post-mirror'),
+                $count,
+            )
+            : __('None of the selected posts is failed or blocked.', 'post-mirror');
+        pmir_set_fetch_result($count > 0 ? 'success' : 'warning', [$message]);
+        pmir_redirect_back();
+    }
+    if ($action === 'fetch') {
+        $results = [];
+        foreach ($urns as $urn) {
+            $results[] = pmir_fetch_post($urn);
+        }
+        pmir_set_fetch_result(pmir_results_kind($results), array_column($results, 'message'));
+        pmir_redirect_back();
+    }
+    pmir_set_fetch_result('warning', [__('Choose a bulk action first.', 'post-mirror')]);
+    pmir_redirect_back();
+}
+
+/** Fetch a post typed into the fetch field. */
+function pmir_handle_fetch_input()
+{
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
+    }
+    check_admin_referer('pmir_fetch_input', 'pmir_fetch_input_nonce');
+    $value = isset($_POST['pmir_fetch']) ? sanitize_text_field(wp_unslash($_POST['pmir_fetch'])) : '';
+    $parsed = pmir_parse_fetch_input($value);
+    if ($parsed['error'] !== '' || $parsed['urn'] === null) {
+        pmir_set_fetch_result('error', [$parsed['error']]);
+        pmir_redirect_back();
+    }
+    $result = pmir_fetch_post((string) $parsed['urn']);
+    pmir_set_fetch_result($result['ok'] ? 'success' : 'warning', [$result['message']]);
+    pmir_redirect_back();
+}
+
+/** Fetch one post from the button beside a list row. */
+function pmir_handle_fetch_urn()
+{
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
+    }
+    $urn = isset($_POST['urn']) ? sanitize_text_field(wp_unslash($_POST['urn'])) : '';
+    check_admin_referer('pmir_fetch_' . $urn, 'pmir_fetch_nonce');
+    if (!preg_match(PMIR_POST_URN, $urn)) {
+        pmir_set_fetch_result('error', [__('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')]);
+        pmir_redirect_back();
+    }
+    $result = pmir_fetch_post($urn);
+    pmir_set_fetch_result($result['ok'] ? 'success' : 'warning', [$result['message']]);
+    pmir_redirect_back();
+}
+
+/** Retry every failed and blocked post. */
+function pmir_handle_retry_all()
+{
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
+    }
+    check_admin_referer('pmir_retry_all', 'pmir_retry_all_nonce');
+    $count = pmir_retry_all_jobs();
+    if ($count > 0) {
+        pmir_kick(true);
+    }
+    $message = $count > 0
+        ? sprintf(
+            /* translators: %d: number of posts. */
+            _n('%d post was queued for retry.', '%d posts were queued for retry.', $count, 'post-mirror'),
+            $count,
+        )
+        : __('No failed or blocked posts to retry.', 'post-mirror');
+    pmir_set_fetch_result($count > 0 ? 'success' : 'warning', [$message]);
+    pmir_redirect_back();
+}
+
+/** Reconcile page: the four differences between the queue and WordPress. */
+function pmir_render_reconcile_page()
+{
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
+    }
+    nocache_headers();
+    pmir_require_list_tables();
+    $report = pmir_reconcile();
+    $sections = [
+        'missing' => __('Missing from WordPress', 'post-mirror'),
+        'in_trash' => __('In the WordPress trash', 'post-mirror'),
+        'reassigned' => __('WordPress ID now belongs to another source', 'post-mirror'),
+        'unknown_imports' => __('Finished imports the queue does not know', 'post-mirror'),
+    ];
+    ?>
+    <div class="wrap">
+        <h1><?php esc_html_e('Post Mirror Reconcile', 'post-mirror'); ?></h1>
+        <p><?php esc_html_e('This page compares the import queue with WordPress and changes nothing. Use Fetch to request a post again.', 'post-mirror'); ?></p>
+        <p><a href="<?php echo esc_url(pmir_admin_url()); ?>"><?php esc_html_e('Back to Post Mirror settings', 'post-mirror'); ?></a></p>
+        <?php pmir_render_fetch_result(); ?>
+        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
+        <?php pmir_render_fetch_form(); ?>
+        <?php foreach ($sections as $key => $title) : ?>
+            <h2>
+                <?php
+                echo esc_html(
+                    sprintf(
+                        /* translators: 1: section title, 2: number of differences. */
+                        __('%1$s: %2$d', 'post-mirror'),
+                        $title,
+                        (int) ($report['counts'][$key] ?? 0),
+                    ),
+                );
+            ?>
+            </h2>
+            <?php
+            $table = new Pmir_Reconcile_Table($key, $report[$key] ?? []);
+            $table->prepare_items();
+            ?>
+            <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-reconcile')); ?>">
+                <input type="hidden" name="pmir_table" value="<?php echo esc_attr('reconcile_' . $key); ?>" />
+                <?php $table->display(); ?>
+            </form>
+        <?php endforeach; ?>
+    </div>
+    <?php
+}
+
+/** Report page: counts of every post seen and the reasons for skipped and rejected posts. */
+function pmir_render_report_page()
+{
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
+    }
+    nocache_headers();
+    pmir_require_list_tables();
+    $report = pmir_report();
+    $counts = [
+        'total' => __('Seen posts', 'post-mirror'),
+        'imported' => __('Imported', 'post-mirror'),
+        'failed' => __('Failed', 'post-mirror'),
+        'blocked' => __('Blocked', 'post-mirror'),
+        'pending' => __('Pending', 'post-mirror'),
+        'processing' => __('Processing', 'post-mirror'),
+        'rejected' => __('Rejected', 'post-mirror'),
+        'skipped' => __('Skipped', 'post-mirror'),
+    ];
+    ?>
+    <div class="wrap">
+        <h1><?php esc_html_e('Post Mirror Report', 'post-mirror'); ?></h1>
+        <p><a href="<?php echo esc_url(pmir_admin_url()); ?>"><?php esc_html_e('Back to Post Mirror settings', 'post-mirror'); ?></a></p>
+        <?php pmir_render_fetch_result(); ?>
+        <h2><?php esc_html_e('Every post seen', 'post-mirror'); ?></h2>
+        <table class="widefat striped" style="max-width: 30em">
+            <tbody>
+                <?php foreach ($counts as $key => $label) : ?>
+                    <tr>
+                        <th scope="row"><?php echo esc_html($label); ?></th>
+                        <td><?php echo esc_html((string) (int) ($report[$key] ?? 0)); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+
+        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
+        <?php pmir_render_fetch_form(); ?>
+
+        <?php foreach (['rejected' => __('Rejected reasons', 'post-mirror'), 'skipped' => __('Skipped reasons', 'post-mirror')] as $outcome => $title) : ?>
+            <h2><?php echo esc_html($title); ?></h2>
+            <?php
+            $reasons = new Pmir_Reasons_Table($outcome);
+            $reasons->prepare_items();
+            $reasons->display();
+            ?>
+        <?php endforeach; ?>
+
+        <h2><?php esc_html_e('Skipped reshares', 'post-mirror'); ?></h2>
+        <?php
+        $reshares = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON, PMIR_LEGACY_RESHARE_REASON]);
+    $reshares->prepare_items();
+    ?>
+        <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-report')); ?>">
+            <input type="hidden" name="pmir_table" value="skipped" />
+            <?php $reshares->display(); ?>
+        </form>
+    </div>
+    <?php
+}

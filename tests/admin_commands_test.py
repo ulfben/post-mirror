@@ -1,0 +1,642 @@
+"""Exercise the fetch, reconcile, report, retry-all and bulk commands through wp-admin."""
+
+import http.cookiejar
+import json
+import os
+import re
+import secrets
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+LAB = Path(__file__).resolve().parent.parent / "lab"
+ENV = dict(line.split("=", 1) for line in (LAB / ".env").read_text().split())
+BASE = os.environ.get("PUBLIC_BASE") or f"http://{ENV['SITE_HOST']}:{ENV['LAB_PORT']}"
+
+PREFIX = "urn:li:share:772"
+SHARED_OPTIONS = [
+    "pmir_organization",
+    "pmir_author",
+    "pmir_category",
+    "pmir_tag",
+    "pmir_omit_trailing_people",
+    "pmir_token_hash",
+    "pmir_last_asked",
+    "pmir_last_run",
+    "pmir_test_no_loopback",
+]
+
+
+def compose(*args):
+    return subprocess.run(
+        ["docker", "compose", *args],
+        cwd=LAB,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+def php(code):
+    result = compose("run", "--rm", "-T", "cli", "wp", "eval", code)
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def web_php(code):
+    result = compose("exec", "-T", "web", "php", "-r", 'require "/var/www/html/wp-load.php"; ' + code)
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def field(html, name):
+    match = re.search(r'name="' + re.escape(name) + r'"[^>]*value="([^"]*)"', html)
+    assert match, f"missing field {name}"
+    return match.group(1)
+
+
+def urn(number):
+    return f"{PREFIX}{number:06d}"
+
+
+def fetch_nonce_for(html, post_urn):
+    pattern = (
+        r'name="urn" value="' + re.escape(post_urn) + r'" />\s*'
+        r'<input type="hidden" id="pmir_fetch_nonce" name="pmir_fetch_nonce" value="([^"]+)"'
+    )
+    match = re.search(pattern, html)
+    assert match, f"missing fetch form for {post_urn}"
+    return match.group(1)
+
+
+def retry_nonce_for(html, post_urn):
+    pattern = (
+        r'name="urn" value="' + re.escape(post_urn) + r'" />\s*'
+        r'<input type="hidden" id="pmir_retry_nonce" name="pmir_retry_nonce" value="([^"]+)"'
+    )
+    match = re.search(pattern, html)
+    assert match, f"missing retry form for {post_urn}"
+    return match.group(1)
+
+
+def bulk_nonce_for(html, table_name):
+    pattern = (
+        r'<form[^>]*>\s*<input type="hidden" name="pmir_table" value="'
+        + re.escape(table_name)
+        + r'" />.*?name="_wpnonce" value="([^"]+)"'
+    )
+    match = re.search(pattern, html, re.S)
+    assert match, f"missing bulk form for {table_name}"
+    return match.group(1)
+
+
+def login(username, password):
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    opener.open(f"{BASE}/wp-login.php", timeout=20).read()
+    credentials = urllib.parse.urlencode(
+        {
+            "log": username,
+            "pwd": password,
+            "wp-submit": "Log In",
+            "redirect_to": f"{BASE}/wp-admin/",
+            "testcookie": "1",
+        }
+    ).encode()
+    response = opener.open(f"{BASE}/wp-login.php", data=credentials, timeout=20)
+    assert response.geturl().startswith(f"{BASE}/wp-admin/"), response.geturl()
+    return opener
+
+
+def post(opener, url, values):
+    data = urllib.parse.urlencode(values, doseq=True).encode()
+    return opener.open(url, data=data, timeout=30)
+
+
+def post_status(opener, url, values):
+    try:
+        response = opener.open(url, data=urllib.parse.urlencode(values, doseq=True).encode(), timeout=30)
+        return response.status, response.read().decode()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode()
+
+
+def get_status(opener, url):
+    try:
+        response = opener.open(url, timeout=30)
+        return response.status, response.read().decode()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode()
+
+
+def seed():
+    php(
+        """
+global $wpdb;
+$prefix = 'urn:li:share:772';
+foreach (['jobs' => 'urn', 'images' => 'post_urn', 'links' => 'post_urn',
+          'seen_posts' => 'urn', 'requests' => 'urn'] as $name => $column) {
+    $table = pmir_table($name);
+    $wpdb->query($wpdb->prepare("DELETE FROM $table WHERE $column LIKE %s", $prefix . '%'));
+}
+$ids = $wpdb->get_col("SELECT ID FROM {$wpdb->posts} WHERE post_title LIKE 'Post Mirror admin command test%'");
+foreach ($ids as $id) {
+    wp_delete_post((int) $id, true);
+}
+function pmir_admin_test_post($source, $status = 'publish', $complete = false) {
+    $meta = ['_linkedin_mirror_source' => $source];
+    if ($complete) {
+        $meta['_linkedin_mirror_complete'] = '1';
+    }
+    $id = wp_insert_post(wp_slash([
+        'post_type' => 'post', 'post_status' => $status,
+        'post_title' => 'Post Mirror admin command test ' . uniqid(),
+        'post_content' => 'Synthetic content.', 'meta_input' => $meta,
+    ]), true);
+    if (is_wp_error($id)) {
+        throw new RuntimeException($id->get_error_message());
+    }
+    return (int) $id;
+}
+$jobs = pmir_table('jobs');
+$images = pmir_table('images');
+$seen = pmir_table('seen_posts');
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:772000001', 'published_ms' => 1, 'state' => 'failed',
+    'attempts' => 3, 'error' => 'Special failure for search', 'retry_at' => 60, 'links_ready' => 1]);
+$wpdb->insert($images, ['post_urn' => 'urn:li:share:772000001', 'position' => 1,
+    'urn' => 'urn:li:image:7721', 'unavailable' => 2]);
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:772000002', 'published_ms' => 2, 'state' => 'blocked',
+    'attempts' => 2, 'error' => 'blocked on an image', 'retry_at' => 60, 'links_ready' => 1]);
+$wpdb->insert($images, ['post_urn' => 'urn:li:share:772000002', 'position' => 1,
+    'urn' => 'urn:li:image:7722', 'unavailable' => 3]);
+foreach ([
+    ['urn:li:share:772000003', 'skipped', PMIR_SHORT_RESHARE_REASON],
+    ['urn:li:share:772000004', 'skipped', PMIR_LEGACY_RESHARE_REASON],
+    ['urn:li:share:772000013', 'skipped', PMIR_SHORT_RESHARE_REASON],
+    ['urn:li:share:772000005', 'skipped', 'other skipped reason'],
+    ['urn:li:share:772000006', 'rejected', 'not an organisation post'],
+    ['urn:li:share:772000007', 'rejected', 'visibility is LOGGED_IN'],
+] as [$seen_urn, $outcome, $reason]) {
+    $wpdb->insert($seen, ['urn' => $seen_urn, 'outcome' => $outcome, 'reason' => $reason,
+        'first_seen' => 1700000000, 'last_seen' => 1700000100, 'seen' => 2]);
+}
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:772000008', 'published_ms' => 8, 'state' => 'imported',
+    'wp_id' => 99999999, 'links_ready' => 1]);
+$trashed = pmir_admin_test_post('urn:li:share:772000009', 'trash');
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:772000009', 'published_ms' => 9, 'state' => 'imported',
+    'wp_id' => $trashed, 'links_ready' => 1]);
+$reassigned = pmir_admin_test_post('urn:li:share:772000011', 'publish');
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:772000010', 'published_ms' => 10, 'state' => 'imported',
+    'wp_id' => $reassigned, 'links_ready' => 1]);
+pmir_admin_test_post('urn:li:share:772000012', 'publish', true);
+echo json_encode(['ok' => true]);
+"""
+    )
+
+
+def clear_and_restore(saved_tables, saved_options):
+    php(
+        """
+global $wpdb;
+foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
+    $table = pmir_table($name);
+    $wpdb->query("DELETE FROM $table");
+}
+$ids = $wpdb->get_col("SELECT ID FROM {$wpdb->posts} WHERE post_title LIKE 'Post Mirror admin command test%'");
+foreach ($ids as $id) {
+    wp_delete_post((int) $id, true);
+}
+$saved = json_decode(__SAVED__, true);
+foreach ($saved as $table => $rows) {
+    $name = pmir_table($table);
+    foreach ($rows as $row) {
+        $wpdb->insert($name, $row);
+    }
+}
+$options = json_decode(__OPTIONS__, true);
+foreach ($options as $name => $value) {
+    if ($value === null) {
+        delete_option($name);
+    } else {
+        update_option($name, $value, false);
+    }
+}
+echo json_encode(['ok' => true]);
+""".replace("__SAVED__", json.dumps(json.dumps(saved_tables))).replace(
+            "__OPTIONS__", json.dumps(json.dumps(saved_options))
+        )
+    )
+
+
+def dump_tables():
+    return php(
+        """
+global $wpdb;
+$out = [];
+foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
+    $table = pmir_table($name);
+    $out[$name] = $wpdb->get_results("SELECT * FROM $table", ARRAY_A);
+}
+echo json_encode($out);
+"""
+    )
+
+
+def snapshot():
+    return php(
+        """
+global $wpdb;
+$out = [];
+foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
+    $table = pmir_table($name);
+    $out[$name] = (int) $wpdb->get_var("SELECT COUNT(*) FROM $table");
+}
+echo json_encode($out);
+"""
+    )
+
+
+def main():
+    saved_tables = dump_tables()
+    saved_options = php(
+        "echo json_encode([" + ",".join(f"{name!r} => get_option({name!r}, null)" for name in SHARED_OPTIONS) + "]);"
+    )
+    subscriber_id = None
+    subscriber_login = "pmir_sub_" + secrets.token_hex(4)
+    subscriber_password = secrets.token_urlsafe(18)
+    try:
+        php(
+            """
+foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
+    $table = pmir_table($name);
+    global $wpdb;
+    $wpdb->query("DELETE FROM $table");
+}
+update_option('pmir_organization', 'urn:li:organization:772000', false);
+update_option('pmir_author', 1, false);
+update_option('pmir_category', 0, false);
+update_option('pmir_tag', 0, false);
+update_option('pmir_test_no_loopback', 1, false);
+echo json_encode(['ok' => true]);
+"""
+        )
+        seed()
+        subscriber_id = int(
+            php(
+                "$id = wp_create_user("
+                + json.dumps(subscriber_login)
+                + ", "
+                + json.dumps(subscriber_password)
+                + ", 'Post Mirror Subscriber');"
+                "(new WP_User($id))->set_role('subscriber'); echo json_encode((int) $id);"
+            )
+        )
+
+        opener = login("tester", ENV["ADMIN_PASSWORD"])
+        settings_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror"
+        reconcile_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror-reconcile"
+        report_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror-report"
+        poster = f"{BASE}/wp-admin/admin-post.php"
+
+        page = opener.open(settings_url, timeout=20).read().decode()
+        assert "Fetch post" in page and 'name="pmir_fetch"' in page
+        assert "pmir_fetch_input_nonce" in page
+        assert "page=post-mirror-reconcile" in page and "page=post-mirror-report" in page
+        assert "site-health.php" in page
+        assert "Retry all failed and blocked posts" in page
+        assert urn(1) in page and urn(2) in page
+        assert "Special failure for search" in page
+        assert urn(3) in page and urn(4) in page and urn(13) in page
+        assert fetch_nonce_for(page, urn(3))
+        assert fetch_nonce_for(page, urn(7))
+        assert retry_nonce_for(page, urn(1))
+        assert bulk_nonce_for(page, "problems")
+        assert bulk_nonce_for(page, "rejected")
+
+        # Search, sorting and paging controls go through WP_List_Table.
+        searched = (
+            opener.open(settings_url + "&s=Special+failure&orderby=attempts&order=desc&paged=1", timeout=20)
+            .read()
+            .decode()
+        )
+        assert "Special failure for search" in searched and "blocked on an image" not in searched
+        assert "Retry selected" in searched
+
+        fetch_nonce = field(page, "pmir_fetch_input_nonce")
+
+        # The fetch field refuses empty, activity and unrelated input.
+        response = (
+            post(
+                opener, poster, {"action": "pmir_fetch_input", "pmir_fetch_input_nonce": fetch_nonce, "pmir_fetch": ""}
+            )
+            .read()
+            .decode()
+        )
+        assert "Enter a LinkedIn post URN or address." in response
+        response = (
+            post(
+                opener,
+                poster,
+                {
+                    "action": "pmir_fetch_input",
+                    "pmir_fetch_input_nonce": fetch_nonce,
+                    "pmir_fetch": "urn:li:activity:1234567890",
+                },
+            )
+            .read()
+            .decode()
+        )
+        assert "cannot be used" in response and "Watch organization posts" in response
+        response = (
+            post(
+                opener,
+                poster,
+                {
+                    "action": "pmir_fetch_input",
+                    "pmir_fetch_input_nonce": fetch_nonce,
+                    "pmir_fetch": "https://example.org/not-linkedin",
+                },
+            )
+            .read()
+            .decode()
+        )
+        assert "Not a LinkedIn post URN" in response
+
+        # Fetch by URN, by LinkedIn address and again.
+        response = (
+            post(
+                opener,
+                poster,
+                {"action": "pmir_fetch_input", "pmir_fetch_input_nonce": fetch_nonce, "pmir_fetch": urn(4)},
+            )
+            .read()
+            .decode()
+        )
+        assert f"Requested {urn(4)}" in response
+        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(4)) + "));") is True
+        response = (
+            post(
+                opener,
+                poster,
+                {
+                    "action": "pmir_fetch_input",
+                    "pmir_fetch_input_nonce": fetch_nonce,
+                    "pmir_fetch": f"https://www.linkedin.com/feed/update/{urn(6)}/",
+                },
+            )
+            .read()
+            .decode()
+        )
+        assert f"Requested {urn(6)}" in response
+        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(6)) + "));") is True
+        response = (
+            post(
+                opener,
+                poster,
+                {"action": "pmir_fetch_input", "pmir_fetch_input_nonce": fetch_nonce, "pmir_fetch": urn(4)},
+            )
+            .read()
+            .decode()
+        )
+        assert "already requested" in response
+
+        # The Fetch button beside a skipped reshare.
+        response = (
+            post(
+                opener,
+                poster,
+                {"action": "pmir_fetch_urn", "urn": urn(3), "pmir_fetch_nonce": fetch_nonce_for(page, urn(3))},
+            )
+            .read()
+            .decode()
+        )
+        assert f"Requested {urn(3)}" in response
+        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(3)) + "));") is True
+
+        # The four reconcile sections are read-only and have Fetch buttons.
+        before = snapshot()
+        reconcile = opener.open(reconcile_url, timeout=20).read().decode()
+        assert "Missing from WordPress" in reconcile
+        assert "In the WordPress trash" in reconcile
+        assert "WordPress ID now belongs to another source" in reconcile
+        assert "Finished imports the queue does not know" in reconcile
+        assert urn(8) in reconcile and urn(9) in reconcile and urn(10) in reconcile and urn(12) in reconcile
+        assert urn(11) in reconcile
+        assert snapshot() == before, "reconcile must change nothing"
+        assert fetch_nonce_for(reconcile, urn(8))
+        assert fetch_nonce_for(reconcile, urn(9))
+
+        response = (
+            post(
+                opener,
+                poster,
+                {"action": "pmir_fetch_urn", "urn": urn(8), "pmir_fetch_nonce": fetch_nonce_for(reconcile, urn(8))},
+            )
+            .read()
+            .decode()
+        )
+        assert f"Requested {urn(8)}" in response and "gone" in response
+        response = (
+            post(
+                opener,
+                poster,
+                {"action": "pmir_fetch_urn", "urn": urn(9), "pmir_fetch_nonce": fetch_nonce_for(reconcile, urn(9))},
+            )
+            .read()
+            .decode()
+        )
+        assert "trash" in response
+        response = (
+            post(
+                opener,
+                poster,
+                {"action": "pmir_fetch_urn", "urn": urn(10), "pmir_fetch_nonce": fetch_nonce_for(reconcile, urn(10))},
+            )
+            .read()
+            .decode()
+        )
+        assert "another LinkedIn post" in response
+        for number in (8, 9, 10):
+            assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(number)) + "));") is True
+
+        # Report page: counts, reasons and skipped reshares.
+        report = opener.open(report_url, timeout=20).read().decode()
+        assert "Every post seen" in report and "Rejected reasons" in report and "Skipped reasons" in report
+        assert "Skipped reshares" in report
+        assert "not an organisation post" in report and "visibility is LOGGED_IN" in report
+        assert "other skipped reason" in report
+        assert urn(3) in report and urn(4) in report and urn(13) in report
+        assert "Fetch post" in report
+        assert "post-mirror-report" in report
+        report_nonce = bulk_nonce_for(report, "skipped")
+        response = (
+            post(
+                opener,
+                report_url,
+                {"pmir_table": "skipped", "_wpnonce": report_nonce, "action": "fetch", "urn[]": [urn(13)]},
+            )
+            .read()
+            .decode()
+        )
+        assert f"Requested {urn(13)}" in response
+        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(13)) + "));") is True
+
+        # Retry all resets failed and blocked jobs and their unavailable images.
+        page = opener.open(settings_url, timeout=20).read().decode()
+        retry_all_nonce = field(page, "pmir_retry_all_nonce")
+        response = (
+            post(opener, poster, {"action": "pmir_retry_all", "pmir_retry_all_nonce": retry_all_nonce}).read().decode()
+        )
+        assert "2 posts were queued for retry." in response
+        rows = php(
+            "global $wpdb; $out = []; foreach (['urn:li:share:772000001','urn:li:share:772000002'] as $u) {"
+            "$out[$u] = $wpdb->get_row($wpdb->prepare("
+            "'SELECT state, attempts, error, retry_at FROM ' . pmir_table('jobs') . ' WHERE urn = %s', $u), ARRAY_A);"
+            "$out[$u]['unavailable'] = (int) $wpdb->get_var($wpdb->prepare("
+            "'SELECT unavailable FROM ' . pmir_table('images') . ' WHERE post_urn = %s', $u)); }"
+            "echo json_encode($out);"
+        )
+        for post_urn in (urn(1), urn(2)):
+            assert rows[post_urn]["state"] == "pending", rows
+            assert int(rows[post_urn]["attempts"]) == 0, rows
+            assert rows[post_urn]["error"] is None, rows
+            assert int(rows[post_urn]["retry_at"]) == 0, rows
+            assert rows[post_urn]["unavailable"] == 0, rows
+
+        # Seed two more failed jobs for the bulk retry action.
+        php(
+            """
+global $wpdb;
+foreach ([
+    ['urn:li:share:772000020', 'failed', 4, 'bulk failure one'],
+    ['urn:li:share:772000021', 'blocked', 2, 'bulk blocked two'],
+] as [$u, $state, $attempts, $error]) {
+    $wpdb->insert(pmir_table('jobs'), ['urn' => $u, 'published_ms' => 20, 'state' => $state,
+        'attempts' => $attempts, 'error' => $error, 'retry_at' => 60, 'links_ready' => 1]);
+    $wpdb->insert(pmir_table('images'), ['post_urn' => $u, 'position' => 1,
+        'urn' => 'urn:li:image:' . substr(md5($u), 0, 8), 'unavailable' => 2]);
+}
+echo json_encode(['ok' => true]);
+"""
+        )
+        page = opener.open(settings_url, timeout=20).read().decode()
+        problems_nonce = bulk_nonce_for(page, "problems")
+        response = (
+            post(
+                opener,
+                settings_url,
+                {
+                    "pmir_table": "problems",
+                    "_wpnonce": problems_nonce,
+                    "action": "retry",
+                    "urn[]": [urn(20), urn(21)],
+                },
+            )
+            .read()
+            .decode()
+        )
+        assert "2 posts were queued for retry." in response
+        states = php(
+            "global $wpdb; echo json_encode($wpdb->get_col('SELECT DISTINCT state FROM ' . pmir_table('jobs') . "
+            "\" WHERE urn IN ('urn:li:share:772000020','urn:li:share:772000021')\"));"
+        )
+        assert states == ["pending"], states
+
+        # Bulk fetch from the rejected table on the settings page.
+        page = opener.open(settings_url, timeout=20).read().decode()
+        rejected_nonce = bulk_nonce_for(page, "rejected")
+        response = (
+            post(
+                opener,
+                settings_url,
+                {
+                    "pmir_table": "rejected",
+                    "_wpnonce": rejected_nonce,
+                    "action": "fetch",
+                    "urn[]": [urn(7)],
+                },
+            )
+            .read()
+            .decode()
+        )
+        assert f"Requested {urn(7)}" in response
+        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(7)) + "));") is True
+
+        # Bulk actions without a selection or without an action explain what to do.
+        page = opener.open(settings_url, timeout=20).read().decode()
+        problems_nonce = bulk_nonce_for(page, "problems")
+        response = (
+            post(opener, settings_url, {"pmir_table": "problems", "_wpnonce": problems_nonce, "action": "retry"})
+            .read()
+            .decode()
+        )
+        assert "Select at least one post." in response
+        page = opener.open(settings_url, timeout=20).read().decode()
+        rejected_nonce = bulk_nonce_for(page, "rejected")
+        response = (
+            post(
+                opener,
+                settings_url,
+                {"pmir_table": "rejected", "_wpnonce": rejected_nonce, "action": "", "urn[]": [urn(6)]},
+            )
+            .read()
+            .decode()
+        )
+        assert "Choose a bulk action first." in response
+
+        # Every action refuses a missing nonce with 403.
+        refusals = [
+            (poster, {"action": "pmir_fetch_input", "pmir_fetch": urn(30)}),
+            (poster, {"action": "pmir_fetch_urn", "urn": urn(30)}),
+            (poster, {"action": "pmir_retry_all"}),
+            (poster, {"action": "pmir_retry", "urn": urn(30)}),
+            (settings_url, {"pmir_table": "problems", "action": "retry", "urn[]": [urn(30)]}),
+            (report_url, {"pmir_table": "skipped", "action": "fetch", "urn[]": [urn(30)]}),
+        ]
+        for url, values in refusals:
+            code, body = post_status(opener, url, values)
+            assert code == 403, (url, code, body[:200])
+        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(30)) + "));") is False
+
+        # A subscriber cannot view or use the command pages.
+        subscriber = login(subscriber_login, subscriber_password)
+        for url in (settings_url, reconcile_url, report_url):
+            code, body = get_status(subscriber, url)
+            assert code == 403, (url, code, body[:200])
+        nonce = web_php(
+            "wp_set_current_user(" + str(subscriber_id) + "); echo json_encode(wp_create_nonce('pmir_fetch_input'));"
+        )
+        code, body = post_status(
+            subscriber,
+            poster,
+            {"action": "pmir_fetch_input", "pmir_fetch_input_nonce": nonce, "pmir_fetch": urn(31)},
+        )
+        assert code == 403, (code, body[:200])
+        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(31)) + "));") is False
+        code, body = post_status(
+            subscriber,
+            settings_url,
+            {"pmir_table": "problems", "_wpnonce": "irrelevant", "action": "retry", "urn[]": [urn(31)]},
+        )
+        assert code == 403, (code, body[:200])
+
+        print(
+            "PASS admin commands (fetch field and buttons, reconcile, report, retry all, "
+            "bulk actions, nonces, capability)"
+        )
+    finally:
+        if subscriber_id:
+            php(
+                "require_once ABSPATH . 'wp-admin/includes/user.php'; wp_delete_user("
+                + str(subscriber_id)
+                + "); echo json_encode(true);"
+            )
+        clear_and_restore(saved_tables, saved_options)
+
+
+if __name__ == "__main__":
+    main()
