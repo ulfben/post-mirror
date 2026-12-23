@@ -1,0 +1,70 @@
+name: Weekly tests
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Apache PHP ${{ matrix.php }}, WordPress ${{ matrix.wordpress }}, ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.6"]
+        wordpress: [latest, "6.9", coming]
+        group: [unit, web, bulk, killed]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the reference at v1.0.0
+        run: git clone --depth 1 --branch v1.0.0 https://github.com/ulfben/linkedin-wordpress-mirror.git /tmp/lwm-reference
+      - name: Run tests
+        env:
+          LWM_REFERENCE: /tmp/lwm-reference
+        run: bash scripts/ci_run.sh apache "${{ matrix.php }}" "${{ matrix.wordpress }}" "${{ matrix.group }}"
+
+  tests-nginx:
+    name: nginx PHP-FPM import on WordPress ${{ matrix.wordpress }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        wordpress: [latest, coming]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the reference at v1.0.0
+        run: git clone --depth 1 --branch v1.0.0 https://github.com/ulfben/linkedin-wordpress-mirror.git /tmp/lwm-reference
+      - name: Run import tests on nginx
+        env:
+          LWM_REFERENCE: /tmp/lwm-reference
+        run: bash scripts/ci_run.sh nginx 8.3 "${{ matrix.wordpress }}" import
+
+  ci:
+    name: ci
+    if: always()
+    needs: [tests, tests-nginx]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          needs = json.loads(os.environ["NEEDS"])
+          failed = {name: job["result"] for name, job in needs.items() if job["result"] != "success"}
+          if failed:
+              print("Required jobs did not succeed:", failed)
+              sys.exit(1)
+          print("All required jobs succeeded.")
+          PY
