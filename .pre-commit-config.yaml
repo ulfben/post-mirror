@@ -1,0 +1,14 @@
+repos:
+  - repo: local
+    hooks:
+      - id: php-cs-fixer
+        name: PHP-CS-Fixer
+        entry: php vendor/bin/php-cs-fixer fix --config=.php-cs-fixer.dist.php --
+        language: system
+        types: [php]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format --force-exclude --
+        language: system
+        types: [python]

@@ -1,0 +1,19 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["reference", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "PLW"]
+
+[tool.mypy]
+python_version = "3.11"
+check_untyped_defs = true
+show_error_codes = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+files = ["tests"]
+
+[[tool.mypy.overrides]]
+module = "linkedin_mirror.*"
+ignore_missing_imports = true
