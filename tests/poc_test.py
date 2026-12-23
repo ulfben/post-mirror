@@ -6,7 +6,14 @@ even after a failure; set LWM_REFERENCE to use a reference checkout of
 linkedin-wordpress-mirror with parity.
 """
 
-import json, os, subprocess, sys, time, urllib.error, urllib.request
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -34,7 +41,7 @@ def call(path, body=None, token=None, header="Authorization", headers=None):
 
 
 def compose(*args, **kw):
-    return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, **kw)
+    return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, **kw, check=False)
 
 
 def php(code):
@@ -69,7 +76,7 @@ def supply(reply, name="photo", headers=None):
     """Answer image batches the way the LinkedIn module in Make does."""
     total = 0
     for batch in reply["image_batches"]:
-        urns = [urllib.request.unquote(u) for u in batch["ids_query"][5:-1].split(",")]
+        urns = [urllib.parse.unquote(u) for u in batch["ids_query"][5:-1].split(",")]
         status, r = call(
             "images",
             {
@@ -133,7 +140,7 @@ TEST_OPTIONS = [
     "pmir_test_http",
     "pmir_test_hosts",
 ]
-ACTIVE = set()
+ACTIVE: set[int] = set()
 
 
 def track(*numbers):
@@ -153,7 +160,8 @@ def cleanup(numbers):
         + (select count(*) from wp_pmir_images where post_urn in ({in_urns}))
         + (select count(*) from wp_pmir_links where post_urn in ({in_urns}))
         + (select count(*) from wp_pmir_seen_posts where urn in ({in_urns}))
-        + (select count(*) from wp_postmeta where meta_key in ('_linkedin_mirror_source', '_linkedin_mirror_post_source')
+        + (select count(*) from wp_postmeta
+            where meta_key in ('_linkedin_mirror_source', '_linkedin_mirror_post_source')
             and meta_value in ({in_urns}))
         + (select count(*) from wp_options where option_name in ({in_options}))""")
         or 0
@@ -174,11 +182,15 @@ def cleanup(numbers):
                 $wpdb->delete($wpdb->prefix . 'pmir_images', ['post_urn' => $urn]);
                 $wpdb->delete($wpdb->prefix . 'pmir_links', ['post_urn' => $urn]);
                 $wpdb->delete($wpdb->prefix . 'pmir_seen_posts', ['urn' => $urn]);
-                foreach (get_posts(['post_type' => 'any', 'post_status' => ['publish', 'pending', 'draft', 'future', 'private'],
-                    'numberposts' => -1, 'meta_key' => '_linkedin_mirror_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
+                foreach (get_posts(['post_type' => 'any',
+                    'post_status' => ['publish', 'pending', 'draft', 'future', 'private'],
+                    'numberposts' => -1, 'meta_key' => '_linkedin_mirror_source',
+                    'meta_value' => $urn, 'fields' => 'ids']) as $id) {
                     wp_delete_post($id, true);
                 }
-                foreach (get_posts(['post_type' => 'attachment', 'post_status' => ['inherit', 'publish', 'pending', 'draft', 'future', 'private'], 'numberposts' => -1,
+                foreach (get_posts(['post_type' => 'attachment',
+                    'post_status' => ['inherit', 'publish', 'pending', 'draft', 'future', 'private'],
+                    'numberposts' => -1,
                     'meta_key' => '_linkedin_mirror_post_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
                     wp_delete_attachment($id, true);
                 }
@@ -217,12 +229,15 @@ def php_jobs(numbers):
 
 def check_posts(numbers, images):
     """Exactly one Pending post per source, one attachment per image, in order, with sizes."""
-    found = php("""$o=[];foreach(get_posts(['post_status'=>'any','numberposts'=>-1,'meta_key'=>'_linkedin_mirror_source']) as $p){
+    found = php("""$o=[];foreach(get_posts(['post_status'=>'any','numberposts'=>-1,
+      'meta_key'=>'_linkedin_mirror_source']) as $p){
       preg_match_all('/"id":(\\d+)/',$p->post_content,$m);
       $o[]=['urn'=>get_post_meta($p->ID,'_linkedin_mirror_source',true),'status'=>$p->post_status,'date'=>$p->post_date_gmt,
       'thumb'=>(int)get_post_thumbnail_id($p->ID),'title'=>$p->post_title,'content'=>$p->post_content,
-      'images'=>array_map(fn($i)=>[get_post_meta($i,'_linkedin_mirror_image_source',true),count(wp_get_attachment_metadata($i)['sizes']??[]),is_readable(get_attached_file($i))],$m[1])];}
-      $a=[];foreach(get_posts(['post_type'=>'attachment','numberposts'=>-1]) as $x)$a[]=get_post_meta($x->ID,'_linkedin_mirror_image_source',true);
+      'images'=>array_map(fn($i)=>[get_post_meta($i,'_linkedin_mirror_image_source',true),
+      count(wp_get_attachment_metadata($i)['sizes']??[]),is_readable(get_attached_file($i))],$m[1])];}
+      $a=[];foreach(get_posts(['post_type'=>'attachment','numberposts'=>-1]) as $x)
+      $a[]=get_post_meta($x->ID,'_linkedin_mirror_image_source',true);
       echo json_encode(['posts'=>$o,'attachments'=>$a]);""")
     for n in numbers:
         mine = [p for p in found["posts"] if p["urn"] == f"urn:li:share:{n}"]
@@ -331,7 +346,8 @@ def killed():
         print(
             "killed; attempts and images done:",
             sql(
-                "select concat(attempts,' ',(select count(attachment_id) from wp_pmir_images where post_urn=j.urn)) from wp_pmir_jobs j where urn='urn:li:share:200'"
+                "select concat(attempts,' ',(select count(attachment_id) from wp_pmir_images "
+                "where post_urn=j.urn)) from wp_pmir_jobs j where urn='urn:li:share:200'"
             ),
         )
         compose("up", "-d", "web")

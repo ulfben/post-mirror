@@ -110,12 +110,24 @@ INTERSTITIAL_CASES = {
     "refresh_unquoted": "<meta http-equiv=refresh content=0;url=https://example.org/y>",
     "refresh_newline": '<meta http-equiv="refresh" content="0; url=https://example.org/first\nsecond">',
     "refresh_quoted_url": "<meta http-equiv='REFRESH' content=\"0; URL = 'https://example.org/r'\">",
-    "script_ignored": '<script>var s=\'<a data-tracking-control-name="external_url_click" href="https://evil/">\';</script><meta http-equiv="refresh" content="0;url=https://real.example/">',
-    "style_ignored": '<style>a{content:"<a data-tracking-control-name=\'external_url_click\' href=\'https://evil/\'>"}</style><meta http-equiv="refresh" content="0;url=https://real/">',
-    "comment_ignored": '<!-- <a data-tracking-control-name="external_url_click" href="https://evil/"> --><meta http-equiv="refresh" content="0;url=https://real/">',
+    "script_ignored": (
+        '<script>var s=\'<a data-tracking-control-name="external_url_click" href="https://evil/">\';</script>'
+        '<meta http-equiv="refresh" content="0;url=https://real.example/">'
+    ),
+    "style_ignored": (
+        "<style>a{content:\"<a data-tracking-control-name='external_url_click' href='https://evil/'>\"}</style>"
+        '<meta http-equiv="refresh" content="0;url=https://real/">'
+    ),
+    "comment_ignored": (
+        '<!-- <a data-tracking-control-name="external_url_click" href="https://evil/"> -->'
+        '<meta http-equiv="refresh" content="0;url=https://real/">'
+    ),
     "cut_href": '<a data-tracking-control-name="external_url_click" href="https://cut',
     "h1_attr_tag": '<a data-tracking-control-name="external_url_click" href="https://example.org/a>b">',
-    "gt_quote_attr": '<a data-tracking-control-name="external_url_click" href="https://example.org/a>b"><meta http-equiv="refresh" content="0;url=https://fallback/">',
+    "gt_quote_attr": (
+        '<a data-tracking-control-name="external_url_click" href="https://example.org/a>b">'
+        '<meta http-equiv="refresh" content="0;url=https://fallback/">'
+    ),
     "entity_href": '<a data-tracking-control-name="external_url_click" href="https://example.org/a?x=1&amp;y=2">',
     "bool_attr": '<a data-tracking-control-name href="https://example.org/ignored">',
     "missing_href": '<a data-tracking-control-name="external_url_click"><meta http-equiv="refresh" content="0;url=https://fallback/">',
@@ -154,6 +166,7 @@ def run_php_unit():
         cwd=LAB,
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
@@ -169,6 +182,7 @@ def compose(*args, input_text=None):
         text=True,
         input=input_text,
         capture_output=True,
+        check=False,
     )
 
 
@@ -182,6 +196,7 @@ def run_pin_checks():
         ["docker", "network", "create", "--subnet", "93.184.216.0/24", network],
         text=True,
         capture_output=True,
+        check=False,
     )
     if created.returncode != 0:
         raise SystemExit(created.stderr or created.stdout)
@@ -192,6 +207,7 @@ def run_pin_checks():
             ["docker", "network", "connect", "--ip", "93.184.216.3", network, web],
             text=True,
             capture_output=True,
+            check=False,
         )
         if result.returncode != 0:
             raise SystemExit(result.stderr or result.stdout)
@@ -219,6 +235,7 @@ def run_pin_checks():
             ],
             text=True,
             capture_output=True,
+            check=False,
         )
         if launched.returncode != 0:
             raise SystemExit(launched.stderr or launched.stdout)
@@ -237,10 +254,10 @@ def run_pin_checks():
         )
     finally:
         if started:
-            subprocess.run(["docker", "stop", server], capture_output=True)
+            subprocess.run(["docker", "stop", server], capture_output=True, check=False)
         if connected:
-            subprocess.run(["docker", "network", "disconnect", network, web], capture_output=True)
-        subprocess.run(["docker", "network", "rm", network], capture_output=True)
+            subprocess.run(["docker", "network", "disconnect", network, web], capture_output=True, check=False)
+        subprocess.run(["docker", "network", "rm", network], capture_output=True, check=False)
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     summary = json.loads(result.stdout.strip().splitlines()[-1])
@@ -298,13 +315,14 @@ def test_html_parity():
         cwd=LAB,
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     got = json.loads(result.stdout.strip().splitlines()[-1])
 
     mismatches = []
-    for (name, html), actual in zip(cases, got["results"]):
+    for (name, html), actual in zip(cases, got["results"], strict=True):
         expected_headline = python_headline(html)
         expected_interstitial = python_interstitial(html)
         if actual["headline"] != expected_headline:

@@ -22,6 +22,7 @@ def compose(*args, input_text=None):
         text=True,
         input=input_text,
         capture_output=True,
+        check=False,
     )
 
 

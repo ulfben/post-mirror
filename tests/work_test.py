@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -18,7 +19,7 @@ IMAGE_URN = "urn:li:image:W6450-1"
 
 
 def compose(*args, **kw):
-    return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, **kw)
+    return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, **kw, check=False)
 
 
 def php(code):
@@ -77,15 +78,14 @@ def make_only():
         """
     global $wpdb;
     $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'test_paused' WHERE state = 'pending'");
-    update_option('pmir_organization', %s);
+    update_option('pmir_organization', __ORG__);
     update_option('pmir_test_no_loopback', 1);
     update_option('pmir_test_no_cron', 1);
     update_option('pmir_test_log_http', 1);
     delete_option('pmir_test_http_log');
     delete_option('pmir_last_run');
     echo 1;
-    """
-        % json.dumps(ORG)
+    """.replace("__ORG__", json.dumps(ORG))
     )
     try:
         payload = {
@@ -102,7 +102,7 @@ def make_only():
         prepare_seconds = time.time() - started
         assert status == 200 and reply["accepted"] == 1, (status, reply)
         assert len(reply["image_batches"]) == 1, reply
-        batch_urns = [urllib.request.unquote(u) for u in reply["image_batches"][0]["ids_query"][5:-1].split(",")]
+        batch_urns = [urllib.parse.unquote(u) for u in reply["image_batches"][0]["ids_query"][5:-1].split(",")]
         assert batch_urns == [IMAGE_URN], batch_urns
 
         started = time.time()
@@ -128,13 +128,13 @@ def make_only():
         assert status == 200, status
         state = web_php(
             "global $wpdb; echo json_encode($wpdb->get_var($wpdb->prepare("
-            "'SELECT state FROM ' . pmir_table('jobs') . ' WHERE urn = %%s', %s)));" % json.dumps(URN)
+            f"'SELECT state FROM ' . pmir_table('jobs') . ' WHERE urn = %s', {json.dumps(URN)})));"
         )
         assert state == "imported", state
         post = web_php(
             """
-        $id = pmir_find('post', ['_linkedin_mirror_source' => %s]);
-        $attachment = pmir_find('attachment', ['_linkedin_mirror_image_source' => %s]);
+        $id = pmir_find('post', ['_linkedin_mirror_source' => __URN__]);
+        $attachment = pmir_find('attachment', ['_linkedin_mirror_image_source' => __IMAGE__]);
         echo json_encode([
             'id' => $id,
             'status' => $id ? get_post_status($id) : null,
@@ -142,8 +142,7 @@ def make_only():
             'attachment' => $attachment,
             'file' => $attachment ? is_readable(get_attached_file($attachment)) : false,
         ]);
-        """
-            % (json.dumps(URN), json.dumps(IMAGE_URN))
+        """.replace("__URN__", json.dumps(URN)).replace("__IMAGE__", json.dumps(IMAGE_URN))
         )
         assert post["id"] and post["status"] == "pending", post
         assert post["attachment"] and post["file"] and post["thumb"] == post["attachment"], post
@@ -166,14 +165,15 @@ def make_only():
         if saved["org"] is None:
             web_php("delete_option('pmir_organization'); echo 1;")
         else:
-            web_php("update_option('pmir_organization', %s); echo 1;" % json.dumps(saved["org"]))
+            web_php(f"update_option('pmir_organization', {json.dumps(saved['org'])}); echo 1;")
         web_php(CLEANUP % ((json.dumps(URN),) * 4))
 
 
 def setup_gate():
     """Make's posts are refused with 503 until an organisation and author exist."""
     saved = web_php(
-        "echo json_encode(['org' => get_option('pmir_organization', null), 'author' => get_option('pmir_author', null)]);"
+        "echo json_encode(['org' => get_option('pmir_organization', null), "
+        "'author' => get_option('pmir_author', null)]);"
     )
     urn = "urn:li:share:6451"
     payload = {
@@ -198,17 +198,21 @@ def setup_gate():
             """
         global $wpdb;
         echo json_encode([
-            'jobs' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('jobs') . ' WHERE urn = %%s', %s)),
-            'images' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('images') . ' WHERE post_urn = %%s', %s)),
-            'links' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('links') . ' WHERE post_urn = %%s', %s)),
-            'seen' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('seen_posts') . ' WHERE urn = %%s', %s)),
+            'jobs' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('jobs')
+                . ' WHERE urn = %%s', %s)),
+            'images' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('images')
+                . ' WHERE post_urn = %%s', %s)),
+            'links' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('links')
+                . ' WHERE post_urn = %%s', %s)),
+            'seen' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('seen_posts')
+                . ' WHERE urn = %%s', %s)),
         ]);
         """
             % ((json.dumps(urn),) * 4)
         )
         assert counts == {"jobs": 0, "images": 0, "links": 0, "seen": 0}, counts
 
-        web_php("update_option('pmir_organization', %s); update_option('pmir_author', 0); echo 1;" % json.dumps(ORG))
+        web_php(f"update_option('pmir_organization', {json.dumps(ORG)}); update_option('pmir_author', 0); echo 1;")
         status, reply = call("prepare", {"requested_ids": [urn], "response": {"results": {urn: payload}}})
         assert status == 503, (status, reply)
         error = reply.get("error", "")
@@ -220,11 +224,11 @@ def setup_gate():
         if saved["org"] is None:
             web_php("delete_option('pmir_organization'); echo 1;")
         else:
-            web_php("update_option('pmir_organization', %s); echo 1;" % json.dumps(saved["org"]))
+            web_php(f"update_option('pmir_organization', {json.dumps(saved['org'])}); echo 1;")
         if saved["author"] is None:
             web_php("delete_option('pmir_author'); echo 1;")
         else:
-            web_php("update_option('pmir_author', %d); echo 1;" % int(saved["author"]))
+            web_php(f"update_option('pmir_author', {int(saved['author'])}); echo 1;")
 
 
 def main():
@@ -233,6 +237,7 @@ def main():
         cwd=LAB,
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)

@@ -203,7 +203,9 @@ def cases():
 
 
 def compose(*args, input_text=None):
-    return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, input=input_text)
+    return subprocess.run(
+        ["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, input=input_text, check=False
+    )
 
 
 def main():
@@ -233,7 +235,9 @@ def main():
     if failed:
         for name, want, have in failed:
             print(
-                f"FAIL {name}\nwant: {json.dumps(want, ensure_ascii=False)}\ngot:  {json.dumps(have, ensure_ascii=False)}"
+                f"FAIL {name}\n"
+                f"want: {json.dumps(want, ensure_ascii=False)}\n"
+                f"got:  {json.dumps(have, ensure_ascii=False)}"
             )
         raise SystemExit(1)
     print(f"PASS parity ({len(all_cases)} cases: {', '.join(c['name'] for c in all_cases)})")

@@ -13,6 +13,7 @@ def main():
         cwd=LAB,
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)

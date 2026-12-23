@@ -18,7 +18,7 @@ API = f"{BASE}/wp-json/post-mirror/v1"
 
 
 def compose(*args, **kw):
-    return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, **kw)
+    return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, **kw, check=False)
 
 
 def php(code):
@@ -70,7 +70,9 @@ def admin_flow():
     $wpdb->delete(pmir_table('images'), ['post_urn' => '{urn}']);
     $wpdb->insert(pmir_table('jobs'), ['urn' => '{urn}', 'payload' => null, 'published_ms' => 1,
         'state' => 'failed', 'attempts' => 5, 'error' => 'HTTP test failure', 'retry_at' => 60, 'links_ready' => 1]);
-    $wpdb->insert(pmir_table('images'), ['post_urn' => '{urn}', 'position' => 1, 'urn' => 'urn:li:image:X6701-1', 'unavailable' => 2]);
+    $wpdb->insert(pmir_table('images'), [
+        'post_urn' => '{urn}', 'position' => 1, 'urn' => 'urn:li:image:X6701-1', 'unavailable' => 2,
+    ]);
     echo 1;
     """)
     jar = http.cookiejar.CookieJar()
@@ -155,7 +157,9 @@ def admin_flow():
 
         # A new token is shown once; the old one stops working and only the hash is stored.
         web_php(
-            "global $wpdb; $wpdb->query(\"DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_pmir_new_token_%' OR option_name LIKE '_transient_timeout_pmir_new_token_%'\"); echo 1;"
+            'global $wpdb; $wpdb->query("DELETE FROM {$wpdb->options} WHERE '
+            "option_name LIKE '_transient_pmir_new_token_%' OR "
+            "option_name LIKE '_transient_timeout_pmir_new_token_%'\"); echo 1;"
         )
         page = opener.open(settings_url, timeout=20).read().decode()
         form = urllib.parse.urlencode(
@@ -177,13 +181,14 @@ def admin_flow():
         leaked = web_php(
             """
         global $wpdb;
-        $t = %s;
+        $t = __TOKEN__;
         echo json_encode([
-            'transients' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '%%_transient_pmir_new_token_%%'"),
-            'plain' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_value LIKE %%s", '%%' . $wpdb->esc_like($t) . '%%')),
+            'transients' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->options} "
+                . "WHERE option_name LIKE '%_transient_pmir_new_token_%'"),
+            'plain' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->options} "
+                . "WHERE option_value LIKE %s", '%' . $wpdb->esc_like($t) . '%')),
         ]);
-        """
-            % json.dumps(token)
+        """.replace("__TOKEN__", json.dumps(token))
         )
         assert leaked == {"transients": 0, "plain": 0}, leaked
         assert status_code(ENV["MIRROR_TOKEN"]) == 401
@@ -221,9 +226,9 @@ def admin_flow():
         web_php(
             """
         global $wpdb;
-        $wpdb->delete(pmir_table('jobs'), ['urn' => %s]);
-        $wpdb->delete(pmir_table('images'), ['post_urn' => %s]);
-        $saved = json_decode(%s, true);
+        $wpdb->delete(pmir_table('jobs'), ['urn' => __URN__]);
+        $wpdb->delete(pmir_table('images'), ['post_urn' => __URN__]);
+        $saved = json_decode(__SAVED__, true);
         foreach ($saved as $name => $value) {
             if ($value === null) {
                 delete_option($name);
@@ -232,8 +237,7 @@ def admin_flow():
             }
         }
         echo 1;
-        """
-            % (json.dumps(urn), json.dumps(urn), json.dumps(json.dumps(saved)))
+        """.replace("__URN__", json.dumps(urn)).replace("__SAVED__", json.dumps(json.dumps(saved)))
         )
 
 
@@ -243,6 +247,7 @@ def main():
         cwd=LAB,
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
@@ -263,6 +268,7 @@ def main():
         cwd=LAB,
         text=True,
         capture_output=True,
+        check=False,
     )
     if check.returncode != 0:
         raise SystemExit(check.stderr or check.stdout)
