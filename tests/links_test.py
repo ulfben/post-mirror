@@ -159,6 +159,69 @@ def run_php_unit():
     print(f"PASS links ({summary['checks']} checks)")
 
 
+def compose(*args, input_text=None):
+    return subprocess.run(
+        ["docker", "compose", *args],
+        cwd=LAB, text=True, input=input_text, capture_output=True,
+    )
+
+
+def run_pin_checks():
+    network = f"pmir-pin-{os.getpid()}"
+    server = f"pmir-pin-server-{os.getpid()}"
+    web = compose("ps", "-q", "web").stdout.strip()
+    if not web:
+        raise SystemExit("web container is not running")
+    created = subprocess.run(
+        ["docker", "network", "create", "--subnet", "93.184.216.0/24", network],
+        text=True, capture_output=True,
+    )
+    if created.returncode != 0:
+        raise SystemExit(created.stderr or created.stdout)
+    started = False
+    connected = False
+    try:
+        result = subprocess.run(
+            ["docker", "network", "connect", "--ip", "93.184.216.3", network, web],
+            text=True, capture_output=True,
+        )
+        if result.returncode != 0:
+            raise SystemExit(result.stderr or result.stdout)
+        connected = True
+        launched = subprocess.run(
+            [
+                "docker", "run", "--rm", "-d", "--name", server,
+                "--network", network, "--ip", "93.184.216.2",
+                "--entrypoint", "php",
+                "-v", f"{REPO / 'tests'}:/srv:ro",
+                "wordpress:cli-php8.3",
+                "-S", "93.184.216.2:80", "/srv/links_pin_router.php",
+            ],
+            text=True, capture_output=True,
+        )
+        if launched.returncode != 0:
+            raise SystemExit(launched.stderr or launched.stdout)
+        started = True
+        script = (REPO / "tests" / "links_pin_cli.php").read_text()
+        result = compose(
+            "exec", "-T",
+            "-e", "PMIR_PIN_IP=93.184.216.2",
+            "-e", "PMIR_UNREACHABLE_IP=93.184.216.99",
+            "web", "php",
+            input_text=script,
+        )
+    finally:
+        if started:
+            subprocess.run(["docker", "stop", server], capture_output=True)
+        if connected:
+            subprocess.run(["docker", "network", "disconnect", network, web], capture_output=True)
+        subprocess.run(["docker", "network", "rm", network], capture_output=True)
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    summary = json.loads(result.stdout.strip().splitlines()[-1])
+    assert summary.get("ok") is True, summary
+    print(f"PASS dns pinning ({summary['checks']} checks)")
+
 def test_html_parity():
     sys.path.insert(0, str(REFERENCE))
     from linkedin_mirror.links import Interstitial
@@ -229,6 +292,7 @@ def test_html_parity():
 
 def main():
     run_php_unit()
+    run_pin_checks()
     test_html_parity()
 
 

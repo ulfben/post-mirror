@@ -78,6 +78,9 @@ $public = [
 foreach ($public as $address => $expected) {
     pmir_check_same(pmir_public_address($address), $expected, "public_address($address)");
 }
+pmir_check_same(pmir_curl_resolve_entries('example.test', 443, ['93.184.216.34']), ['example.test:443:93.184.216.34'], 'curl resolve entry');
+pmir_check_same(pmir_curl_resolve_entries('example.test', 80, ['93.184.216.34', '2606:4700:4700::1111']), ['example.test:80:93.184.216.34,[2606:4700:4700::1111]'], 'curl resolve entries list v4 and v6');
+pmir_check_same(pmir_curl_resolve_entries('93.184.216.34', 80, ['93.184.216.34']), [], 'ip literal needs no resolve entry');
 
 // --- URL validation ---------------------------------------------------------
 pmir_check(pmir_valid_fetch_url('https://example.test/page'), 'https default');
@@ -256,6 +259,12 @@ add_filter('pre_http_request', function ($pre, $args, $url) use (&$captured, $re
     $captured[] = [$url, $args];
     if (!isset($responses[$url])) {
         return new WP_Error('offline', 'no stub');
+    }
+    // Emulate the cURL transport, including its http_api_curl hook.
+    $handle = curl_init();
+    if ($handle !== false) {
+        do_action_ref_array('http_api_curl', [&$handle, $args, $url]);
+        curl_close($handle);
     }
     $r = $responses[$url];
     $body = $r['body'];

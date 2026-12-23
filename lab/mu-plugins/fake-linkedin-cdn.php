@@ -1,5 +1,14 @@
 <?php
 // Test only: synthetic HTTP and DNS answers for the lab.
+function pmir_test_fire_curl_hook($args, $url) {
+    $handle = curl_init();
+    if ($handle === false) {
+        return;
+    }
+    do_action_ref_array('http_api_curl', [&$handle, $args, $url]);
+    curl_close($handle);
+}
+
 add_filter('pmir_resolve_host', function ($filtered, $host) {
     $hosts = get_option('pmir_test_hosts');
     if (is_array($hosts) && array_key_exists($host, $hosts)) {
@@ -25,6 +34,7 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
         if (isset($stub['error'])) {
             return new WP_Error('pmir_test', $stub['error']);
         }
+        pmir_test_fire_curl_hook($args, $url);
         $body = (string) ($stub['body'] ?? '');
         $limit = $args['limit_response_size'] ?? null;
         if (is_int($limit)) {
@@ -39,6 +49,7 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
         ];
     }
     if (strpos($url, 'https://fake.licdn.com/') === 0) {
+        pmir_test_fire_curl_hook($args, $url);
         sleep(1);
         if (strpos($url, 'gone') !== false) {
             return ['headers' => [], 'body' => '', 'response' => ['code' => 403, 'message' => 'Forbidden'], 'cookies' => [], 'filename' => null];

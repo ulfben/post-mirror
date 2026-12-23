@@ -116,9 +116,10 @@ ports 80 and 443, and public IP addresses are allowed. Requests are limited to
 5 seconds each, 30 seconds of lookup time per post (waiting between steps does
 not count, while a lookup stopped by a killed worker charges its timeout),
 256,000 bytes for redirect and interstitial reads, and 512,000 bytes for HTML
-pages. WordPress's HTTP API
-cannot pin a connection to the checked IP, so a hostname that changes address
-between the check and the request is a known gap.
+pages. Each request is pinned to the checked addresses with cURL's
+`CURLOPT_RESOLVE` for that request only, and the hook is removed afterwards. A
+request that would not go through cURL is refused, so the shortened link is
+kept instead of connecting to an unchecked address.
 
 ### Reshares and skipped posts
 

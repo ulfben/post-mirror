@@ -655,17 +655,53 @@ function pmir_resolve_host($host) {
     return array_values(array_unique($addresses));
 }
 
-function pmir_check_public_host($host) {
+/** Resolve a host and return its addresses only when all of them are public. */
+function pmir_public_addresses($host) {
     $addresses = pmir_resolve_host($host);
     if (!$addresses) {
-        return false;
+        return [];
     }
     foreach ($addresses as $address) {
         if (!pmir_public_address($address)) {
-            return false;
+            return [];
         }
     }
-    return true;
+    return $addresses;
+}
+
+function pmir_check_public_host($host) {
+    return !empty(pmir_public_addresses($host));
+}
+
+/** CURLOPT_RESOLVE entries pinning a hostname to the addresses that were checked. */
+function pmir_curl_resolve_entries($host, $port, $addresses) {
+    $host = trim((string) $host, '[]');
+    if ($host === '' || filter_var($host, FILTER_VALIDATE_IP)) {
+        return [];
+    }
+    $pinned = [];
+    foreach ($addresses as $address) {
+        $packed = @inet_pton((string) $address);
+        if ($packed === false) {
+            continue;
+        }
+        $pinned[] = strlen($packed) === 16 ? '[' . $address . ']' : $address;
+    }
+    if (!$pinned) {
+        return [];
+    }
+    $hosts = [$host];
+    if (preg_match('~[^\x20-\x7e]~', $host) && function_exists('idn_to_ascii')) {
+        $ascii = idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
+        if (is_string($ascii) && $ascii !== '') {
+            $hosts[] = $ascii;
+        }
+    }
+    $entries = [];
+    foreach (array_unique($hosts) as $name) {
+        $entries[] = $name . ':' . (int) $port . ':' . implode(',', $pinned);
+    }
+    return array_values(array_unique($entries));
 }
 
 function pmir_valid_fetch_url($url) {
@@ -682,24 +718,52 @@ function pmir_valid_fetch_url($url) {
     return !isset($parts['port']) || (int) $parts['port'] === $default;
 }
 
-/** One bounded HTTP GET of a public address, using WordPress's HTTP API. */
+/** One bounded HTTP GET of a public address, pinned to the checked addresses. */
 function pmir_http_get_public($url, $timeout, $limit, $accept_html = false) {
     if (!pmir_valid_fetch_url($url)) {
         throw new InvalidArgumentException('Invalid page URL');
     }
     $parts = wp_parse_url($url);
-    if (!pmir_check_public_host($parts['host'] ?? '')) {
+    $host = (string) ($parts['host'] ?? '');
+    $addresses = pmir_public_addresses($host);
+    if (!$addresses) {
         throw new RuntimeException('Refused non-public page address');
     }
-    $response = wp_safe_remote_get($url, [
-        'timeout' => max(0.001, min(PMIR_LINK_TIMEOUT, (float) $timeout)),
-        'redirection' => 0,
-        'limit_response_size' => $limit,
-        'user-agent' => 'LinkedInWordPressMirror/0.1',
-        'headers' => ['Accept' => $accept_html ? 'text/html,application/xhtml+xml' : '*/*'],
-    ]);
+    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+    $port = isset($parts['port']) ? (int) $parts['port'] : ($scheme === 'https' ? 443 : 80);
+    $entries = pmir_curl_resolve_entries($host, $port, $addresses);
+    if ($entries && !defined('CURLOPT_RESOLVE')) {
+        throw new RuntimeException('Page request could not be pinned to a checked address');
+    }
+    $pinned = false;
+    $pin_callback = static function ($handle, $request_args, $request_url) use ($entries, $url, &$pinned) {
+        if ($request_url !== $url) {
+            return;
+        }
+        if ($entries) {
+            if (!defined('CURLOPT_RESOLVE') || @curl_setopt($handle, CURLOPT_RESOLVE, $entries) === false) {
+                return;
+            }
+        }
+        $pinned = true;
+    };
+    add_action('http_api_curl', $pin_callback, 10, 3);
+    try {
+        $response = wp_safe_remote_get($url, [
+            'timeout' => max(0.001, min(PMIR_LINK_TIMEOUT, (float) $timeout)),
+            'redirection' => 0,
+            'limit_response_size' => $limit,
+            'user-agent' => 'LinkedInWordPressMirror/0.1',
+            'headers' => ['Accept' => $accept_html ? 'text/html,application/xhtml+xml' : '*/*'],
+        ]);
+    } finally {
+        remove_action('http_api_curl', $pin_callback, 10);
+    }
     if (is_wp_error($response)) {
         throw new RuntimeException('Page request failed: ' . $response->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; the caller keeps the short link and stores no message.
+    }
+    if (!$pinned) {
+        throw new RuntimeException('Page request could not be pinned to a checked address');
     }
     return $response;
 }
