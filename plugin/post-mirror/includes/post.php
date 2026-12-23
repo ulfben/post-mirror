@@ -68,8 +68,12 @@ function pmir_create_post($job) {
     $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
     [$title, $content, $featured] = pmir_render_post($post, $attachments, $resolver, $omit_trailing_people);
     $date = gmdate('Y-m-d H:i:s', intdiv((int) $job->published_ms, 1000));
+    $author = (int) get_option('pmir_author', 0);
+    if ($author <= 0 || !get_userdata($author)) {
+        throw new RuntimeException('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+    }
     $data = [
-        'post_type' => 'post', 'post_status' => 'draft', 'post_author' => (int) get_option('pmir_author'),
+        'post_type' => 'post', 'post_status' => 'draft', 'post_author' => $author,
         'post_title' => $title, 'post_content' => $content,
         'post_date_gmt' => $date, 'post_date' => get_date_from_gmt($date),
         'meta_input' => ['_linkedin_mirror_source' => $job->urn],

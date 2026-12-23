@@ -22,6 +22,10 @@ download one image, resolve one link, or create the post.
    - **Category** and **Tag**: optional terms applied to every imported post.
    - **Trailing people**: whether to keep trailing paragraphs that only tag
      people. Off by default.
+
+   Until a valid organisation and an existing author are saved, **Prepare**
+   answers HTTP 503 with an error naming what is missing and saves nothing.
+   The settings page and the administrator notice show the same message.
 3. In **Make token**, press **Create a new token** and copy the value shown.
    It is displayed once and only its SHA-256 hash is stored. Creating a new
    token stops the old token from working immediately.

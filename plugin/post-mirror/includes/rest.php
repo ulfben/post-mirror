@@ -47,6 +47,10 @@ function pmir_bad_request($message) {
 
 function pmir_route_prepare($request) {
     global $wpdb;
+    $setup = pmir_setup_message();
+    if ($setup !== '') {
+        return new WP_REST_Response(['error' => $setup], 503);
+    }
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
     $links = pmir_table('links');

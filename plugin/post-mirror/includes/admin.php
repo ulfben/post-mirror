@@ -55,6 +55,22 @@ function pmir_normalize_organization($value) {
     return 'urn:li:organization:' . $matches[1];
 }
 
+/** A message describing the settings still needed before importing, or an empty string. */
+function pmir_setup_message() {
+    $missing = [];
+    if (pmir_normalize_organization(get_option('pmir_organization')) === null) {
+        $missing[] = 'the LinkedIn organisation';
+    }
+    $author = (int) get_option('pmir_author', 0);
+    if ($author <= 0 || !get_userdata($author)) {
+        $missing[] = 'an existing post author';
+    }
+    if (!$missing) {
+        return '';
+    }
+    return 'Post Mirror is not set up: set ' . implode(' and ', $missing) . ' in Settings > Post Mirror before importing.';
+}
+
 /**
  * Validate settings input. Returns [options to save, validation errors].
  * Nothing is saved when any field is invalid.

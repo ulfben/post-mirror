@@ -139,4 +139,117 @@ if ($saved_last_asked === null) {
     update_option('pmir_last_asked', $saved_last_asked, false);
 }
 
+// Setup must be complete before prepare accepts any posts or saves anything.
+$setup_urns = ['urn:li:share:6460', 'urn:li:share:6461', 'urn:li:share:6462'];
+foreach ($setup_urns as $urn) {
+    $wpdb->delete($jobs, ['urn' => $urn]);
+    $wpdb->delete($images, ['post_urn' => $urn]);
+    $wpdb->delete($wpdb->prefix . 'pmir_links', ['post_urn' => $urn]);
+    $wpdb->delete($seen, ['urn' => $urn]);
+}
+$saved_org = get_option('pmir_organization', null);
+$saved_author = get_option('pmir_author', null);
+$restore_setup = static function () use ($saved_org, $saved_author) {
+    if ($saved_org === null) {
+        delete_option('pmir_organization');
+    } else {
+        update_option('pmir_organization', $saved_org);
+    }
+    if ($saved_author === null) {
+        delete_option('pmir_author');
+    } else {
+        update_option('pmir_author', $saved_author);
+    }
+};
+register_shutdown_function($restore_setup);
+
+$setup_payload = [
+    'requested_ids' => $setup_urns,
+    'response' => [
+        'results' => [
+            'urn:li:share:6460' => [
+                'id' => 'urn:li:share:6460',
+                'author' => 'urn:li:organization:123456',
+                'visibility' => 'PUBLIC',
+                'lifecycleState' => 'PUBLISHED',
+                'publishedAt' => 1600000064600,
+                'commentary' => "Setup test\n\nBody.",
+                'content' => ['media' => ['id' => 'urn:li:image:Setup6460', 'altText' => 'Pic']],
+            ],
+            'urn:li:share:6461' => [
+                'id' => 'urn:li:share:6461',
+                'author' => 'urn:li:organization:999999',
+                'visibility' => 'PUBLIC',
+                'lifecycleState' => 'PUBLISHED',
+                'publishedAt' => 1600000064610,
+                'commentary' => "Skipped setup post\n\nBody.",
+                'content' => [],
+            ],
+        ],
+        'errors' => ['urn:li:share:6462' => ['status' => 404]],
+    ],
+];
+$setup_counts = static function () use ($wpdb, $setup_urns) {
+    $in = "'" . implode("','", $setup_urns) . "'";
+    return [
+        (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_jobs WHERE urn IN ($in)"),
+        (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE post_urn IN ($in)"),
+        (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_links WHERE post_urn IN ($in)"),
+        (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts WHERE urn IN ($in)"),
+    ];
+};
+$setup_response = static function () use ($setup_payload) {
+    $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
+    $request->set_header('content-type', 'application/json');
+    $request->set_body(wp_json_encode($setup_payload));
+    return pmir_route_prepare($request);
+};
+pmir_check_same($setup_counts(), [0, 0, 0, 0], 'setup test starts clean');
+
+foreach ([
+    ['missing organisation', '', $saved_author ?? 1, 'organisation'],
+    ['missing author', 'urn:li:organization:123456', 0, 'author'],
+    ['unknown author', 'urn:li:organization:123456', 999999, 'author'],
+    ['both missing', 'not-an-org', 0, 'organisation'],
+] as [$label, $org, $author, $word]) {
+    update_option('pmir_organization', $org);
+    update_option('pmir_author', $author);
+    $response = $setup_response();
+    pmir_check($response instanceof WP_REST_Response, "prepare without setup returns a REST response ($label)");
+    pmir_check_same($response->get_status(), 503, "prepare answers 503 without setup ($label)");
+    $error = (string) ($response->get_data()['error'] ?? '');
+    pmir_check(strpos($error, $word) !== false, "setup error says to set $word ($label)");
+    pmir_check(strpos($error, 'Settings > Post Mirror') !== false, "setup error says where to go ($label)");
+    $health = pmir_health();
+    pmir_check_same($health['ok'], false, "health is not ok without setup ($label)");
+    pmir_check(in_array($error, $health['messages'], true), "health and prepare say the same setup message ($label)");
+    pmir_check(in_array($error, pmir_route_status()['health']['messages'], true), "status says the same setup message ($label)");
+    pmir_check_same($setup_counts(), [0, 0, 0, 0], "prepare without setup saves nothing ($label)");
+}
+
+update_option('pmir_organization', 'urn:li:organization:123456');
+update_option('pmir_author', 1);
+$health = pmir_health();
+pmir_check(strpos(implode(' ', $health['messages']), 'not set up') === false, 'setup message gone once configured');
+$ok_response = $setup_response();
+pmir_check(is_array($ok_response) && ($ok_response['accepted'] ?? 0) === 1, 'prepare accepts posts once setup is complete');
+pmir_check_same($setup_counts(), [1, 1, 0, 1], 'accepted batch saves the job, image and skipped post');
+foreach ($setup_urns as $urn) {
+    $wpdb->delete($jobs, ['urn' => $urn]);
+    $wpdb->delete($images, ['post_urn' => $urn]);
+    $wpdb->delete($links, ['post_urn' => $urn]);
+    $wpdb->delete($seen, ['urn' => $urn]);
+}
+$restore_setup();
+if ($saved_last_run === null) {
+    delete_option('pmir_last_run');
+} else {
+    update_option('pmir_last_run', $saved_last_run, false);
+}
+if ($saved_last_asked === null) {
+    delete_option('pmir_last_asked');
+} else {
+    update_option('pmir_last_asked', $saved_last_asked, false);
+}
+
 echo json_encode(['ok' => true, 'checks' => $GLOBALS['pmir_checks']]), "\n";

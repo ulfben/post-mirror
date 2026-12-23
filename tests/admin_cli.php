@@ -49,7 +49,7 @@ wp_set_current_user($user_id);
 $jobs = pmir_table('jobs');
 $images = pmir_table('images');
 $seen = pmir_table('seen_posts');
-$test_urns = ['urn:li:share:6501', 'urn:li:share:6502', 'urn:li:share:6503', 'urn:li:share:6504', 'urn:li:share:6505', 'urn:li:share:6598', 'urn:li:share:6599'];
+$test_urns = ['urn:li:share:6501', 'urn:li:share:6502', 'urn:li:share:6503', 'urn:li:share:6504', 'urn:li:share:6505', 'urn:li:share:6506', 'urn:li:share:6598', 'urn:li:share:6599'];
 foreach ($test_urns as $urn) {
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($images, ['post_urn' => $urn]);
@@ -326,6 +326,31 @@ pmir_check($post_id > 0, 'a post is created for the term check');
 pmir_check(in_array((int) $import_category['term_id'], array_map('intval', wp_get_post_categories($post_id)), true), 'the imported post gets the configured category');
 $tag_ids = array_map('intval', wp_get_post_tags($post_id, ['fields' => 'ids']));
 pmir_check(in_array((int) $import_tag['term_id'], $tag_ids, true), 'the imported post gets the configured tag');
+
+// A missing author stops creation with a clear message instead of an orphan post.
+$payload_author = wp_json_encode([
+    'id' => 'urn:li:share:6506',
+    'author' => 'urn:li:organization:123456',
+    'visibility' => 'PUBLIC',
+    'lifecycleState' => 'PUBLISHED',
+    'publishedAt' => 1600000065060,
+    'commentary' => "Author check\n\nBody.",
+    'content' => [],
+]);
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:6506', 'payload' => $payload_author, 'published_ms' => 1600000065060, 'state' => 'pending', 'links_ready' => 1]);
+$job_author = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:6506'");
+update_option('pmir_author', 999999);
+$author_error = '';
+try {
+    pmir_create_post($job_author);
+} catch (RuntimeException $e) {
+    $author_error = $e->getMessage();
+}
+pmir_check(strpos($author_error, 'post author') !== false && strpos($author_error, 'Settings > Post Mirror') !== false, 'missing author refuses post creation with setup guidance');
+pmir_check_same(pmir_find('post', ['_linkedin_mirror_source' => 'urn:li:share:6506']), 0, 'missing author creates no post');
+update_option('pmir_author', 1);
+$post_author_id = pmir_create_post($job_author);
+pmir_check($post_author_id > 0 && (int) get_post_field('post_author', $post_author_id) === 1, 'a retry with a valid author creates the post');
 
 // The status page escapes output and carries nonces on every form.
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:6505', 'payload' => null, 'published_ms' => 1, 'state' => 'failed', 'attempts' => 5, 'error' => '<script>alert(1)</script>']);

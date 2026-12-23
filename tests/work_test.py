@@ -152,6 +152,53 @@ def make_only():
         web_php(CLEANUP % ((json.dumps(URN),) * 4))
 
 
+def setup_gate():
+    """Make's posts are refused with 503 until an organisation and author exist."""
+    saved = web_php("echo json_encode(['org' => get_option('pmir_organization', null), 'author' => get_option('pmir_author', null)]);")
+    urn = "urn:li:share:6451"
+    payload = {
+        "id": urn, "author": ORG, "visibility": "PUBLIC", "lifecycleState": "PUBLISHED",
+        "publishedAt": 1600000064510, "commentary": "Setup gate\n\nBody.", "content": {},
+    }
+    try:
+        web_php("update_option('pmir_organization', ''); update_option('pmir_author', 0); echo 1;")
+        status, reply = call("prepare", {"requested_ids": [urn], "response": {"results": {urn: payload}}})
+        assert status == 503, (status, reply)
+        error = reply.get("error", "")
+        assert "organisation" in error and "author" in error and "Settings > Post Mirror" in error, reply
+        status, current = call("status")
+        assert status == 200 and current["health"]["ok"] is False, current["health"]
+        assert error in current["health"]["messages"], current["health"]
+        counts = web_php("""
+        global $wpdb;
+        echo json_encode([
+            'jobs' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('jobs') . ' WHERE urn = %%s', %s)),
+            'images' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('images') . ' WHERE post_urn = %%s', %s)),
+            'links' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('links') . ' WHERE post_urn = %%s', %s)),
+            'seen' => (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . pmir_table('seen_posts') . ' WHERE urn = %%s', %s)),
+        ]);
+        """ % ((json.dumps(urn),) * 4))
+        assert counts == {"jobs": 0, "images": 0, "links": 0, "seen": 0}, counts
+
+        web_php("update_option('pmir_organization', %s); update_option('pmir_author', 0); echo 1;" % json.dumps(ORG))
+        status, reply = call("prepare", {"requested_ids": [urn], "response": {"results": {urn: payload}}})
+        assert status == 503, (status, reply)
+        error = reply.get("error", "")
+        assert "author" in error and "organisation" not in error, reply
+        status, current = call("status")
+        assert error in current["health"]["messages"], current["health"]
+        print("PASS setup gate (503 before organisation and author are set)")
+    finally:
+        if saved["org"] is None:
+            web_php("delete_option('pmir_organization'); echo 1;")
+        else:
+            web_php("update_option('pmir_organization', %s); echo 1;" % json.dumps(saved["org"]))
+        if saved["author"] is None:
+            web_php("delete_option('pmir_author'); echo 1;")
+        else:
+            web_php("update_option('pmir_author', %d); echo 1;" % int(saved["author"]))
+
+
 def main():
     result = subprocess.run(
         ["docker", "compose", "run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/work_cli.php"],
@@ -162,6 +209,7 @@ def main():
     summary = json.loads(result.stdout.strip().splitlines()[-1])
     assert summary.get("ok") is True, summary
     print(f"PASS work notices ({summary['checks']} checks)")
+    setup_gate()
     make_only()
 
 

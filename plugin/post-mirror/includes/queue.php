@@ -75,6 +75,10 @@ function pmir_health() {
         $last_run_at
     ));
     $messages = [];
+    $setup = pmir_setup_message();
+    if ($setup !== '') {
+        $messages[] = $setup;
+    }
     if ($failed > 0) {
         $messages[] = $failed . ' post(s) failed to import. Open Settings > Post Mirror to see the reason and retry.';
     }
