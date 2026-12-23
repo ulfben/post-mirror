@@ -21,7 +21,10 @@ if [ ! -f .env ]; then
         echo "MIRROR_TOKEN=$(openssl rand -hex 32)"
     } > .env
 fi
-set -a; . ./.env; set +a
+set -a
+# shellcheck source=/dev/null
+. ./.env
+set +a
 mkdir -p .generated
 sed "s/8088/$LAB_PORT/g; s/8089/$LAB_TUNNEL_PORT/g" ports.conf > .generated/ports.conf
 sed "s/8088/$LAB_PORT/g; s/8089/$LAB_TUNNEL_PORT/g" vhost.conf > .generated/vhost.conf
