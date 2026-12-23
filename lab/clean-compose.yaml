@@ -1,0 +1,38 @@
+# A stock WordPress with no lab mu-plugins, for installing the built zip and
+# running Plugin Check on it.
+name: ${COMPOSE_PROJECT_NAME:-pmir-clean}
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes: [db:/var/lib/mysql]
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 3s
+      retries: 40
+  web:
+    image: wordpress:php8.3-apache
+    depends_on: {db: {condition: service_healthy}}
+    environment: &wp
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_DB_NAME: wordpress
+    ports: ["${BIND_IP:-127.0.0.1}:${CLEAN_PORT:-8092}:80"]
+    volumes: [wp:/var/www/html]
+  cli:
+    image: wordpress:cli-php8.3
+    profiles: [tools]
+    user: "33:33"
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      <<: *wp
+      HOME: /tmp
+    volumes:
+      - wp:/var/www/html
+      - ../dist:/dist:ro
+volumes: {db: {}, wp: {}}
