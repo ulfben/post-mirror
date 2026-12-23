@@ -155,19 +155,85 @@ function pmir_find($type, $meta)
     return 0;
 }
 
+/** The deterministic slug older imports used for a LinkedIn post. */
+function pmir_post_slug($urn)
+{
+    $lower = strtolower((string) $urn);
+    $slug = preg_replace('/urn:li:/', 'linkedin-', $lower, 1);
+    return str_replace(':', '-', (string) $slug);
+}
+
+/** The reserved placeholder slug for an unfinished draft. */
+function pmir_pending_slug($urn)
+{
+    return 'linkedin-mirror-pending-' . substr(hash('sha256', (string) $urn), 0, 20);
+}
+
+/** The Media Library title for an imported LinkedIn image. */
+function pmir_media_title($post_urn, $image_urn, $position)
+{
+    if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
+        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+    }
+    if (!is_string($image_urn) || !preg_match(PMIR_IMAGE_URN, $image_urn) || (int) $position < 1) {
+        throw new InvalidArgumentException('Invalid LinkedIn image identity');
+    }
+    return 'linkedin-' . str_replace(':', '-', $post_urn) . '-' . (int) $position . '-'
+        . substr(hash('sha256', $image_urn), 0, 12);
+}
+
+/**
+ * Find an imported image by both source metadata keys.
+ * Returns ['id' => int|null, 'url' => string] or throws when ambiguous or broken.
+ */
+function pmir_find_media($post_urn, $image_urn)
+{
+    if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
+        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+    }
+    if (!is_string($image_urn) || !preg_match(PMIR_IMAGE_URN, $image_urn)) {
+        throw new InvalidArgumentException('Invalid LinkedIn image identity');
+    }
+    $ids = get_posts([
+        'post_type' => 'attachment',
+        'post_status' => 'inherit',
+        // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Lookup is by the plugin's own image and post URNs.
+        'meta_query' => [
+            ['key' => '_linkedin_mirror_image_source', 'value' => $image_urn],
+            ['key' => '_linkedin_mirror_post_source', 'value' => $post_urn],
+        ],
+        'fields' => 'ids',
+        'numberposts' => -1,
+        'orderby' => 'ID',
+        'order' => 'ASC',
+        // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- The importer must find the attachments it created even when other plugins filter queries.
+        'suppress_filters' => true,
+    ]);
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+    if (count($ids) > 1) {
+        throw new InvalidArgumentException('Multiple WordPress attachments match this LinkedIn image');
+    }
+    if (!$ids) {
+        return ['id' => null];
+    }
+    $id = (int) $ids[0];
+    $file = get_attached_file($id);
+    if (!$file || !is_readable($file) || !wp_attachment_is_image($id)) {
+        throw new InvalidArgumentException('Existing LinkedIn attachment does not have a readable local image');
+    }
+    return ['id' => $id, 'url' => (string) wp_get_attachment_url($id)];
+}
+
 function pmir_import_image($image)
 {
     require_once ABSPATH . 'wp-admin/includes/file.php';
     require_once ABSPATH . 'wp-admin/includes/media.php';
     require_once ABSPATH . 'wp-admin/includes/image.php';
     $source = ['_linkedin_mirror_image_source' => $image->urn, '_linkedin_mirror_post_source' => $image->post_urn];
-    $id = pmir_find('attachment', $source);
-    if ($id) {
+    $existing = pmir_find_media((string) $image->post_urn, (string) $image->urn);
+    if ($existing['id']) {
+        $id = (int) $existing['id'];
         // A killed request can leave the file saved but its sizes unfinished.
-        $file = get_attached_file($id);
-        if (!$file || !is_readable($file)) {
-            throw new RuntimeException("Attachment $id has no readable file"); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
-        }
         wp_update_image_subsizes($id);
         return $id;
     }
@@ -195,7 +261,7 @@ function pmir_import_image($image)
         if (!$extension) {
             throw new RuntimeException('Unsupported image format');
         }
-        $title = 'linkedin-' . str_replace(':', '-', $image->post_urn) . '-' . $image->position;
+        $title = pmir_media_title((string) $image->post_urn, (string) $image->urn, (int) $image->position);
         $id = media_handle_sideload(['name' => "$title.$extension", 'tmp_name' => $path], 0, null, [
             'post_title' => $title, 'meta_input' => $source,
         ]);

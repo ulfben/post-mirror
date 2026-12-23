@@ -10,12 +10,199 @@ if (!defined('ABSPATH')) {
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 
+/**
+ * Find the WordPress post that already holds a LinkedIn source, by metadata,
+ * deterministic slug, or the older attribution paragraph.
+ * Returns ['id' => int|null, 'complete' => bool] or throws when ambiguous.
+ */
+function pmir_find_post($urn, $slug)
+{
+    global $wpdb;
+    if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
+        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+    }
+    $url = 'https://www.linkedin.com/feed/update/';
+    $candidates = $wpdb->get_col($wpdb->prepare(
+        "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
+         LEFT JOIN {$wpdb->postmeta} m ON m.post_id=p.ID AND m.meta_key='_linkedin_mirror_source'
+         WHERE p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft')
+           AND (m.meta_value=%s OR p.post_name=%s)
+         ORDER BY p.ID LIMIT 2",
+        $urn,
+        $slug,
+    ));
+    if (!$candidates) {
+        // Earlier imports may only carry the source link at the end of the text.
+        $candidates = $wpdb->get_col($wpdb->prepare(
+            "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
+             WHERE p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft')
+               AND p.post_name<>%s
+               AND (p.post_name=%s OR p.post_content LIKE %s OR p.post_content LIKE %s)
+             ORDER BY p.ID",
+            'test-' . $slug,
+            $slug,
+            '%' . $wpdb->esc_like($url . $urn . '/') . '%',
+            '%' . $wpdb->esc_like($url . rawurlencode($urn) . '/') . '%',
+        ));
+    }
+    $ids = [];
+    foreach ($candidates as $candidate) {
+        $post = get_post((int) $candidate);
+        if (!$post) {
+            // It was deleted after the query found it.
+            continue;
+        }
+        if ($post->post_name === $slug || get_post_meta($post->ID, '_linkedin_mirror_source', true) === $urn) {
+            $ids[] = (int) $post->ID;
+            continue;
+        }
+        // A reference to the source anywhere in another article is not an import marker.
+        foreach (array_reverse(parse_blocks($post->post_content)) as $block) {
+            if (!$block['blockName'] && !trim($block['innerHTML'])) {
+                continue;
+            }
+            // Older importers placed the attribution immediately before their media.
+            if (in_array($block['blockName'], ['core/image', 'core/gallery'], true)) {
+                continue;
+            }
+            if ($block['blockName'] === 'core/paragraph'
+                && trim(wp_strip_all_tags($block['innerHTML'])) === 'Originally posted on LinkedIn'
+                && preg_match('/href=["\']([^"\']+)["\']/', $block['innerHTML'], $match)
+                && rawurldecode(html_entity_decode($match[1])) === $url . $urn . '/') {
+                $ids[] = (int) $post->ID;
+            }
+            break;
+        }
+    }
+    if (count($ids) > 1) {
+        throw new InvalidArgumentException('Multiple WordPress posts match this LinkedIn source');
+    }
+    if (!$ids) {
+        return ['id' => null, 'complete' => false];
+    }
+    $id = (int) $ids[0];
+    $complete = true;
+    if (get_post_status($id) === 'draft') {
+        // Only a draft this importer can prove it started may still be
+        // unfinished: the reserved placeholder slug, or source metadata
+        // without the completion mark. Anything else is finished.
+        $name = get_post_field('post_name', $id);
+        $owned = $name === pmir_pending_slug($urn)
+            || (get_post_meta($id, '_linkedin_mirror_source', true) === $urn
+                && get_post_meta($id, '_linkedin_mirror_complete', true) !== '1');
+        $complete = !$owned;
+    }
+    return ['id' => $id, 'complete' => $complete];
+}
+
+/**
+ * Save or finish the draft for one LinkedIn post from its rendered pieces.
+ * An unfinished draft this importer can prove it started is reused, new drafts
+ * get the reserved placeholder slug, and completion clears the slug and marks
+ * the post Pending Review.
+ */
+function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $category, $tag)
+{
+    if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
+        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+    }
+    $found = pmir_find_post($urn, pmir_post_slug($urn));
+    $existing = $found['id'];
+    if ($existing && $found['complete']) {
+        return (int) $existing;
+    }
+    $author = (int) $author;
+    $category = (int) $category;
+    $tag = (int) $tag;
+    $featured = (int) $featured;
+    if (!$author || !get_userdata($author)) {
+        throw new RuntimeException('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.');
+    }
+    if ($category && !term_exists($category, 'category')) {
+        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain-text exception message; not printed as HTML.
+        throw new RuntimeException('The configured category no longer exists (term ' . $category . ')');
+    }
+    if ($tag && !term_exists($tag, 'post_tag')) {
+        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain-text exception message; not printed as HTML.
+        throw new RuntimeException('The configured tag no longer exists (term ' . $tag . ')');
+    }
+    if ($featured && !wp_attachment_is_image($featured)) {
+        throw new RuntimeException('Invalid featured media ID');
+    }
+    $data = [
+        'post_type' => 'post', 'post_status' => 'draft', 'post_author' => $author,
+        'post_title' => $title, 'post_content' => $content,
+        'post_date_gmt' => $date_gmt, 'post_date' => get_date_from_gmt($date_gmt),
+        'post_name' => pmir_pending_slug($urn),
+        'meta_input' => ['_linkedin_mirror_source' => $urn],
+    ];
+    if ($existing) {
+        // Keep the existing row; its placeholder (or, from an older version,
+        // its final slug) is cleared when the draft is marked complete.
+        $data['ID'] = (int) $existing;
+        unset($data['post_name']);
+    }
+    // The block editor treats identical publication and modification dates as
+    // an unset ("Immediately") publication date for a draft.
+    $stamp_modified = static function ($post_data, $postarr) use ($urn) {
+        if (($post_data['post_type'] ?? '') === 'post' && ($post_data['post_status'] ?? '') === 'draft'
+            && ($postarr['meta_input']['_linkedin_mirror_source'] ?? null) === $urn) {
+            $post_data['post_modified_gmt'] = current_time('mysql', true);
+            $post_data['post_modified'] = get_date_from_gmt($post_data['post_modified_gmt']);
+        }
+        return $post_data;
+    };
+    add_filter('wp_insert_post_data', $stamp_modified, 10, 2);
+    try {
+        $id = wp_insert_post(wp_slash($data), true);
+    } finally {
+        remove_filter('wp_insert_post_data', $stamp_modified);
+    }
+    if (is_wp_error($id)) {
+        throw new RuntimeException('Post creation failed: ' . $id->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+    }
+    if ($category) {
+        $set = wp_set_post_terms($id, [$category], 'category');
+        if (is_wp_error($set)) {
+            throw new RuntimeException('Could not set the post category: ' . $set->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+        }
+    }
+    if ($tag) {
+        $set = wp_set_post_terms($id, [$tag], 'post_tag');
+        if (is_wp_error($set)) {
+            throw new RuntimeException('Could not set the post tag: ' . $set->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+        }
+    }
+    if ($featured) {
+        set_post_thumbnail($id, $featured);
+    } else {
+        delete_post_thumbnail($id);
+    }
+    if ((int) get_post_thumbnail_id($id) !== $featured) {
+        throw new RuntimeException('Could not set the post featured image');
+    }
+    // Clear the placeholder, mark the import finished and move it to Pending
+    // Review in the same update. An empty slug lets WordPress generate the
+    // permalink from the final title when the post is published.
+    $done = wp_update_post(wp_slash([
+        'ID' => (int) $id,
+        'post_status' => 'pending',
+        'post_name' => '',
+        'meta_input' => ['_linkedin_mirror_complete' => '1'],
+    ]), true);
+    if (is_wp_error($done) || get_post_meta($id, '_linkedin_mirror_complete', true) !== '1') {
+        throw new RuntimeException('Could not mark the LinkedIn draft complete');
+    }
+    return (int) $id;
+}
+
 function pmir_create_post($job)
 {
     global $wpdb;
-    $existing = pmir_find('post', ['_linkedin_mirror_source' => $job->urn]);
-    if ($existing && (get_post_status($existing) !== 'draft' || get_post_meta($existing, '_linkedin_mirror_complete', true) === '1')) {
-        return $existing;
+    $urn = (string) $job->urn;
+    $found = pmir_find_post($urn, pmir_post_slug($urn));
+    if ($found['id'] && $found['complete']) {
+        return (int) $found['id'];
     }
     $raw = json_decode((string) $job->payload, true);
     if (json_last_error() !== JSON_ERROR_NONE) {
@@ -35,7 +222,7 @@ function pmir_create_post($job)
     }
     $rows = $wpdb->get_results($wpdb->prepare(
         "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s ORDER BY position",
-        $job->urn,
+        $urn,
     ));
     if (count($post['images']) !== count($rows)) {
         throw new RuntimeException('Imported images are incomplete or out of order');
@@ -59,7 +246,7 @@ function pmir_create_post($job)
     $link_map = [];
     $link_rows = $wpdb->get_results($wpdb->prepare(
         "SELECT url, destination, label FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s ORDER BY position",
-        $job->urn,
+        $urn,
     ));
     foreach ($link_rows as $row) {
         $link_map[(string) $row->url] = [(string) $row->destination, (string) $row->label];
@@ -77,42 +264,13 @@ function pmir_create_post($job)
     if ($author <= 0 || !get_userdata($author)) {
         throw new RuntimeException('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
-    $data = [
-        'post_type' => 'post', 'post_status' => 'draft', 'post_author' => $author,
-        'post_title' => $title, 'post_content' => $content,
-        'post_date_gmt' => $date, 'post_date' => get_date_from_gmt($date),
-        'meta_input' => ['_linkedin_mirror_source' => $job->urn],
-    ];
-    if ($existing) {
-        $data['ID'] = $existing;
-    }
-    $id = wp_insert_post(wp_slash($data), true);
-    if (is_wp_error($id)) {
-        throw new RuntimeException('Post creation failed: ' . $id->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
-    }
-    if ($featured) {
-        set_post_thumbnail($id, $featured);
-    } else {
-        delete_post_thumbnail($id);
-    }
     $category = (int) get_option('pmir_category', 0);
-    if ($category > 0 && term_exists($category, 'category')) {
-        $set = wp_set_post_categories($id, [$category]);
-        if (is_wp_error($set)) {
-            throw new RuntimeException('Could not set the post category: ' . $set->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
-        }
+    if ($category > 0 && !term_exists($category, 'category')) {
+        throw new RuntimeException('The configured category no longer exists (term ' . $category . ')'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     $tag = (int) get_option('pmir_tag', 0);
-    if ($tag > 0 && term_exists($tag, 'post_tag')) {
-        $set = wp_set_object_terms($id, [$tag], 'post_tag', false);
-        if (is_wp_error($set)) {
-            throw new RuntimeException('Could not set the post tag: ' . $set->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
-        }
+    if ($tag > 0 && !term_exists($tag, 'post_tag')) {
+        throw new RuntimeException('The configured tag no longer exists (term ' . $tag . ')'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
-    // Finished and Pending Review in one update, so an unfinished draft is recognisable.
-    $done = wp_update_post(['ID' => $id, 'post_status' => 'pending', 'meta_input' => ['_linkedin_mirror_complete' => '1']], true);
-    if (is_wp_error($done)) {
-        throw new RuntimeException('Could not finish the post: ' . $done->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
-    }
-    return (int) $id;
+    return pmir_save_post($urn, $title, $content, $date, (int) $featured, $author, $category, $tag);
 }
