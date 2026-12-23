@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+
 function pmir_record_seen($outcome, $entries, $now)
 {
     global $wpdb;
@@ -118,6 +120,7 @@ function pmir_kick($wait = false)
         'timeout' => $wait ? 1 : 0.5,
         'blocking' => $wait,
         'redirection' => 0,
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
         'sslverify' => apply_filters('https_local_ssl_verify', false),
         'headers' => ['X-Pmir-Worker' => (string) get_option('pmir_worker_key')],
     ]);

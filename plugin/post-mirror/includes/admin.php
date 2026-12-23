@@ -7,6 +7,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+
 /** Register the page under Settings. */
 function pmir_admin_menu()
 {
@@ -138,6 +140,7 @@ function pmir_check_reachability()
     $response = wp_remote_get(set_url_scheme(rest_url('post-mirror/v1/status'), $scheme), [
         'timeout' => 3,
         'redirection' => 0,
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
         'sslverify' => apply_filters('https_local_ssl_verify', false),
         'headers' => ['User-Agent' => 'Post Mirror self-check'],
     ]);

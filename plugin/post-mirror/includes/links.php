@@ -766,6 +766,7 @@ function pmir_http_get_public($url, $timeout, $limit, $accept_html = false)
             return;
         }
         if ($entries) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- DNS pinning needs CURLOPT_RESOLVE; the request itself uses wp_safe_remote_get().
             if (!defined('CURLOPT_RESOLVE') || @curl_setopt($handle, CURLOPT_RESOLVE, $entries) === false) {
                 return;
             }

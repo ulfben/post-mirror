@@ -1,0 +1,54 @@
+=== Post Mirror ===
+Contributors: ulfben
+Tags: linkedin, import, posts, make
+Requires at least: 6.9
+Tested up to: 7.2
+Requires PHP: 8.1
+Stable tag: 0.1.0
+License: MIT
+License URI: https://opensource.org/licenses/MIT
+
+Receives LinkedIn post batches from Make and imports them as Pending Review posts.
+
+== Description ==
+
+Post Mirror takes LinkedIn post batches from Make and imports complete posts
+into WordPress without a separate server. It speaks the same requests as
+linkedin-wordpress-mirror, so the same Make scenarios can use it.
+
+Work is done in small saved steps: download one image, resolve one link, or
+create the post. Every step is committed before the next starts, so a request
+that is killed costs one step and creates no duplicate.
+
+Posts wait under Posts > Pending Review until an editor publishes them. Images
+are imported into the Media Library, and imported text, links, images and page
+titles are treated as untrusted content.
+
+== Installation ==
+
+1. Upload the `post-mirror` folder to `wp-content/plugins/`, or upload the zip
+   under Plugins > Add New > Upload Plugin.
+2. Activate Post Mirror in Plugins.
+3. Open Settings > Post Mirror and save the organisation, author and optional
+   category or tag.
+4. Create a Make token and copy the Prepare and Images addresses into Make.
+
+== Frequently Asked Questions ==
+
+= Does it need WP-CLI? =
+
+No. The plugin runs entirely inside WordPress.
+
+= Does it need a separate server? =
+
+No. Make sends the batches straight to WordPress.
+
+= Is content from LinkedIn trusted? =
+
+No. Text and links are escaped, images are downloaded only from LinkedIn's
+HTTPS image hosts, and page titles are fetched only from public addresses.
+
+== Changelog ==
+
+= 0.1.0 =
+* First version.

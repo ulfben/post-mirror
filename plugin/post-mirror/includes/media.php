@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+
 function pmir_valid_download_url($url)
 {
     $parts = is_string($url) ? wp_parse_url($url) : false;
@@ -133,7 +135,13 @@ function pmir_find($type, $meta)
     }
     $ids = get_posts([
         'post_type' => $type, 'post_status' => $type === 'attachment' ? 'inherit' : ['publish', 'pending', 'draft', 'future', 'private'],
-        'meta_query' => $query, 'fields' => 'ids', 'numberposts' => 5, 'orderby' => 'ID', 'order' => 'ASC',
+        // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Lookup is by the plugin's own source URN on a small set of posts.
+        'meta_query' => $query,
+        'fields' => 'ids',
+        'numberposts' => 5,
+        'orderby' => 'ID',
+        'order' => 'ASC',
+        // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- The importer must find the posts and attachments it created even when other plugins filter queries.
         'suppress_filters' => true,
     ]);
     foreach ($ids as $id) {
