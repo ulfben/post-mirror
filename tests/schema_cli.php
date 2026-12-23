@@ -1,0 +1,148 @@
+<?php
+/**
+ * Schema upgrades from the original and previous tables preserve stored jobs.
+ * Run with `wp eval-file /tests/schema_cli.php`.
+ */
+
+$GLOBALS['pmir_checks'] = 0;
+function pmir_check($condition, $message) {
+    $GLOBALS['pmir_checks']++;
+    if (!$condition) {
+        fwrite(STDERR, "FAIL: $message\n");
+        exit(1);
+    }
+}
+function pmir_check_same($actual, $expected, $message) {
+    if ($actual !== $expected) {
+        fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
+        exit(1);
+    }
+    pmir_check(true, $message);
+}
+function pmir_schema_columns($table) {
+    global $wpdb;
+    return $wpdb->get_col("SHOW COLUMNS FROM $table");
+}
+function pmir_schema_drop_tables($prefix) {
+    global $wpdb;
+    foreach (['jobs', 'images', 'links', 'seen_posts'] as $name) {
+        $table = $prefix . 'pmir_' . $name;
+        $wpdb->query("DROP TABLE IF EXISTS $table");
+    }
+}
+
+global $wpdb;
+$real_prefix = $wpdb->prefix;
+$test_prefix = 'pmirschema_';
+$saved_version = get_option('pmir_schema_version', null);
+$urn_col = 'varchar(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL';
+$charset = $wpdb->get_charset_collate();
+
+register_shutdown_function(function () use ($real_prefix, $test_prefix, $saved_version) {
+    global $wpdb;
+    pmir_schema_drop_tables($test_prefix);
+    $wpdb->prefix = $real_prefix;
+    if ($saved_version === null) {
+        delete_option('pmir_schema_version');
+    } else {
+        update_option('pmir_schema_version', $saved_version);
+    }
+});
+
+// Original proof-of-concept tables: no links, no seen posts, no ready_at.
+$wpdb->prefix = $test_prefix;
+pmir_schema_drop_tables($test_prefix);
+$jobs = $test_prefix . 'pmir_jobs';
+$images = $test_prefix . 'pmir_images';
+$links = $test_prefix . 'pmir_links';
+$seen = $test_prefix . 'pmir_seen_posts';
+$wpdb->query("CREATE TABLE $jobs (
+    urn $urn_col, payload longtext, published_ms bigint NOT NULL,
+    state varchar(20) NOT NULL DEFAULT 'pending', wp_id bigint, error text,
+    attempts int NOT NULL DEFAULT 0, retry_at bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (urn), KEY state (state, retry_at)
+) $charset");
+$wpdb->query("CREATE TABLE $images (
+    post_urn $urn_col, position int NOT NULL, urn $urn_col, url text, expires bigint, alt text,
+    attachment_id bigint, unavailable int NOT NULL DEFAULT 0,
+    PRIMARY KEY (post_urn, position), KEY urn (urn)
+) $charset");
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:7001', 'payload' => '{"id":"urn:li:share:7001"}', 'published_ms' => 1600000000000]);
+delete_option('pmir_schema_version');
+pmir_maybe_upgrade_schema();
+pmir_check_same((int) get_option('pmir_schema_version'), PMIR_SCHEMA_VERSION, 'the POC upgrade stores the current schema version');
+$columns = pmir_schema_columns($jobs);
+pmir_check(in_array('links_ready', $columns, true), 'the POC upgrade adds links_ready');
+pmir_check(in_array('links_spent_ms', $columns, true), 'the POC upgrade adds links_spent_ms');
+pmir_check(in_array('links_started_ms', $columns, true), 'the POC upgrade adds links_started_ms');
+pmir_check(in_array('ready_at', $columns, true), 'the POC upgrade adds ready_at');
+pmir_check((bool) $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($links))), 'the POC upgrade creates the links table');
+pmir_check((bool) $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($seen))), 'the POC upgrade creates the seen_posts table');
+$legacy = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:7001'");
+pmir_check($legacy !== null, 'the POC upgrade keeps the stored job');
+pmir_check_same((string) $legacy->payload, '{"id":"urn:li:share:7001"}', 'the stored payload is unchanged');
+pmir_check_same((int) $legacy->links_ready, 0, 'the stored job gets the default links_ready');
+pmir_check_same((int) $legacy->ready_at, 0, 'the stored job gets the default ready_at');
+pmir_check_same((int) $legacy->links_spent_ms, 0, 'the stored job gets the default links_spent_ms');
+pmir_check_same((int) $legacy->links_started_ms, 0, 'the stored job gets the default links_started_ms');
+
+// Schema version 2 tables: links and seen posts exist, jobs lack ready_at.
+pmir_schema_drop_tables($test_prefix);
+$wpdb->query("CREATE TABLE $jobs (
+    urn $urn_col, payload longtext, published_ms bigint NOT NULL,
+    state varchar(20) NOT NULL DEFAULT 'pending', wp_id bigint, error text,
+    attempts int NOT NULL DEFAULT 0, retry_at bigint NOT NULL DEFAULT 0,
+    links_ready tinyint NOT NULL DEFAULT 0, links_deadline bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (urn), KEY state (state, retry_at)
+) $charset");
+$wpdb->query("CREATE TABLE $images (
+    post_urn $urn_col, position int NOT NULL, urn $urn_col, url text, expires bigint, alt text,
+    attachment_id bigint, unavailable int NOT NULL DEFAULT 0,
+    PRIMARY KEY (post_urn, position), KEY urn (urn)
+) $charset");
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:7002', 'payload' => '{"id":"urn:li:share:7002"}', 'published_ms' => 1600000000001, 'links_ready' => 1]);
+update_option('pmir_schema_version', 2, false);
+pmir_maybe_upgrade_schema();
+pmir_check_same((int) get_option('pmir_schema_version'), PMIR_SCHEMA_VERSION, 'the version 2 upgrade stores the current schema version');
+$columns_v2 = pmir_schema_columns($jobs);
+pmir_check(in_array('ready_at', $columns_v2, true), 'the version 2 upgrade adds ready_at');
+pmir_check(in_array('links_spent_ms', $columns_v2, true), 'the version 2 upgrade adds links_spent_ms');
+pmir_check(in_array('links_started_ms', $columns_v2, true), 'the version 2 upgrade adds links_started_ms');
+$previous = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:7002'");
+pmir_check($previous !== null && (int) $previous->links_ready === 1, 'the version 2 upgrade keeps the stored job');
+pmir_check_same((int) $previous->ready_at, 0, 'the version 2 job gets the default ready_at');
+
+// Schema version 3 tables: links_deadline existed instead of lookup-time columns.
+pmir_schema_drop_tables($test_prefix);
+$wpdb->query("CREATE TABLE $jobs (
+    urn $urn_col, payload longtext, published_ms bigint NOT NULL,
+    state varchar(20) NOT NULL DEFAULT 'pending', wp_id bigint, error text,
+    attempts int NOT NULL DEFAULT 0, retry_at bigint NOT NULL DEFAULT 0,
+    links_ready tinyint NOT NULL DEFAULT 0, links_deadline bigint NOT NULL DEFAULT 0,
+    ready_at bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (urn), KEY state (state, retry_at)
+) $charset");
+$wpdb->query("CREATE TABLE $images (
+    post_urn $urn_col, position int NOT NULL, urn $urn_col, url text, expires bigint, alt text,
+    attachment_id bigint, unavailable int NOT NULL DEFAULT 0,
+    PRIMARY KEY (post_urn, position), KEY urn (urn)
+) $charset");
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:7003', 'payload' => '{"id":"urn:li:share:7003"}', 'published_ms' => 1600000000002, 'links_ready' => 1, 'links_deadline' => 123456]);
+update_option('pmir_schema_version', 3, false);
+pmir_maybe_upgrade_schema();
+pmir_check_same((int) get_option('pmir_schema_version'), PMIR_SCHEMA_VERSION, 'the version 3 upgrade stores the current schema version');
+$columns_v3 = pmir_schema_columns($jobs);
+pmir_check(in_array('links_spent_ms', $columns_v3, true), 'the version 3 upgrade adds links_spent_ms');
+pmir_check(in_array('links_started_ms', $columns_v3, true), 'the version 3 upgrade adds links_started_ms');
+$v3_job = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:7003'");
+pmir_check($v3_job !== null && (int) $v3_job->links_ready === 1, 'the version 3 upgrade keeps the stored job');
+pmir_check_same((int) $v3_job->links_spent_ms, 0, 'the version 3 job gets the default links_spent_ms');
+pmir_check_same((int) $v3_job->links_started_ms, 0, 'the version 3 job gets the default links_started_ms');
+
+// A second run is harmless.
+pmir_maybe_upgrade_schema();
+pmir_check((bool) $wpdb->get_row("SELECT 1 FROM $jobs WHERE urn = 'urn:li:share:7003'"), 'a repeated upgrade is harmless');
+
+$wpdb->prefix = $real_prefix;
+pmir_schema_drop_tables($test_prefix);
+echo json_encode(['ok' => true, 'checks' => $GLOBALS['pmir_checks']]), "\n";

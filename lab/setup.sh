@@ -5,23 +5,34 @@ set -euo pipefail
 cd "$(dirname "$0")"
 if [ ! -f .env ]; then
     umask 077
+    site_host=${SITE_HOST:-$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')}
+    bind_ip=${BIND_IP:-$(tailscale ip -4)}
+    lab_port=${LAB_PORT:-8088}
+    lab_tunnel_port=${LAB_TUNNEL_PORT:-8089}
+    project_name=${COMPOSE_PROJECT_NAME:-post-mirror}
     {
-        echo "SITE_HOST=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
-        echo "BIND_IP=$(tailscale ip -4)"
+        echo "SITE_HOST=$site_host"
+        echo "BIND_IP=$bind_ip"
+        echo "LAB_PORT=$lab_port"
+        echo "LAB_TUNNEL_PORT=$lab_tunnel_port"
+        echo "COMPOSE_PROJECT_NAME=$project_name"
         echo "DB_PASSWORD=$(openssl rand -hex 24)"
         echo "ADMIN_PASSWORD=$(openssl rand -hex 12)"
         echo "MIRROR_TOKEN=$(openssl rand -hex 32)"
     } > .env
 fi
 set -a; . ./.env; set +a
+mkdir -p .generated
+sed "s/8088/$LAB_PORT/g; s/8089/$LAB_TUNNEL_PORT/g" ports.conf > .generated/ports.conf
+sed "s/8088/$LAB_PORT/g; s/8089/$LAB_TUNNEL_PORT/g" vhost.conf > .generated/vhost.conf
 wp() { docker compose run --rm -T cli wp "$@"; }
 docker compose up -d --wait db
 docker compose up -d web
 for _ in $(seq 60); do
-    curl -s -o /dev/null "http://$SITE_HOST:8088/" && break
+    curl -s -o /dev/null "http://$SITE_HOST:$LAB_PORT/" && break
     sleep 1
 done
-wp core is-installed 2>/dev/null || wp core install --url="http://$SITE_HOST:8088" --title="Post Mirror test" \
+wp core is-installed 2>/dev/null || wp core install --url="http://$SITE_HOST:$LAB_PORT" --title="Post Mirror test" \
     --admin_user=tester --admin_password="$ADMIN_PASSWORD" --admin_email=test@example.com --skip-email
 wp rewrite structure '/%postname%/'
 docker compose exec -T -u www-data web sh -c 'cat > .htaccess' <<'HT'
@@ -32,9 +43,28 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule . /index.php [L]
 HT
+# Synthetic images for the image checks; fake-linkedin-cdn.php serves these.
+docker compose exec -T web php -r '
+$dir = "/var/www/html/wp-content/uploads/fixtures";
+@mkdir($dir, 0755, true);
+function pmir_fixture($path, $w, $h) {
+    $im = imagecreatetruecolor($w, $h);
+    for ($y = 0; $y < $h; $y += 8) {
+        $c = imagecolorallocate($im, ($y * 7) % 256, ($y * 13) % 256, ($y * 29) % 256);
+        imagefilledrectangle($im, 0, $y, $w, min($h, $y + 8), $c);
+    }
+    imagejpeg($im, $path, 85);
+    imagedestroy($im);
+}
+pmir_fixture("$dir/photo.jpg", 1600, 1200);
+pmir_fixture("$dir/huge.jpg", 4000, 3000);
+chmod($dir, 0755);
+chmod("$dir/photo.jpg", 0644);
+chmod("$dir/huge.jpg", 0644);
+'
 wp plugin activate post-mirror
 wp option update blog_public 0
 wp option update pmir_author 1
 wp option update pmir_organization "${ORGANIZATION_URN:-urn:li:organization:123456}"
 wp option update pmir_token_hash "$(printf %s "$MIRROR_TOKEN" | sha256sum | cut -d' ' -f1)" >/dev/null
-echo "Site: http://$SITE_HOST:8088  (login: tester, password in lab/.env)"
+echo "Site: http://$SITE_HOST:$LAB_PORT  (login: tester, password in lab/.env)"

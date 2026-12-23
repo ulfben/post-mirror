@@ -1,19 +1,27 @@
 """Drive the test site as Make would, and check what WordPress ends up with.
 
 Run on the VM: python3 tests/poc_test.py <scenario>. Uses synthetic posts only.
+Each scenario removes its own queue rows, posts and attachments when it ends,
+even after a failure; set LWM_REFERENCE to use a reference checkout of
+linkedin-wordpress-mirror with parity.
 """
 import json, os, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
-LAB = Path(__file__).parent.parent / "lab"
+REPO = Path(__file__).resolve().parent.parent
+LAB = REPO / "lab"
+REFERENCE = Path(os.environ.get("LWM_REFERENCE") or REPO / "reference")
 ENV = dict(line.split("=", 1) for line in (LAB / ".env").read_text().split())
 # PUBLIC_BASE sends Make's requests through the tunnel, as Make does.
-BASE = os.environ.get("PUBLIC_BASE") or f"http://{ENV['SITE_HOST']}:8088/wp-json/post-mirror/v1"
+PORT = ENV.get("LAB_PORT", "8088")
+BASE = os.environ.get("PUBLIC_BASE") or f"http://{ENV['SITE_HOST']}:{PORT}/wp-json/post-mirror/v1"
 ORG = "urn:li:organization:123456"
 
-def call(path, body=None, token=None, header="Authorization"):
+def call(path, body=None, token=None, header="Authorization", headers=None):
     value = ("Bearer " if header == "Authorization" else "") + (token or ENV["MIRROR_TOKEN"])
-    request = urllib.request.Request(f"{BASE}/{path}", headers={header: value, "Content-Type": "application/json", "User-Agent": "post-mirror-test"},
+    all_headers = {header: value, "Content-Type": "application/json", "User-Agent": "post-mirror-test"}
+    all_headers.update(headers or {})
+    request = urllib.request.Request(f"{BASE}/{path}", headers=all_headers,
                                      data=None if body is None else json.dumps(body).encode())
     try:
         with urllib.request.urlopen(request, timeout=60) as r:
@@ -36,18 +44,18 @@ def post(n, images=0, text=None, **extra):
     return {"id": urn, "author": ORG, "visibility": "PUBLIC", "lifecycleState": "PUBLISHED",
             "publishedAt": 1600000000123 + n * 1000, "commentary": text or f"Synthetic post {n}\n\nBody.", "content": content} | extra
 
-def prepare(posts):
+def prepare(posts, headers=None):
     ids = [p["id"] for p in posts]
-    return call("prepare", {"requested_ids": ids, "response": {"results": {p["id"]: p for p in posts}}})
+    return call("prepare", {"requested_ids": ids, "response": {"results": {p["id"]: p for p in posts}}}, headers=headers)
 
-def supply(reply, name="photo"):
+def supply(reply, name="photo", headers=None):
     """Answer image batches the way the LinkedIn module in Make does."""
     total = 0
     for batch in reply["image_batches"]:
         urns = [urllib.request.unquote(u) for u in batch["ids_query"][5:-1].split(",")]
         status, r = call("images", {"results": {u: {"id": u, "status": "AVAILABLE",
             "downloadUrl": f"https://fake.licdn.com/{name}/{u[-6:]}?sig=secret",
-            "downloadUrlExpiresAt": int((time.time() + 3600) * 1000)} for u in urns}})
+            "downloadUrlExpiresAt": int((time.time() + 3600) * 1000)} for u in urns}}, headers=headers)
         assert status == 200, r
         total += r["supplied_references"]
     return total
@@ -64,7 +72,7 @@ def wait(done, limit):
 def imported(numbers):
     """True once these posts exist, whatever else the queue holds."""
     def done(s):
-        urllib.request.urlopen(f"http://{ENV['SITE_HOST']}:8088/").read(1)  # A visit, which drives WP-Cron.
+        urllib.request.urlopen(f"http://{ENV['SITE_HOST']}:{PORT}/").read(1)  # A visit, which drives WP-Cron.
         waiting = php_jobs(numbers)
         return all(state == "imported" for state in waiting)
     return done
@@ -73,6 +81,81 @@ def sql(query):
     r = compose("exec", "-T", "db", "sh", "-c", 'mariadb -N -uwordpress -p$MARIADB_PASSWORD wordpress', input=query)
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
+
+SCENARIO_POSTS = {
+    "contract": [1, 2, 3],
+    "parity": list(range(400, 412)),
+    "bulk": list(range(100, 103)),
+    "killed": [200],
+    "expired": [300],
+    "noloopback": [500],
+}
+TEST_OPTIONS = [
+    "pmir_test_no_loopback", "pmir_test_no_cron", "pmir_test_log_http",
+    "pmir_test_http_log", "pmir_test_http", "pmir_test_hosts",
+]
+ACTIVE = set()
+
+def track(*numbers):
+    ACTIVE.update(numbers)
+
+def cleanup(numbers):
+    """Remove a scenario's queue rows, posts, attachments and test switches."""
+    urns = [f"urn:li:share:{n}" for n in sorted(set(numbers))]
+    if not urns:
+        return
+    in_urns = ",".join(f"'{urn}'" for urn in urns)
+    in_options = ",".join(f"'{option}'" for option in TEST_OPTIONS)
+    pending = int(sql(f"""select
+        (select count(*) from wp_pmir_jobs where urn in ({in_urns}))
+        + (select count(*) from wp_pmir_images where post_urn in ({in_urns}))
+        + (select count(*) from wp_pmir_links where post_urn in ({in_urns}))
+        + (select count(*) from wp_pmir_seen_posts where urn in ({in_urns}))
+        + (select count(*) from wp_postmeta where meta_key in ('_linkedin_mirror_source', '_linkedin_mirror_post_source')
+            and meta_value in ({in_urns}))
+        + (select count(*) from wp_options where option_name in ({in_options}))""") or 0)
+    if pending == 0:
+        return
+    php("""
+        global $wpdb;
+        $urns = """ + json.dumps(urns) + """;
+        $lock = 'pmir_' . md5(DB_NAME . $wpdb->prefix);
+        $locked = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 30)', $lock));
+        try {
+            foreach ($urns as $urn) {
+                $wpdb->delete($wpdb->prefix . 'pmir_jobs', ['urn' => $urn]);
+                $wpdb->delete($wpdb->prefix . 'pmir_images', ['post_urn' => $urn]);
+                $wpdb->delete($wpdb->prefix . 'pmir_links', ['post_urn' => $urn]);
+                $wpdb->delete($wpdb->prefix . 'pmir_seen_posts', ['urn' => $urn]);
+                foreach (get_posts(['post_type' => 'any', 'post_status' => ['publish', 'pending', 'draft', 'future', 'private'],
+                    'numberposts' => -1, 'meta_key' => '_linkedin_mirror_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
+                    wp_delete_post($id, true);
+                }
+                foreach (get_posts(['post_type' => 'attachment', 'post_status' => ['inherit', 'publish', 'pending', 'draft', 'future', 'private'], 'numberposts' => -1,
+                    'meta_key' => '_linkedin_mirror_post_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
+                    wp_delete_attachment($id, true);
+                }
+            }
+            foreach (""" + json.dumps(TEST_OPTIONS) + """ as $option) {
+                delete_option($option);
+            }
+        } finally {
+            if ($locked) {
+                $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+            }
+        }
+        echo json_encode(['cleaned' => count($urns)]);
+    """)
+
+def run(name):
+    """Run one scenario, always cleaning its queue rows so the next can start."""
+    known = set(SCENARIO_POSTS.get(name, []))
+    cleanup(known)
+    ACTIVE.clear()
+    try:
+        globals()[name]()
+    finally:
+        cleanup(known | ACTIVE)
 
 def php_jobs(numbers):
     urns = ",".join(f"'urn:li:share:{n}'" for n in numbers)
@@ -102,6 +185,7 @@ def check_posts(numbers, images):
     return found
 
 def contract():
+    track(1, 2, 3)
     assert call("status", token="x" * 64)[0] == 401
     assert call("status", header="X-Post-Mirror-Token")[0] == 200
     assert call("work", {})[0] == 401, "worker endpoint must refuse the Make token"
@@ -124,11 +208,14 @@ def contract():
 
 def parity():
     """The same request gives the same answer as the Python receiver."""
+    track(*range(400, 412))
     import tempfile
-    sys.path.insert(0, str(LAB.parent / "reference"))
+    sys.path.insert(0, str(REFERENCE))
     from linkedin_mirror.queue import Queue
     posts = [post(400, 2), post(401, 1), post(402), post(403, author="urn:li:organization:9"),
-             post(404, visibility="LOGGED_IN"), post(405, publishedAt=None), post(406)]
+             post(404, visibility="LOGGED_IN"), post(405, publishedAt=None), post(406),
+             post(410, text="a" * 200, reshareContext={"parent": "urn:li:share:5"}),
+             post(411, text="short reshare", reshareContext={"parent": "urn:li:share:6"})]
     results = {p["id"]: p for p in posts}
     errors = {"urn:li:share:407": {"status": 404}, "urn:li:share:408": {"status": 500}}
     body = {"requested_ids": [i for i in results if not i.endswith("406")] + list(errors) + ["urn:li:share:409"],
@@ -144,6 +231,7 @@ def parity():
 
 def bulk():
     """Three posts with seven photos of LinkedIn's largest usual size, imported unattended."""
+    track(100, 101, 102)
     numbers = range(100, 103)
     t = time.time()
     r = prepare([post(n, 7) for n in numbers])[1]
@@ -155,6 +243,7 @@ def bulk():
 
 def killed():
     """Kill every web process again and again while images are being imported."""
+    track(200)
     r = prepare([post(200, 6)])[1]
     assert supply(r, "huge") == 6
     for _ in range(3):
@@ -174,6 +263,7 @@ def killed():
 
 def expired():
     """A refused download asks Make for a new address and then succeeds."""
+    track(300)
     r = prepare([post(300, 2)])[1]
     supply(r, "gone")
     _, s = wait(lambda s: any("403" in p["error"] for p in s["problems"]), 20)
@@ -185,11 +275,13 @@ def expired():
     check_posts([300], 2)
 
 def quiet():
-    """Nobody visits the site: Make's own requests must be enough to start the work."""
+    """Nobody visits the site, and a proxy header says https: Make's requests start the work."""
+    headers = {"X-Forwarded-Proto": "https"}
     n = int(time.time())
+    track(n)
     php(f"update_option('pmir_organization','{ORG}');echo 1;") if (org := php("echo json_encode(get_option('pmir_organization'));")) != ORG else None
     try:
-        assert supply(prepare([post(n, 1)])[1]) == 1
+        assert supply(prepare([post(n, 1)], headers=headers)[1], headers=headers) == 1
         start = time.time()
         while php_jobs([n]) != ["imported"]:
             assert time.time() - start < 40, "work never started"
@@ -200,6 +292,7 @@ def quiet():
 
 def noloopback():
     """A host that blocks the site from calling itself: visits and WP-Cron carry the work."""
+    track(500)
     php("update_option('pmir_test_no_loopback',1);echo 1;")
     try:
         assert supply(prepare([post(500, 1)])[1]) == 1
@@ -210,4 +303,4 @@ def noloopback():
 
 if __name__ == "__main__":
     for name in sys.argv[1:]:
-        print("==", name); globals()[name](); print("PASS", name, flush=True)
+        print("==", name); run(name); print("PASS", name, flush=True)
