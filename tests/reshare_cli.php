@@ -21,6 +21,7 @@ function pmir_check_same($actual, $expected, $message) {
 }
 
 global $wpdb;
+add_filter('pmir_inline_fallback', '__return_false');
 $jobs = pmir_table('jobs');
 $seen = pmir_table('seen_posts');
 $GLOBALS['pmir_test_org'] = (string) get_option('pmir_organization');

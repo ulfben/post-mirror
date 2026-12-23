@@ -51,6 +51,24 @@ add_filter('cron_schedules', function ($schedules) {
 // The safety net: WP-Cron resumes work when a chained request was lost.
 add_action('pmir_tick', 'pmir_work');
 
+// Tell administrators when work is stuck.
+add_action('admin_notices', function () {
+    if (!current_user_can('manage_options')) {
+        return;
+    }
+    $health = pmir_health();
+    if (!$health['messages']) {
+        return;
+    }
+    $url = admin_url('options-general.php?page=post-mirror');
+    echo '<div class="notice notice-error"><p><strong>' . esc_html('Post Mirror') . '</strong></p>';
+    foreach ($health['messages'] as $message) {
+        echo '<p>' . esc_html($message) . ' <a href="' . esc_url($url) . '">'
+            . esc_html('Open Post Mirror settings') . '</a></p>';
+    }
+    echo '</div>';
+});
+
 // --- Endpoints --------------------------------------------------------------
 
 add_action('rest_api_init', function () {
@@ -108,6 +126,26 @@ function pmir_record_seen($outcome, $entries, $now) {
             (int) $now
         ));
     }
+}
+
+/** Record when a pending job first has all images, links and text in place. */
+function pmir_mark_ready_if_done($urn) {
+    global $wpdb;
+    $jobs = pmir_table('jobs');
+    $images = pmir_table('images');
+    $job = $wpdb->get_row($wpdb->prepare(
+        "SELECT links_ready, ready_at FROM $jobs WHERE urn = %s AND state = 'pending'", $urn
+    ));
+    if (!$job || !(int) $job->links_ready || (int) $job->ready_at > 0) {
+        return true;
+    }
+    $waiting = (int) $wpdb->get_var($wpdb->prepare(
+        "SELECT COUNT(*) FROM $images WHERE post_urn = %s AND attachment_id IS NULL", $urn
+    ));
+    if ($waiting > 0) {
+        return true;
+    }
+    return $wpdb->update($jobs, ['ready_at' => time()], ['urn' => $urn, 'state' => 'pending', 'ready_at' => 0]) !== false;
 }
 
 function pmir_route_prepare($request) {
@@ -212,6 +250,9 @@ function pmir_route_prepare($request) {
             if ($saved && $pending === 0) {
                 $saved = $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $urn]) !== false;
             }
+            if ($saved) {
+                $saved = pmir_mark_ready_if_done($urn);
+            }
         } else {
             $duplicates++;
         }
@@ -229,7 +270,7 @@ function pmir_route_prepare($request) {
          ORDER BY i.urn LIMIT 200",
         time() + 30
     ));
-    pmir_kick();
+    pmir_kick(true);
     return [
         'accepted' => $accepted,
         'duplicates' => $duplicates,
@@ -282,12 +323,56 @@ function pmir_route_images($request) {
     $wpdb->query("UPDATE $jobs j JOIN $images i ON i.post_urn = j.urn
         SET j.state = 'blocked', j.error = 'LinkedIn keeps reporting an image as unavailable'
         WHERE j.state = 'pending' AND i.unavailable >= 3");
-    pmir_kick();
+    pmir_kick(true);
     return ['supplied_references' => $supplied, 'unavailable_images' => $unavailable, 'rejected' => $rejected];
 }
 
 function pmir_iso_time($timestamp) {
     return gmdate('c', (int) $timestamp);
+}
+
+/** What an administrator needs to know about stalled or failed work. */
+function pmir_health() {
+    global $wpdb;
+    $jobs = pmir_table('jobs');
+    $images = pmir_table('images');
+    $now = time();
+    $failed = (int) $wpdb->get_var("SELECT COUNT(*) FROM $jobs WHERE state = 'failed'");
+    $blocked = (int) $wpdb->get_var("SELECT COUNT(*) FROM $jobs WHERE state = 'blocked'");
+    $last_run = get_option('pmir_last_run', null);
+    $last_run_at = is_array($last_run) ? (int) ($last_run['at'] ?? 0) : 0;
+    $stalled_sql = "SELECT COUNT(*) FROM $jobs j
+        WHERE j.state = 'pending' AND j.links_ready = 1 AND j.ready_at > 0
+          AND j.ready_at <= %d AND (%d = 0 OR %d < j.ready_at)
+          AND NOT EXISTS (SELECT 1 FROM $images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL)";
+    $threshold = $now - 900;
+    $stalled = (int) $wpdb->get_var($wpdb->prepare($stalled_sql, $threshold, $last_run_at, $last_run_at));
+    $oldest_ready = (int) $wpdb->get_var($wpdb->prepare(
+        str_replace('SELECT COUNT(*)', 'SELECT MIN(j.ready_at)', $stalled_sql),
+        $threshold,
+        $last_run_at,
+        $last_run_at
+    ));
+    $messages = [];
+    if ($failed > 0) {
+        $messages[] = $failed . ' post(s) failed to import. Open Settings > Post Mirror to see the reason and retry.';
+    }
+    if ($blocked > 0) {
+        $messages[] = $blocked . ' post(s) are blocked because LinkedIn keeps reporting an image as unavailable. Open Settings > Post Mirror to retry.';
+    }
+    if ($stalled > 0) {
+        $messages[] = $stalled . ' post(s) have been ready to import for more than 15 minutes, and the worker has not run since '
+            . pmir_iso_time($oldest_ready) . '. Check that the site can reach itself in Settings > Post Mirror.';
+    }
+    return [
+        'ok' => !$messages,
+        'failed' => $failed,
+        'blocked' => $blocked,
+        'stalled' => $stalled,
+        'oldest_ready' => $oldest_ready > 0 ? pmir_iso_time($oldest_ready) : null,
+        'last_run' => $last_run_at > 0 ? pmir_iso_time($last_run_at) : null,
+        'messages' => $messages,
+    ];
 }
 
 function pmir_route_status() {
@@ -333,6 +418,8 @@ function pmir_route_status() {
         'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM $images WHERE attachment_id IS NULL"),
         'problems' => $wpdb->get_results("SELECT urn, state, attempts, error FROM $jobs WHERE error IS NOT NULL ORDER BY urn"),
         'last_run' => get_option('pmir_last_run', null),
+        'last_asked' => ($asked = get_option('pmir_last_asked', null)) ? pmir_iso_time($asked) : null,
+        'health' => pmir_health(),
         'rejected' => $rejected,
         'skipped_reshares' => $skipped_reshares,
     ];
@@ -340,17 +427,27 @@ function pmir_route_status() {
 
 // --- Worker -----------------------------------------------------------------
 
-/** Start a worker in a request of its own, without waiting for it. */
-function pmir_kick() {
+/** Ask for a worker; on a Make request, do the work here if the site cannot reach itself. */
+function pmir_kick($wait = false) {
+    update_option('pmir_last_asked', time(), false);
     // Behind a proxy, rest_url() takes https from the visitor's request even
     // when the site itself only answers on http. Use the configured scheme.
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
-    wp_remote_post(set_url_scheme(rest_url('post-mirror/v1/work'), $scheme), [
-        'timeout' => 0.5,
-        'blocking' => false,
+    $response = wp_remote_post(set_url_scheme(rest_url('post-mirror/v1/work'), $scheme), [
+        'timeout' => $wait ? 1 : 0.5,
+        'blocking' => $wait,
+        'redirection' => 0,
         'sslverify' => apply_filters('https_local_ssl_verify', false),
         'headers' => ['X-Pmir-Worker' => (string) get_option('pmir_worker_key')],
     ]);
+    $code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+    $failed = is_wp_error($response) || $code < 200 || $code >= 300;
+    if ($wait && $failed && apply_filters('pmir_inline_fallback', true)) {
+        // The self-request was blocked, refused, or took longer than the short
+        // wait. The MySQL lock makes this a no-op if that worker is running.
+        pmir_work();
+    }
+    return $response;
 }
 
 function pmir_next_job() {
@@ -383,18 +480,17 @@ function pmir_work() {
         $steps++;
         $longest = max($longest, microtime(true) - $step_started);
     }
-    if ($steps) {
-        update_option('pmir_last_run', [
-            'steps' => $steps,
-            'seconds' => round(microtime(true) - $started, 1),
-            'longest_step' => round($longest, 1),
-            'peak_mb' => round(memory_get_peak_usage(true) / 1048576),
-        ], false);
-    }
+    update_option('pmir_last_run', [
+        'at' => time(),
+        'steps' => $steps,
+        'seconds' => round(microtime(true) - $started, 1),
+        'longest_step' => round($longest, 1),
+        'peak_mb' => round(memory_get_peak_usage(true) / 1048576),
+    ], false);
     $more = (bool) pmir_next_job();
     $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     if ($more) {
-        pmir_kick();
+        pmir_kick(false);
     }
 }
 
@@ -414,6 +510,7 @@ function pmir_resolve_next_link($job) {
     ));
     if (!$row) {
         $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
+        pmir_mark_ready_if_done($job->urn);
         return;
     }
     $now_ms = (int) round(microtime(true) * 1000);
@@ -423,6 +520,7 @@ function pmir_resolve_next_link($job) {
             $job->urn
         ));
         $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
+        pmir_mark_ready_if_done($job->urn);
         return;
     }
     $link_deadline = min($deadline_ms, $now_ms + (int) round(PMIR_LINK_TIMEOUT * 1000)) / 1000.0;
@@ -443,6 +541,7 @@ function pmir_resolve_next_link($job) {
     ));
     if ($pending === 0) {
         $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
+        pmir_mark_ready_if_done($job->urn);
     }
 }
 
@@ -477,6 +576,7 @@ function pmir_step($job) {
             $done = ['state' => 'imported', 'wp_id' => pmir_create_post($job), 'payload' => null] + $done;
         }
         $wpdb->update($jobs, $done, ['urn' => $job->urn]);
+        pmir_mark_ready_if_done($job->urn);
     } catch (PmirPermanentImportException $e) {
         $message = preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
         $wpdb->update($jobs, [

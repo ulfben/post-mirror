@@ -1,0 +1,161 @@
+"""Run the work notice and health checks, and prove Make's requests alone finish an import."""
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+LAB = Path(__file__).resolve().parent.parent / "lab"
+ENV = dict(line.split("=", 1) for line in (LAB / ".env").read_text().split())
+PORT = ENV.get("LAB_PORT", "8088")
+BASE = os.environ.get("PUBLIC_BASE") or f"http://{ENV['SITE_HOST']}:{PORT}/wp-json/post-mirror/v1"
+ORG = "urn:li:organization:123456"
+URN = "urn:li:share:6450"
+IMAGE_URN = "urn:li:image:W6450-1"
+
+
+def compose(*args, **kw):
+    return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, **kw)
+
+
+def php(code):
+    result = compose("run", "--rm", "-T", "cli", "wp", "eval", code)
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    return json.loads(result.stdout)
+
+
+def call(path, body=None):
+    headers = {
+        "Authorization": "Bearer " + ENV["MIRROR_TOKEN"],
+        "Content-Type": "application/json",
+        "User-Agent": "post-mirror-test",
+    }
+    request = urllib.request.Request(
+        f"{BASE}/{path}", headers=headers, data=None if body is None else json.dumps(body).encode()
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        return error.code, json.load(error)
+
+
+CLEANUP = """
+global $wpdb;
+$jobs = pmir_table('jobs');
+$images = pmir_table('images');
+$wpdb->delete($jobs, ['urn' => %s]);
+$wpdb->delete($images, ['post_urn' => %s]);
+foreach (get_posts(['post_type' => 'post', 'post_status' => 'any', 'numberposts' => -1,
+    'meta_key' => '_linkedin_mirror_source', 'meta_value' => %s, 'fields' => 'ids']) as $id) {
+    wp_delete_post($id, true);
+}
+foreach (get_posts(['post_type' => 'attachment', 'post_status' => 'inherit', 'numberposts' => -1,
+    'meta_key' => '_linkedin_mirror_post_source', 'meta_value' => %s, 'fields' => 'ids']) as $id) {
+    wp_delete_attachment($id, true);
+}
+echo 1;
+"""
+
+
+def make_only():
+    """Self-request and WP-Cron are blocked: Make's prepare and images requests finish the import."""
+    php(CLEANUP % ((json.dumps(URN),) * 4))
+    saved = php("echo json_encode(['org' => get_option('pmir_organization', null)]);")
+    php("""
+    global $wpdb;
+    $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'test_paused' WHERE state = 'pending'");
+    update_option('pmir_organization', %s);
+    update_option('pmir_test_no_loopback', 1);
+    update_option('pmir_test_no_cron', 1);
+    update_option('pmir_test_log_http', 1);
+    delete_option('pmir_test_http_log');
+    delete_option('pmir_last_run');
+    echo 1;
+    """ % json.dumps(ORG))
+    try:
+        payload = {
+            "id": URN, "author": ORG, "visibility": "PUBLIC", "lifecycleState": "PUBLISHED",
+            "publishedAt": 1600000064500, "commentary": "Synthetic Make-only import\n\nBody.",
+            "content": {"media": {"id": IMAGE_URN, "altText": "Photo"}},
+        }
+        started = time.time()
+        status, reply = call("prepare", {"requested_ids": [URN], "response": {"results": {URN: payload}}})
+        prepare_seconds = time.time() - started
+        assert status == 200 and reply["accepted"] == 1, (status, reply)
+        assert len(reply["image_batches"]) == 1, reply
+        batch_urns = [urllib.request.unquote(u) for u in reply["image_batches"][0]["ids_query"][5:-1].split(",")]
+        assert batch_urns == [IMAGE_URN], batch_urns
+
+        started = time.time()
+        status, images = call("images", {"results": {IMAGE_URN: {
+            "id": IMAGE_URN, "status": "AVAILABLE",
+            "downloadUrl": f"https://fake.licdn.com/photo/{IMAGE_URN[-6:]}?sig=secret",
+            "downloadUrlExpiresAt": int((time.time() + 3600) * 1000),
+        }}})
+        images_seconds = time.time() - started
+        assert status == 200 and images["supplied_references"] == 1, (status, images)
+        assert images_seconds < 60, f"Make's request took {images_seconds:.1f}s"
+
+        # No visit, no WP-Cron and no loopback: only the images request could have run the worker.
+        status, current = call("status")
+        assert status == 200, status
+        state = php(
+            "global $wpdb; echo json_encode($wpdb->get_var($wpdb->prepare("
+            "'SELECT state FROM ' . pmir_table('jobs') . ' WHERE urn = %%s', %s)));" % json.dumps(URN)
+        )
+        assert state == "imported", state
+        post = php("""
+        $id = pmir_find('post', ['_linkedin_mirror_source' => %s]);
+        $attachment = pmir_find('attachment', ['_linkedin_mirror_image_source' => %s]);
+        echo json_encode([
+            'id' => $id,
+            'status' => $id ? get_post_status($id) : null,
+            'thumb' => $id ? (int) get_post_thumbnail_id($id) : 0,
+            'attachment' => $attachment,
+            'file' => $attachment ? is_readable(get_attached_file($attachment)) : false,
+        ]);
+        """ % (json.dumps(URN), json.dumps(IMAGE_URN)))
+        assert post["id"] and post["status"] == "pending", post
+        assert post["attachment"] and post["file"] and post["thumb"] == post["attachment"], post
+        assert current["health"]["ok"] is True, current["health"]
+        assert current["last_asked"], current["last_asked"]
+        assert current["last_run"] and current["last_run"]["steps"] >= 2, current["last_run"]
+        log = php("echo json_encode(get_option('pmir_test_http_log', []));")
+        assert any("/post-mirror/v1/work" in url for url in log), log
+        print(f"PASS make-only import ({prepare_seconds:.1f}s + {images_seconds:.1f}s in Make's requests)")
+    finally:
+        php("""
+        global $wpdb;
+        $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'pending' WHERE state = 'test_paused'");
+        delete_option('pmir_test_no_loopback');
+        delete_option('pmir_test_no_cron');
+        delete_option('pmir_test_log_http');
+        delete_option('pmir_test_http_log');
+        echo 1;
+        """)
+        if saved["org"] is None:
+            php("delete_option('pmir_organization'); echo 1;")
+        else:
+            php("update_option('pmir_organization', %s); echo 1;" % json.dumps(saved["org"]))
+        php(CLEANUP % ((json.dumps(URN),) * 4))
+
+
+def main():
+    result = subprocess.run(
+        ["docker", "compose", "run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/work_cli.php"],
+        cwd=LAB, text=True, capture_output=True,
+    )
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    summary = json.loads(result.stdout.strip().splitlines()[-1])
+    assert summary.get("ok") is True, summary
+    print(f"PASS work notices ({summary['checks']} checks)")
+    make_only()
+
+
+if __name__ == "__main__":
+    main()

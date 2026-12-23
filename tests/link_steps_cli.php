@@ -21,6 +21,7 @@ function pmir_check_same($actual, $expected, $message) {
 }
 
 global $wpdb;
+add_filter('pmir_inline_fallback', '__return_false');
 $jobs = pmir_table('jobs');
 $links = pmir_table('links');
 $urn = 'urn:li:share:6101';

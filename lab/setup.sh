@@ -43,6 +43,25 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule . /index.php [L]
 HT
+# Synthetic images for the image checks; fake-linkedin-cdn.php serves these.
+docker compose exec -T web php -r '
+$dir = "/var/www/html/wp-content/uploads/fixtures";
+@mkdir($dir, 0755, true);
+function pmir_fixture($path, $w, $h) {
+    $im = imagecreatetruecolor($w, $h);
+    for ($y = 0; $y < $h; $y += 8) {
+        $c = imagecolorallocate($im, ($y * 7) % 256, ($y * 13) % 256, ($y * 29) % 256);
+        imagefilledrectangle($im, 0, $y, $w, min($h, $y + 8), $c);
+    }
+    imagejpeg($im, $path, 85);
+    imagedestroy($im);
+}
+pmir_fixture("$dir/photo.jpg", 1600, 1200);
+pmir_fixture("$dir/huge.jpg", 4000, 3000);
+chmod($dir, 0755);
+chmod("$dir/photo.jpg", 0644);
+chmod("$dir/huge.jpg", 0644);
+'
 wp plugin activate post-mirror
 wp option update blog_public 0
 wp option update pmir_author 1
