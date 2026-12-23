@@ -1,0 +1,39 @@
+# For AI assistants
+
+If you are helping someone set up or use Post Mirror, read the
+[README](README.md) first, then [security](SECURITY.md). If you are changing
+the code, read [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[roadmap](docs/roadmap.md).
+
+## Before you start
+
+Ask for the LinkedIn organisation number, which WordPress user should be the
+author, and whether the imported posts should get a category or tag. Look in
+WordPress for what you can find yourself, and confirm it. Don't guess.
+
+## Rules
+
+- **Never show the Make token.** Don't print the value shown after creating
+  one, or any request header that carries it, and don't ask for the token in
+  the chat. The person copies it to Make themselves.
+- **Leave these to the person:** signing in to LinkedIn and Make, choosing the
+  settings, and reviewing and publishing posts.
+- **Ask before you** change the site's configuration or file permissions,
+  create a new token, retry a failed or blocked post, or remove anything. A
+  missing post may have been deleted on purpose.
+- **Don't edit the queue tables.** Use **Settings > Post Mirror** and its
+  Retry button. Don't work around a permission error by opening files to
+  everyone or running WordPress as root.
+- **Keep this repository public.** Use synthetic posts, made-up names and
+  `example.org`-style addresses in files, commits, issues and pull requests.
+  Do not include real posts, names, URNs, hosts or server paths.
+
+## Check each step
+
+- After saving the settings: **Settings > Post Mirror** no longer lists a setup
+  message under **Post Mirror needs attention**.
+- After connecting Make: `/wp-json/post-mirror/v1/status` answers `401`
+  without a token, and **Check the site can reach itself** says the site
+  answered its own status address.
+- Before turning on a schedule: a test with a few posts has worked, and the
+  person has looked at the result in WordPress.
