@@ -4,7 +4,7 @@ credentials-file: /etc/cloudflared/credentials.json
 ingress:
   - hostname: PUBLIC_HOST
     path: ^/wp-json/post-mirror/v1/(prepare|images|status)$
-    service: http://web:8088
+    service: http://web:8089
     originRequest:
       httpHostHeader: SITE_HOST:8088
   - service: http_status:404

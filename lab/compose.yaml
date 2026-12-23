@@ -37,6 +37,10 @@ services:
   tunnel:
     image: cloudflare/cloudflared:latest
     profiles: [public]
+    # Root in this container is the unprivileged lab user, who owns the credentials.
+    user: "0:0"
+    cap_drop: [ALL]
+    restart: unless-stopped
     command: tunnel --no-autoupdate --config /etc/cloudflared/tunnel.yaml run
     networks: [public]
     volumes:
