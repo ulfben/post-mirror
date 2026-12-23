@@ -1,5 +1,5 @@
 # A small shared-host-like WordPress. No access to the other lab projects.
-name: post-mirror
+name: ${COMPOSE_PROJECT_NAME:-post-mirror}
 services:
   db:
     image: mariadb:10.11
@@ -23,15 +23,15 @@ services:
       WORDPRESS_DB_NAME: wordpress
     # One name inside and outside, so the site can call itself like a normal host.
     networks: {default: {aliases: ["${SITE_HOST}"]}, public: {}}
-    ports: ["${BIND_IP}:8088:8088"]
+    ports: ["${BIND_IP}:${LAB_PORT}:${LAB_PORT}"]
     mem_limit: 768m
     volumes:
       - wp:/var/www/html
       - ../plugin/post-mirror:/var/www/html/wp-content/plugins/post-mirror:ro
       - ./mu-plugins:/var/www/html/wp-content/mu-plugins:ro
       - ./shared-host.ini:/usr/local/etc/php/conf.d/zz-shared-host.ini:ro
-      - ./vhost.conf:/etc/apache2/sites-enabled/000-default.conf:ro
-      - ./ports.conf:/etc/apache2/ports.conf:ro
+      - ./.generated/vhost.conf:/etc/apache2/sites-enabled/000-default.conf:ro
+      - ./.generated/ports.conf:/etc/apache2/ports.conf:ro
   # Only started with --profile public. It reaches the web container, not the
   # database, and tunnel.yaml lets through nothing but the plugin's endpoints.
   tunnel:
@@ -57,5 +57,6 @@ services:
       - wp:/var/www/html
       - ../plugin/post-mirror:/var/www/html/wp-content/plugins/post-mirror:ro
       - ./mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ../tests:/tests:ro
 networks: {default: {}, public: {}}
 volumes: {db: {}, wp: {}}

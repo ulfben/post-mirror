@@ -21,6 +21,10 @@ const PMIR_IMAGE_LIMIT = 25 * 1024 * 1024;
 const PMIR_POST_URN = '/^urn:li:(share|ugcPost):[0-9]+$/D';
 const PMIR_IMAGE_URN = '/^urn:li:image:[A-Za-z0-9_-]+$/D';
 
+require_once __DIR__ . '/includes/text.php';
+require_once __DIR__ . '/includes/model.php';
+require_once __DIR__ . '/includes/render.php';
+
 // --- Setup ------------------------------------------------------------------
 
 function pmir_table($name) {
@@ -482,71 +486,6 @@ function pmir_import_image($image) {
 
 // --- Text and post ----------------------------------------------------------
 
-/** Text for HTML content: brackets must not become a shortcode. */
-function pmir_html($text) {
-    return str_replace(['[', ']'], ['&#91;', '&#93;'], htmlspecialchars($text, ENT_QUOTES, 'UTF-8'));
-}
-
-/** LinkedIn's "little" markup as a list of plain strings and [text, urn] mentions. */
-function pmir_tokens($text) {
-    $reserved = '[|{}@\[\]()<>#\\\\*_~]';
-    $pattern = "/\\\\($reserved)|@\\[((?:\\\\.|[^\\\\\\]])*)\\]\\s*\\((urn:li:[^)]+)\\)|\\{hashtag\\|\\\\?([#＃])\\|((?:\\\\.|[^\\\\}])*)\\}/u";
-    $plain = fn($value) => preg_replace("/\\\\($reserved)/", '$1', $value);
-    $tokens = [];
-    $cursor = 0;
-    preg_match_all($pattern, $text, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
-    foreach ($matches as $m) {
-        $tokens[] = substr($text, $cursor, $m[0][1] - $cursor);
-        if ($m[1][0] !== null) {
-            $tokens[] = $m[1][0];
-        } elseif ($m[3][0] !== null) {
-            $tokens[] = [$plain($m[2][0]), $plain($m[3][0])];
-        } else {
-            $tokens[] = $m[4][0] . $plain($m[5][0]);
-        }
-        $cursor = $m[0][1] + strlen($m[0][0]);
-    }
-    $tokens[] = substr($text, $cursor);
-    // Join neighbouring text, so a link split by an escaped character stays whole.
-    $joined = [];
-    foreach ($tokens as $token) {
-        $end = count($joined) - 1;
-        if (is_string($token) && $end >= 0 && is_string($joined[$end])) {
-            $joined[$end] .= $token;
-        } else {
-            $joined[] = $token;
-        }
-    }
-    return $joined;
-}
-
-function pmir_paragraph($text) {
-    $html = '';
-    foreach (pmir_tokens($text) as $token) {
-        if (is_array($token)) {
-            $html .= preg_match('/^urn:li:organization:([0-9]+)$/D', $token[1], $m)
-                ? '<a href="https://www.linkedin.com/company/' . $m[1] . '/">' . pmir_html($token[0]) . '</a>'
-                : pmir_html($token[0]);
-            continue;
-        }
-        foreach (preg_split('~(https?://[^\s<>"\']+[^\s<>"\'.,!?;:)])~', $token, -1, PREG_SPLIT_DELIM_CAPTURE) as $i => $part) {
-            $html .= $i % 2
-                ? '<a href="' . esc_url(str_replace(['[', ']'], ['%5B', '%5D'], $part)) . '">' . pmir_html($part) . '</a>'
-                : str_replace("\n", '<br />', pmir_html($part));
-        }
-    }
-    return "<!-- wp:paragraph -->\n<p>$html</p>\n<!-- /wp:paragraph -->";
-}
-
-function pmir_title($text) {
-    $plain = implode('', array_map(fn($token) => is_array($token) ? $token[0] : $token, pmir_tokens($text)));
-    $line = trim(strtok($plain, "\n") ?: '');
-    if ($line === '') {
-        return 'LinkedIn post';
-    }
-    return mb_strlen($line) <= 100 ? $line : rtrim(preg_replace('/\s\S*$/u', '', mb_substr($line, 0, 100))) . '…';
-}
-
 function pmir_create_post($job) {
     global $wpdb;
     $existing = pmir_find('post', ['_linkedin_mirror_source' => $job->urn]);
@@ -557,32 +496,39 @@ function pmir_create_post($job) {
     if (!is_array($raw)) {
         throw new RuntimeException('Stored post is empty');
     }
-    $text = trim(str_replace(["\r\n", "\r"], "\n", $raw['commentary'] ?? ''));
-    $blocks = [];
-    foreach (preg_split('/\n\s*\n/', $text, -1, PREG_SPLIT_NO_EMPTY) as $paragraph) {
-        $blocks[] = pmir_paragraph($paragraph);
+    $organization = (string) get_option('pmir_organization');
+    $post = pmir_parse_post($raw, $organization);
+    if ($post === null) {
+        throw new RuntimeException(pmir_skip_reason($raw, $organization));
     }
     $rows = $wpdb->get_results($wpdb->prepare(
         'SELECT * FROM ' . pmir_table('images') . ' WHERE post_urn = %s ORDER BY position', $job->urn
     ));
-    foreach ($rows as $row) {
+    if (count($post['images']) !== count($rows)) {
+        throw new RuntimeException('Imported images are incomplete or out of order');
+    }
+    $images = [];
+    $attachments = [];
+    foreach ($rows as $index => $row) {
         $url = wp_get_attachment_url((int) $row->attachment_id);
         if (!$url) {
             throw new RuntimeException("Attachment {$row->attachment_id} is missing");
         }
-        $blocks[] = sprintf(
-            "<!-- wp:image {\"id\":%d,\"sizeSlug\":\"full\",\"linkDestination\":\"media\"} -->\n"
-            . '<figure class="wp-block-image size-full"><a href="%s"><img src="%s" alt="%s" class="wp-image-%d"/></a></figure>'
-            . "\n<!-- /wp:image -->",
-            $row->attachment_id, esc_url($url), esc_url($url), pmir_html((string) $row->alt), $row->attachment_id
-        );
+        $ref = $post['images'][$index];
+        if ($ref['urn'] !== (string) $row->urn) {
+            throw new RuntimeException('Imported images are incomplete or out of order');
+        }
+        $alt = $ref['alt'] !== '' ? $ref['alt'] : (string) $row->alt;
+        $images[] = ['urn' => $ref['urn'], 'alt' => $alt];
+        $attachments[] = ['urn' => $ref['urn'], 'id' => (int) $row->attachment_id, 'url' => $url];
     }
-    $blocks[] = "<!-- wp:paragraph -->\n<p><em><a href=\"https://www.linkedin.com/feed/update/{$job->urn}/\">"
-        . "Originally posted on LinkedIn</a></em></p>\n<!-- /wp:paragraph -->";
+    $post['images'] = $images;
+    $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
+    [$title, $content, $featured] = pmir_render_post($post, $attachments, null, $omit_trailing_people);
     $date = gmdate('Y-m-d H:i:s', intdiv((int) $job->published_ms, 1000));
     $data = [
         'post_type' => 'post', 'post_status' => 'draft', 'post_author' => (int) get_option('pmir_author'),
-        'post_title' => pmir_title($text), 'post_content' => implode("\n\n", $blocks),
+        'post_title' => $title, 'post_content' => $content,
         'post_date_gmt' => $date, 'post_date' => get_date_from_gmt($date),
         'meta_input' => ['_linkedin_mirror_source' => $job->urn],
     ];
@@ -593,8 +539,10 @@ function pmir_create_post($job) {
     if (is_wp_error($id)) {
         throw new RuntimeException('Post creation failed: ' . $id->get_error_message());
     }
-    if ($rows) {
-        set_post_thumbnail($id, (int) $rows[0]->attachment_id);
+    if ($featured) {
+        set_post_thumbnail($id, $featured);
+    } else {
+        delete_post_thumbnail($id);
     }
     // Finished and Pending Review in one update, so an unfinished draft is recognisable.
     $done = wp_update_post(['ID' => $id, 'post_status' => 'pending', 'meta_input' => ['_linkedin_mirror_complete' => '1']], true);

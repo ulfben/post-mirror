@@ -8,12 +8,15 @@ from pathlib import Path
 LAB = Path(__file__).parent.parent / "lab"
 ENV = dict(line.split("=", 1) for line in (LAB / ".env").read_text().split())
 # PUBLIC_BASE sends Make's requests through the tunnel, as Make does.
-BASE = os.environ.get("PUBLIC_BASE") or f"http://{ENV['SITE_HOST']}:8088/wp-json/post-mirror/v1"
+PORT = ENV.get("LAB_PORT", "8088")
+BASE = os.environ.get("PUBLIC_BASE") or f"http://{ENV['SITE_HOST']}:{PORT}/wp-json/post-mirror/v1"
 ORG = "urn:li:organization:123456"
 
-def call(path, body=None, token=None, header="Authorization"):
+def call(path, body=None, token=None, header="Authorization", headers=None):
     value = ("Bearer " if header == "Authorization" else "") + (token or ENV["MIRROR_TOKEN"])
-    request = urllib.request.Request(f"{BASE}/{path}", headers={header: value, "Content-Type": "application/json", "User-Agent": "post-mirror-test"},
+    all_headers = {header: value, "Content-Type": "application/json", "User-Agent": "post-mirror-test"}
+    all_headers.update(headers or {})
+    request = urllib.request.Request(f"{BASE}/{path}", headers=all_headers,
                                      data=None if body is None else json.dumps(body).encode())
     try:
         with urllib.request.urlopen(request, timeout=60) as r:
@@ -36,18 +39,18 @@ def post(n, images=0, text=None, **extra):
     return {"id": urn, "author": ORG, "visibility": "PUBLIC", "lifecycleState": "PUBLISHED",
             "publishedAt": 1600000000123 + n * 1000, "commentary": text or f"Synthetic post {n}\n\nBody.", "content": content} | extra
 
-def prepare(posts):
+def prepare(posts, headers=None):
     ids = [p["id"] for p in posts]
-    return call("prepare", {"requested_ids": ids, "response": {"results": {p["id"]: p for p in posts}}})
+    return call("prepare", {"requested_ids": ids, "response": {"results": {p["id"]: p for p in posts}}}, headers=headers)
 
-def supply(reply, name="photo"):
+def supply(reply, name="photo", headers=None):
     """Answer image batches the way the LinkedIn module in Make does."""
     total = 0
     for batch in reply["image_batches"]:
         urns = [urllib.request.unquote(u) for u in batch["ids_query"][5:-1].split(",")]
         status, r = call("images", {"results": {u: {"id": u, "status": "AVAILABLE",
             "downloadUrl": f"https://fake.licdn.com/{name}/{u[-6:]}?sig=secret",
-            "downloadUrlExpiresAt": int((time.time() + 3600) * 1000)} for u in urns}})
+            "downloadUrlExpiresAt": int((time.time() + 3600) * 1000)} for u in urns}}, headers=headers)
         assert status == 200, r
         total += r["supplied_references"]
     return total
@@ -64,7 +67,7 @@ def wait(done, limit):
 def imported(numbers):
     """True once these posts exist, whatever else the queue holds."""
     def done(s):
-        urllib.request.urlopen(f"http://{ENV['SITE_HOST']}:8088/").read(1)  # A visit, which drives WP-Cron.
+        urllib.request.urlopen(f"http://{ENV['SITE_HOST']}:{PORT}/").read(1)  # A visit, which drives WP-Cron.
         waiting = php_jobs(numbers)
         return all(state == "imported" for state in waiting)
     return done
@@ -185,11 +188,12 @@ def expired():
     check_posts([300], 2)
 
 def quiet():
-    """Nobody visits the site: Make's own requests must be enough to start the work."""
+    """Nobody visits the site, and a proxy header says https: Make's requests start the work."""
+    headers = {"X-Forwarded-Proto": "https"}
     n = int(time.time())
     php(f"update_option('pmir_organization','{ORG}');echo 1;") if (org := php("echo json_encode(get_option('pmir_organization'));")) != ORG else None
     try:
-        assert supply(prepare([post(n, 1)])[1]) == 1
+        assert supply(prepare([post(n, 1)], headers=headers)[1], headers=headers) == 1
         start = time.time()
         while php_jobs([n]) != ["imported"]:
             assert time.time() - start < 40, "work never started"

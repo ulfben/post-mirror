@@ -1,5 +1,6 @@
 .env
 __pycache__/
-reference/
+reference
+lab/.generated/
 lab/tunnel.yaml
 lab/tunnel-credentials.json
