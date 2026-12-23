@@ -308,7 +308,10 @@ function pmir_route_status() {
 
 /** Start a worker in a request of its own, without waiting for it. */
 function pmir_kick() {
-    wp_remote_post(rest_url('post-mirror/v1/work'), [
+    // Behind a proxy, rest_url() takes https from the visitor's request even
+    // when the site itself only answers on http. Use the configured scheme.
+    $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
+    wp_remote_post(set_url_scheme(rest_url('post-mirror/v1/work'), $scheme), [
         'timeout' => 0.5,
         'blocking' => false,
         'sslverify' => apply_filters('https_local_ssl_verify', false),

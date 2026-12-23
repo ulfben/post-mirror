@@ -2,17 +2,18 @@
 
 Run on the VM: python3 tests/poc_test.py <scenario>. Uses synthetic posts only.
 """
-import json, subprocess, sys, time, urllib.error, urllib.request
+import json, os, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 LAB = Path(__file__).parent.parent / "lab"
 ENV = dict(line.split("=", 1) for line in (LAB / ".env").read_text().split())
-BASE = f"http://{ENV['SITE_HOST']}:8088/wp-json/post-mirror/v1"
+# PUBLIC_BASE sends Make's requests through the tunnel, as Make does.
+BASE = os.environ.get("PUBLIC_BASE") or f"http://{ENV['SITE_HOST']}:8088/wp-json/post-mirror/v1"
 ORG = "urn:li:organization:123456"
 
 def call(path, body=None, token=None, header="Authorization"):
     value = ("Bearer " if header == "Authorization" else "") + (token or ENV["MIRROR_TOKEN"])
-    request = urllib.request.Request(f"{BASE}/{path}", headers={header: value, "Content-Type": "application/json"},
+    request = urllib.request.Request(f"{BASE}/{path}", headers={header: value, "Content-Type": "application/json", "User-Agent": "post-mirror-test"},
                                      data=None if body is None else json.dumps(body).encode())
     try:
         with urllib.request.urlopen(request, timeout=60) as r:
@@ -182,6 +183,20 @@ def expired():
     assert supply(r) >= 1
     print(wait(imported([300]), 120))
     check_posts([300], 2)
+
+def quiet():
+    """Nobody visits the site: Make's own requests must be enough to start the work."""
+    n = int(time.time())
+    php(f"update_option('pmir_organization','{ORG}');echo 1;") if (org := php("echo json_encode(get_option('pmir_organization'));")) != ORG else None
+    try:
+        assert supply(prepare([post(n, 1)])[1]) == 1
+        start = time.time()
+        while php_jobs([n]) != ["imported"]:
+            assert time.time() - start < 40, "work never started"
+            time.sleep(1)
+        print("imported after", round(time.time() - start, 1), "s without a visit")
+    finally:
+        php(f"update_option('pmir_organization','{org}');echo 1;")
 
 def noloopback():
     """A host that blocks the site from calling itself: visits and WP-Cron carry the work."""
