@@ -119,7 +119,6 @@ function pmir_save_settings($input) {
 function pmir_generate_token() {
     $token = wp_generate_password(48, false, false);
     update_option('pmir_token_hash', hash('sha256', $token), false);
-    set_transient('pmir_new_token_' . get_current_user_id(), $token, 60);
     return $token;
 }
 
@@ -205,8 +204,10 @@ function pmir_handle_new_token() {
         wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
     }
     check_admin_referer('pmir_new_token', 'pmir_new_token_nonce');
-    pmir_generate_token();
-    pmir_admin_redirect('token');
+    $token = pmir_generate_token();
+    nocache_headers();
+    pmir_render_settings_page($token);
+    exit;
 }
 
 /** Run the self-reachability check and keep the result briefly for this user. */
@@ -240,10 +241,11 @@ function pmir_admin_time($value) {
 }
 
 /** Print the settings and status page. */
-function pmir_render_settings_page() {
+function pmir_render_settings_page($new_token = '') {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html('You are not allowed to view this page.'), '', ['response' => 403]);
     }
+    nocache_headers();
     $status = pmir_route_status();
     $health = $status['health'];
     $user = get_current_user_id();
@@ -253,12 +255,7 @@ function pmir_render_settings_page() {
     } else {
         $errors = [];
     }
-    $new_token = get_transient('pmir_new_token_' . $user);
-    if (is_string($new_token) && $new_token !== '') {
-        delete_transient('pmir_new_token_' . $user);
-    } else {
-        $new_token = '';
-    }
+    $new_token = is_string($new_token) ? $new_token : '';
     $reachability = get_transient('pmir_reachability_' . $user);
     $notice = isset($_GET['pmir_notice']) ? sanitize_key(wp_unslash($_GET['pmir_notice'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display notice; no action is taken.
     $organization = (string) get_option('pmir_organization', '');

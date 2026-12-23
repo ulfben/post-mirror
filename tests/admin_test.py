@@ -131,21 +131,36 @@ def admin_flow():
         assert "Reachable: the site answered its own status address (HTTP 401)" in page
 
         # A new token is shown once; the old one stops working and only the hash is stored.
+        web_php("global $wpdb; $wpdb->query(\"DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_pmir_new_token_%' OR option_name LIKE '_transient_timeout_pmir_new_token_%'\"); echo 1;")
         page = opener.open(settings_url, timeout=20).read().decode()
         form = urllib.parse.urlencode({
             "action": "pmir_new_token",
             "pmir_new_token_nonce": field(page, "pmir_new_token_nonce"),
         }).encode()
-        page = opener.open(poster, data=form, timeout=20).read().decode()
+        response = opener.open(poster, data=form, timeout=20)
+        page = response.read().decode()
         assert "New Make token" in page
+        assert response.geturl() == poster, response.geturl()
+        cache_control = response.headers.get("Cache-Control", "").lower()
+        assert "no-cache" in cache_control or "no-store" in cache_control, cache_control
         token = field(page, "pmir_new_token")
         assert re.fullmatch(r"[A-Za-z0-9]{48}", token), len(token)
         stored_hash = web_php("echo json_encode(get_option('pmir_token_hash'));")
         assert stored_hash != token and stored_hash == hashlib.sha256(token.encode()).hexdigest()
+        leaked = web_php("""
+        global $wpdb;
+        $t = %s;
+        echo json_encode([
+            'transients' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '%%_transient_pmir_new_token_%%'"),
+            'plain' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_value LIKE %%s", '%%' . $wpdb->esc_like($t) . '%%')),
+        ]);
+        """ % json.dumps(token))
+        assert leaked == {"transients": 0, "plain": 0}, leaked
         assert status_code(ENV["MIRROR_TOKEN"]) == 401
         assert status_code(token) == 200
         again = opener.open(settings_url, timeout=20).read().decode()
         assert token not in again, "the token must be shown only once"
+        assert web_php("echo json_encode(get_option('pmir_token_hash'));") == stored_hash
 
         # Retry the failed post through its own form and nonce.
         page = opener.open(settings_url, timeout=20).read().decode()

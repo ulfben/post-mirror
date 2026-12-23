@@ -27,8 +27,9 @@ download one image, resolve one link, or create the post.
    answers HTTP 503 with an error naming what is missing and saves nothing.
    The settings page and the administrator notice show the same message.
 3. In **Make token**, press **Create a new token** and copy the value shown.
-   It is displayed once and only its SHA-256 hash is stored. Creating a new
-   token stops the old token from working immediately.
+   It is displayed once, uncached, in the response to that button press. Only
+   its SHA-256 hash is stored, and reloading the page does not create another
+   token. Creating a new token stops the old token from working immediately.
 4. Copy the **Prepare** and **Images** addresses into Make. Send the token as
    `Authorization: Bearer <token>`. Some hosts drop the `Authorization` header
    before PHP sees it, so the same token is also accepted in

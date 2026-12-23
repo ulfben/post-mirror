@@ -46,6 +46,7 @@ function pmir_test_delete_imported($urn) {
 global $wpdb;
 $user_id = 1;
 wp_set_current_user($user_id);
+delete_transient('pmir_new_token_' . $user_id);
 $jobs = pmir_table('jobs');
 $images = pmir_table('images');
 $seen = pmir_table('seen_posts');
@@ -61,7 +62,6 @@ foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir
     $saved[$name] = get_option($name, null);
 }
 delete_transient('pmir_reachability_' . $user_id);
-delete_transient('pmir_new_token_' . $user_id);
 delete_transient('pmir_admin_errors_' . $user_id);
 register_shutdown_function(function () use ($saved, $test_urns, $user_id) {
     global $wpdb;
@@ -70,7 +70,6 @@ register_shutdown_function(function () use ($saved, $test_urns, $user_id) {
         $wpdb->delete(pmir_table('images'), ['post_urn' => $urn]);
         $wpdb->delete(pmir_table('seen_posts'), ['urn' => $urn]);
     }
-    delete_transient('pmir_new_token_' . $user_id);
     delete_transient('pmir_reachability_' . $user_id);
     delete_transient('pmir_admin_errors_' . $user_id);
     delete_option('pmir_test_no_loopback');
@@ -148,7 +147,7 @@ $token_a = pmir_generate_token();
 pmir_check(strlen($token_a) === 48, 'a new token has 48 characters');
 pmir_check_same(get_option('pmir_token_hash'), hash('sha256', $token_a), 'only the token hash is stored');
 pmir_check(get_option('pmir_token_hash') !== $token_a, 'the plain token is not stored');
-pmir_check_same(get_transient('pmir_new_token_' . $user_id), $token_a, 'the new token is held for one display');
+pmir_check_same(get_transient('pmir_new_token_' . $user_id), false, 'the new token is not held in a transient');
 $request = new WP_REST_Request('GET', '/post-mirror/v1/status');
 $request->set_header('Authorization', 'Bearer ' . $token_a);
 pmir_check(pmir_authorized($request) === true, 'the new token authorizes Make requests');
@@ -163,12 +162,16 @@ pmir_check(is_wp_error($denied) && ($denied->get_error_data()['status'] ?? 0) ==
 ob_start();
 pmir_render_settings_page();
 $page1 = ob_get_clean();
-pmir_check(strpos($page1, $token_b) !== false, 'the settings page shows the new token once');
-pmir_check(strpos($page1, hash('sha256', $token_b)) === false, 'the settings page shows the token, not its hash');
+pmir_check(strpos($page1, $token_b) === false, 'a normal settings page load does not show the new token');
+ob_start();
+pmir_render_settings_page($token_b);
+$page_shown = ob_get_clean();
+pmir_check(strpos($page_shown, $token_b) !== false, 'the new-token response shows the token');
+pmir_check(strpos($page_shown, hash('sha256', $token_b)) === false, 'the new-token response shows the token, not its hash');
 ob_start();
 pmir_render_settings_page();
 $page2 = ob_get_clean();
-pmir_check(strpos($page2, $token_b) === false, 'the settings page does not show the token again');
+pmir_check(strpos($page2, $token_b) === false, 'a later settings page load does not show the token again');
 
 // Every form handler requires a capability and a nonce.
 add_filter('wp_die_handler', 'pmir_test_wp_die_handler');
@@ -449,7 +452,6 @@ wp_delete_term($category_id, 'category');
 wp_delete_term($tag_id, 'post_tag');
 wp_delete_term((int) $import_category['term_id'], 'category');
 wp_delete_term((int) $import_tag['term_id'], 'post_tag');
-delete_transient('pmir_new_token_' . $user_id);
 delete_transient('pmir_reachability_' . $user_id);
 delete_transient('pmir_admin_errors_' . $user_id);
 foreach ($saved as $name => $value) {
