@@ -58,6 +58,9 @@ def parity_payload():
         "status_429": "urn:li:image:Parity429",
         "no_status": "urn:li:image:ParityNoStatus",
         "status_false": "urn:li:image:ParityFalse",
+        "uppercase_host": "urn:li:image:ParityUpperHost",
+        "uppercase_scheme": "urn:li:image:ParityUpperScheme",
+        "empty_userinfo": "urn:li:image:ParityEmptyUser",
         "error_only_404": "urn:li:image:ParityErr404",
         "error_only_503": "urn:li:image:ParityErr503",
         "error_only_none": "urn:li:image:ParityErrNone",
@@ -81,7 +84,8 @@ def parity_payload():
     results = {}
     for key in ("valid", "default_expiry", "missing_url", "too_soon", "far_future",
                 "string_expiry", "bool_expiry", "bad_host", "status_404", "status_503",
-                "status_429", "no_status", "status_false", "overlap"):
+                "status_429", "no_status", "status_false", "uppercase_host", "uppercase_scheme",
+                "empty_userinfo", "overlap"):
         urn = image_urns[key]
         if key == "valid":
             results[urn] = available(urn, "https://fake.licdn.com/parity/valid", (now + 3600) * 1000, "Response alt")
@@ -109,6 +113,12 @@ def parity_payload():
             results[urn] = {"id": urn}
         elif key == "status_false":
             results[urn] = {"id": urn, "status": False}
+        elif key == "uppercase_host":
+            results[urn] = available(urn, "https://FAKE.LICDN.COM/parity/upper", (now + 3600) * 1000)
+        elif key == "uppercase_scheme":
+            results[urn] = available(urn, "HTTPS://fake.licdn.com/parity/scheme", (now + 3600) * 1000)
+        elif key == "empty_userinfo":
+            results[urn] = available(urn, "https://@fake.licdn.com/parity/userinfo", (now + 3600) * 1000)
         elif key == "overlap":
             results[urn] = available(urn, "https://fake.licdn.com/parity/overlap", (now + 3600) * 1000)
 

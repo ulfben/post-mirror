@@ -9,9 +9,11 @@ if (!defined('ABSPATH')) {
 
 function pmir_valid_download_url($url) {
     $parts = is_string($url) ? wp_parse_url($url) : false;
-    return $parts && ($parts['scheme'] ?? '') === 'https' && in_array($parts['port'] ?? null, [null, 443], true)
-        && !isset($parts['user']) && !isset($parts['pass'])
-        && preg_match('/\.licdn(-ei)?\.com$/D', $parts['host'] ?? '');
+    $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
+    return $parts && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
+        && in_array($parts['port'] ?? null, [null, 443], true)
+        && ($parts['user'] ?? '') === '' && ($parts['pass'] ?? '') === ''
+        && preg_match('/\.licdn(-ei)?\.com$/D', $host);
 }
 
 const PMIR_IMAGE_URL_MIN_LIFETIME = 30;
