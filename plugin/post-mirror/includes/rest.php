@@ -243,10 +243,11 @@ function pmir_route_images($request) {
                 $urn
             ));
         } else {
+            // The description in the post wins, as in the Python version.
             $alt = is_string($image['altText'] ?? null) ? $image['altText'] : '';
             $changed = (int) $wpdb->query($wpdb->prepare(
                 "UPDATE {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
-                 SET i.url = %s, i.expires = %d, i.alt = %s, i.unavailable = 0
+                 SET i.url = %s, i.expires = %d, i.alt = IF(i.alt IS NULL OR i.alt = '', %s, i.alt), i.unavailable = 0
                  WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state = 'pending'",
                 $url, $expires, $alt, $urn
             ));

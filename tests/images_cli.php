@@ -58,7 +58,7 @@ $test_urns = [
     'urn:li:share:6810', 'urn:li:share:6811', 'urn:li:share:6812',
     'urn:li:share:6813', 'urn:li:share:6814', 'urn:li:share:6815',
     'urn:li:share:6816', 'urn:li:share:6817', 'urn:li:share:6818',
-    'urn:li:share:6819',
+    'urn:li:share:6819', 'urn:li:share:6820',
 ];
 register_shutdown_function(function () use ($test_urns) {
     global $wpdb;
@@ -226,6 +226,17 @@ foreach (['urn:li:share:6818', 'urn:li:share:6819'] as $shared_post) {
     pmir_check_same((int) $job->retry_at, 0, "shared image clears retry_at for $shared_post");
     pmir_check_same($job->error, null, "shared image clears error for $shared_post");
     pmir_check_same(pmir_images_row($shared_post)->url, 'https://fake.licdn.com/shared/photo', "shared image stores the URL for $shared_post");
+}
+
+// The post's own description survives an answer without one, or with another.
+$described_image = 'urn:li:image:Z6820-1';
+pmir_images_seed('urn:li:share:6820', $described_image, 'From the post');
+foreach ([[], ['altText' => 'From response']] as $extra) {
+    pmir_images_post(['results' => [$described_image => $extra + [
+        'id' => $described_image, 'status' => 'AVAILABLE', 'downloadUrl' => 'https://fake.licdn.com/valid/e',
+        'downloadUrlExpiresAt' => (time() + 3600) * 1000,
+    ]]]);
+    pmir_check_same(pmir_images_row('urn:li:share:6820')->alt, 'From the post', 'the description in the post wins');
 }
 
 // Malformed error and result maps are refused like parse_images().
