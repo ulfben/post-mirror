@@ -14,6 +14,64 @@ function pmir_valid_download_url($url) {
         && preg_match('/\.licdn(-ei)?\.com$/D', $parts['host'] ?? '');
 }
 
+/** The status as LinkedIn's reason text prints it. */
+function pmir_image_status_text($status) {
+    if ($status === null || $status === false || $status === '' || $status === 0 || $status === 0.0 || $status === []) {
+        return 'UNKNOWN';
+    }
+    if (is_bool($status)) {
+        return $status ? 'True' : 'UNKNOWN';
+    }
+    return is_scalar($status) ? (string) $status : 'UNKNOWN';
+}
+
+/** Whether an image status asks for a later retry rather than blocking the post. */
+function pmir_transient_image_status($status) {
+    if ($status === null) {
+        return true;
+    }
+    if (is_bool($status)) {
+        return false;
+    }
+    if (is_int($status)) {
+        $code = $status;
+    } elseif (is_float($status)) {
+        if (!is_finite($status)) {
+            return false;
+        }
+        $code = (int) $status;
+    } elseif (is_string($status)) {
+        $trimmed = trim($status);
+        if (!preg_match('/^[+-]?\d(?:_?\d)*$/D', $trimmed)) {
+            return false;
+        }
+        $code = (int) str_replace('_', '', $trimmed);
+    } else {
+        return false;
+    }
+    return $code === 429 || ($code >= 500 && $code <= 599);
+}
+
+/** Defer every pending post waiting for this image instead of counting a strike. */
+function pmir_defer_transient_image($urn, $status, $now) {
+    global $wpdb;
+    $reason = 'image: ' . $urn . ' is temporarily unavailable (LinkedIn status '
+        . pmir_image_status_text($status) . ')';
+    $wpdb->query($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}pmir_jobs SET
+            error = CASE WHEN error IS NULL OR error LIKE %s THEN %s ELSE error END,
+            retry_at = GREATEST(retry_at, %d)
+         WHERE state = 'pending' AND urn IN (
+            SELECT post_urn FROM {$wpdb->prefix}pmir_images
+            WHERE urn = %s AND attachment_id IS NULL AND url IS NULL
+         )",
+        'image: % is temporarily unavailable (LinkedIn status %',
+        $reason,
+        (int) $now + 60,
+        (string) $urn
+    ));
+}
+
 function pmir_find($type, $meta) {
     $query = [];
     foreach ($meta as $key => $value) {

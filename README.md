@@ -133,8 +133,9 @@ imported when it later becomes eligible. Posts LinkedIn reports as missing
 
 A failing step is tried up to five times with a growing delay between attempts.
 A download that is refused asks Make for a fresh image address before retrying.
-If LinkedIn keeps reporting an image as unavailable three times, the post is
-marked blocked. Signed query strings are redacted from stored error messages.
+A missing image status, 429 or 5xx answer is treated as temporary: the post
+waits and retries later without counting towards blocking. If LinkedIn keeps
+reporting an image as unavailable three times, the post is marked blocked. Signed query strings are redacted from stored error messages.
 Administrators can see the reason and retry a failed or blocked post from the
 settings page.
 

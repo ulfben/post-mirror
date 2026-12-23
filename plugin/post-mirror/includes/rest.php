@@ -194,14 +194,31 @@ function pmir_route_images($request) {
     }
     $supplied = $unavailable = 0;
     $rejected = [];
+    $now = time();
     foreach ($body['results'] as $urn => $image) {
         $urn = (string) $urn;
-        $expires = isset($image['downloadUrlExpiresAt']) ? intdiv((int) $image['downloadUrlExpiresAt'], 1000) : time() + 600;
         if (!preg_match(PMIR_IMAGE_URN, $urn) || !is_array($image) || ($image['id'] ?? null) !== $urn) {
             $rejected[] = ['id' => $urn, 'reason' => 'Image result is invalid'];
-        } elseif (($image['status'] ?? null) !== 'AVAILABLE' || !pmir_valid_download_url($image['downloadUrl'] ?? null) || $expires <= time() + 30) {
+            continue;
+        }
+        $status = array_key_exists('status', $image) ? $image['status'] : null;
+        if ($status !== 'AVAILABLE') {
             $unavailable++;
-            $rejected[] = ['id' => $urn, 'reason' => 'Image is unavailable or its download URL is invalid or expired'];
+            $rejected[] = ['id' => $urn, 'reason' => 'LinkedIn reported status ' . pmir_image_status_text($status)];
+            if (pmir_transient_image_status($status)) {
+                pmir_defer_transient_image($urn, $status, $now);
+                continue;
+            }
+            $wpdb->query($wpdb->prepare(
+                "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1 WHERE urn = %s AND attachment_id IS NULL",
+                $urn
+            ));
+            continue;
+        }
+        $expires = isset($image['downloadUrlExpiresAt']) ? intdiv((int) $image['downloadUrlExpiresAt'], 1000) : $now + 600;
+        if (!pmir_valid_download_url($image['downloadUrl'] ?? null) || $expires <= $now + 30) {
+            $unavailable++;
+            $rejected[] = ['id' => $urn, 'reason' => 'Image download URL is invalid or expired'];
             $wpdb->query($wpdb->prepare(
                 "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1 WHERE urn = %s AND attachment_id IS NULL",
                 $urn
