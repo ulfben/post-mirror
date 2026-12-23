@@ -13,9 +13,9 @@
  * License URI: https://opensource.org/licenses/MIT
  * Text Domain: post-mirror
  *
- * Speaks the same requests as linkedin-wordpress-mirror's receiver, so the
- * same Make scenarios work with a new address. Work is done in small steps.
- * Every step is saved, so a request the host kills costs one step at most.
+ * Receives LinkedIn posts from Make, with no separate server. Work is done in
+ * small steps. Every step is saved, so a request the host kills costs one step
+ * at most.
  */
 
 if (!defined('ABSPATH')) {

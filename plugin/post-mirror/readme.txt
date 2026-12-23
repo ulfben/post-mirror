@@ -13,8 +13,9 @@ Receives LinkedIn post batches from Make and imports them as Pending Review post
 == Description ==
 
 Post Mirror takes LinkedIn post batches from Make and imports complete posts
-into WordPress without a separate server. It speaks the same requests as
-linkedin-wordpress-mirror, so the same Make scenarios can use it.
+into WordPress without a separate server. The included Make blueprints send
+new posts, refresh missing image addresses, and collect posts requested from
+wp-admin.
 
 Work is done in small saved steps: download one image, resolve one link, or
 create the post. Every step is committed before the next starts, so a request
