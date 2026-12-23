@@ -11,6 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 LAB = REPO / "lab"
 REFERENCE = Path(os.environ.get("LWM_REFERENCE") or REPO / "reference")
+CLI_IMAGE = os.environ.get("CLI_IMAGE", "wordpress:cli-php8.3")
 
 HEADLINE_CASES = {
     "basic": '<title>Site</title><meta property="og:title" content="Social"><h1>Head</h1>',
@@ -228,7 +229,7 @@ def run_pin_checks():
                 "php",
                 "-v",
                 f"{REPO / 'tests'}:/srv:ro",
-                "wordpress:cli-php8.3",
+                CLI_IMAGE,
                 "-S",
                 "93.184.216.2:80",
                 "/srv/links_pin_router.php",

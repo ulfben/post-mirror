@@ -14,7 +14,7 @@ services:
       interval: 3s
       retries: 40
   web:
-    image: wordpress:php8.3-apache
+    image: ${WEB_IMAGE:-wordpress:php8.3-apache}
     depends_on: {db: {condition: service_healthy}}
     environment: &wp
       WORDPRESS_DB_HOST: db
@@ -47,7 +47,7 @@ services:
       - ./tunnel.yaml:/etc/cloudflared/tunnel.yaml:ro
       - ./tunnel-credentials.json:/etc/cloudflared/credentials.json:ro
   cli:
-    image: wordpress:cli-php8.3
+    image: ${CLI_IMAGE:-wordpress:cli-php8.3}
     profiles: [tools]
     user: "33:33"
     environment:
