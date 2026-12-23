@@ -27,6 +27,14 @@ def php(code):
     return json.loads(result.stdout)
 
 
+def web_php(code):
+    result = compose("exec", "-T", "web", "php", "-r",
+                     "require '/var/www/html/wp-load.php'; " + code)
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    return json.loads(result.stdout)
+
+
 def call(path, body=None):
     headers = {
         "Authorization": "Bearer " + ENV["MIRROR_TOKEN"],
@@ -63,9 +71,9 @@ echo 1;
 
 def make_only():
     """Self-request and WP-Cron are blocked: Make's prepare and images requests finish the import."""
-    php(CLEANUP % ((json.dumps(URN),) * 4))
-    saved = php("echo json_encode(['org' => get_option('pmir_organization', null)]);")
-    php("""
+    web_php(CLEANUP % ((json.dumps(URN),) * 4))
+    saved = web_php("echo json_encode(['org' => get_option('pmir_organization', null)]);")
+    web_php("""
     global $wpdb;
     $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'test_paused' WHERE state = 'pending'");
     update_option('pmir_organization', %s);
@@ -103,12 +111,12 @@ def make_only():
         # No visit, no WP-Cron and no loopback: only the images request could have run the worker.
         status, current = call("status")
         assert status == 200, status
-        state = php(
+        state = web_php(
             "global $wpdb; echo json_encode($wpdb->get_var($wpdb->prepare("
             "'SELECT state FROM ' . pmir_table('jobs') . ' WHERE urn = %%s', %s)));" % json.dumps(URN)
         )
         assert state == "imported", state
-        post = php("""
+        post = web_php("""
         $id = pmir_find('post', ['_linkedin_mirror_source' => %s]);
         $attachment = pmir_find('attachment', ['_linkedin_mirror_image_source' => %s]);
         echo json_encode([
@@ -124,11 +132,11 @@ def make_only():
         assert current["health"]["ok"] is True, current["health"]
         assert current["last_asked"], current["last_asked"]
         assert current["last_run"] and current["last_run"]["steps"] >= 2, current["last_run"]
-        log = php("echo json_encode(get_option('pmir_test_http_log', []));")
+        log = web_php("echo json_encode(get_option('pmir_test_http_log', []));")
         assert any("/post-mirror/v1/work" in url for url in log), log
         print(f"PASS make-only import ({prepare_seconds:.1f}s + {images_seconds:.1f}s in Make's requests)")
     finally:
-        php("""
+        web_php("""
         global $wpdb;
         $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'pending' WHERE state = 'test_paused'");
         delete_option('pmir_test_no_loopback');
@@ -138,10 +146,10 @@ def make_only():
         echo 1;
         """)
         if saved["org"] is None:
-            php("delete_option('pmir_organization'); echo 1;")
+            web_php("delete_option('pmir_organization'); echo 1;")
         else:
-            php("update_option('pmir_organization', %s); echo 1;" % json.dumps(saved["org"]))
-        php(CLEANUP % ((json.dumps(URN),) * 4))
+            web_php("update_option('pmir_organization', %s); echo 1;" % json.dumps(saved["org"]))
+        web_php(CLEANUP % ((json.dumps(URN),) * 4))
 
 
 def main():

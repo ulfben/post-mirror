@@ -149,8 +149,9 @@ function pmir_check_reachability() {
 function pmir_retry_job($urn) {
     global $wpdb;
     $jobs = pmir_table('jobs');
-    $images = pmir_table('images');
-    $state = $wpdb->get_var($wpdb->prepare("SELECT state FROM $jobs WHERE urn = %s", $urn));
+    $state = $wpdb->get_var($wpdb->prepare(
+        "SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s", $urn
+    ));
     if (!in_array($state, ['failed', 'blocked'], true)) {
         return false;
     }
@@ -163,7 +164,9 @@ function pmir_retry_job($urn) {
     if ($updated === false) {
         return false;
     }
-    $wpdb->query($wpdb->prepare("UPDATE $images SET unavailable = 0 WHERE post_urn = %s", $urn));
+    $wpdb->query($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s", $urn
+    ));
     return true;
 }
 
@@ -241,7 +244,7 @@ function pmir_render_settings_page() {
         $new_token = '';
     }
     $reachability = get_transient('pmir_reachability_' . $user);
-    $notice = isset($_GET['pmir_notice']) ? sanitize_key(wp_unslash($_GET['pmir_notice'])) : '';
+    $notice = isset($_GET['pmir_notice']) ? sanitize_key(wp_unslash($_GET['pmir_notice'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display notice; no action is taken.
     $organization = (string) get_option('pmir_organization', '');
     $author = (int) get_option('pmir_author', 0);
     $category = (int) get_option('pmir_category', 0);

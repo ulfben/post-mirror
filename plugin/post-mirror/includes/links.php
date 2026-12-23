@@ -410,7 +410,7 @@ function pmir_http_get_public($url, $timeout, $limit, $accept_html = false) {
         'headers' => ['Accept' => $accept_html ? 'text/html,application/xhtml+xml' : '*/*'],
     ]);
     if (is_wp_error($response)) {
-        throw new RuntimeException('Page request failed: ' . $response->get_error_message());
+        throw new RuntimeException('Page request failed: ' . $response->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; the caller keeps the short link and stores no message.
     }
     return $response;
 }
@@ -448,7 +448,7 @@ function pmir_redirect_fetch($url, $timeout) {
         return [pmir_remote_header($response, 'location'), ''];
     }
     if ($status < 200 || $status >= 300) {
-        throw new RuntimeException('Redirect request returned status ' . $status);
+        throw new RuntimeException('Redirect request returned status ' . $status); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; the caller keeps the short link and stores no message.
     }
     return [null, pmir_decode_body(wp_remote_retrieve_body($response))];
 }
