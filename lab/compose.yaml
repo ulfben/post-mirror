@@ -1,0 +1,57 @@
+# A small shared-host-like WordPress. No access to the other lab projects.
+name: post-mirror
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes: [db:/var/lib/mysql]
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 3s
+      retries: 40
+  web:
+    image: wordpress:php8.3-apache
+    depends_on: {db: {condition: service_healthy}}
+    environment: &wp
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_DB_NAME: wordpress
+    # One name inside and outside, so the site can call itself like a normal host.
+    networks: {default: {aliases: ["${SITE_HOST}"]}, public: {}}
+    ports: ["${BIND_IP}:8088:8088"]
+    mem_limit: 768m
+    volumes:
+      - wp:/var/www/html
+      - ../plugin/post-mirror:/var/www/html/wp-content/plugins/post-mirror:ro
+      - ./mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ./shared-host.ini:/usr/local/etc/php/conf.d/zz-shared-host.ini:ro
+      - ./vhost.conf:/etc/apache2/sites-enabled/000-default.conf:ro
+      - ./ports.conf:/etc/apache2/ports.conf:ro
+  # Only started with --profile public. It reaches the web container, not the
+  # database, and tunnel.yaml lets through nothing but the plugin's endpoints.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [public]
+    command: tunnel --no-autoupdate --config /etc/cloudflared/tunnel.yaml run
+    networks: [public]
+    volumes:
+      - ./tunnel.yaml:/etc/cloudflared/tunnel.yaml:ro
+      - ./tunnel-credentials.json:/etc/cloudflared/credentials.json:ro
+  cli:
+    image: wordpress:cli-php8.3
+    profiles: [tools]
+    user: "33:33"
+    environment:
+      <<: *wp
+      HOME: /tmp
+    volumes:
+      - wp:/var/www/html
+      - ../plugin/post-mirror:/var/www/html/wp-content/plugins/post-mirror:ro
+      - ./mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+networks: {default: {}, public: {}}
+volumes: {db: {}, wp: {}}
