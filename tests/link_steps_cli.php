@@ -87,7 +87,8 @@ pmir_check_same($response['accepted'], 1, 'prepare accepted the post');
 
 $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
 pmir_check_same((int) $job->links_ready, 0, 'links are not resolved at prepare');
-pmir_check_same((int) $job->links_deadline, 0, 'no link deadline before the first step');
+pmir_check_same((int) $job->links_spent_ms, 0, 'no lookup time spent before the first step');
+pmir_check_same((int) $job->links_started_ms, 0, 'no lookup in progress before the first step');
 $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn));
 pmir_check_same(count($rows), 4, 'prepare saved four link rows');
 pmir_check_same(array_map(fn($r) => $r->url, $rows), [
@@ -118,8 +119,8 @@ pmir_check_same($log, [
 $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
 pmir_check_same($job->state, 'pending', 'post is not created before its links are resolved');
 pmir_check_same((int) $job->links_ready, 0, 'links_ready stays false while a link waits');
-$now_ms = (int) round(microtime(true) * 1000);
-pmir_check((int) $job->links_deadline > $now_ms - 2000 && (int) $job->links_deadline <= $now_ms + 31000, 'first step stores a 30 second post link deadline');
+pmir_check_same((int) $job->links_started_ms, 0, 'a finished lookup clears its start marker');
+pmir_check((int) $job->links_spent_ms >= 0 && (int) $job->links_spent_ms <= 5000, 'first step charges at most one lookup timeout');
 
 // Step 2: failed lookup keeps the short link and does not fail the import.
 pmir_step($job);
@@ -157,7 +158,7 @@ pmir_check(strpos($content, '<a href="https://lnkd.in/fail">https://lnkd.in/fail
 pmir_check(strpos($content, '<a href="https://example.org/direct">https://example.org/direct?utm_source=li</a>') !== false, 'direct link cleaned with original label in post');
 pmir_check(strpos($content, '<a href="https://internal.example.test/secret">https://internal.example.test/secret</a>') !== false, 'private destination present but never fetched');
 
-// Post budget: once the stored 30 second deadline has passed, remaining links stay short.
+// Post budget: once 30 seconds of lookup time are spent, remaining links stay short.
 update_option('pmir_test_http_log', [], false);
 $raw_budget = [
     'id' => $urn_budget,
@@ -172,17 +173,17 @@ $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
 $request->set_header('content-type', 'application/json');
 $request->set_body(wp_json_encode(['results' => [$urn_budget => $raw_budget]]));
 pmir_route_prepare($request);
-$wpdb->update($jobs, ['links_deadline' => (int) round((microtime(true) - 1) * 1000)], ['urn' => $urn_budget]);
+$wpdb->update($jobs, ['links_spent_ms' => 30000], ['urn' => $urn_budget]);
 $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_budget));
 pmir_step($job);
 $budget_rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_budget));
 pmir_check_same(array_map(fn($r) => [$r->destination, $r->label, (int) $r->resolved], $budget_rows), [
     ['https://lnkd.in/one', 'https://lnkd.in/one', 1],
     ['https://lnkd.in/two', 'https://lnkd.in/two', 1],
-], 'expired post link budget keeps remaining links shortened');
-pmir_check_same(get_option('pmir_test_http_log', []), [], 'expired post link budget makes no requests');
+], 'spent post link budget keeps remaining links shortened');
+pmir_check_same(get_option('pmir_test_http_log', []), [], 'spent post link budget makes no requests');
 $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_budget));
-pmir_check_same((int) $job->links_ready, 1, 'expired budget finishes the link stage');
+pmir_check_same((int) $job->links_ready, 1, 'spent budget finishes the link stage');
 
 // Clean up the test options, leaving the queue rows for inspection.
 update_option('pmir_test_no_loopback', 0, false);

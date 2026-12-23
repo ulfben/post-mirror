@@ -111,8 +111,10 @@ Each link lookup is saved as its own worker step, so a slow page cannot use up
 a request. A lookup that fails keeps the shortened link and never fails the
 import. Every address is checked before it is requested: only `http`/`https`,
 ports 80 and 443, and public IP addresses are allowed. Requests are limited to
-5 seconds each, 30 seconds per post, 256,000 bytes for redirect and
-interstitial reads, and 512,000 bytes for HTML pages. WordPress's HTTP API
+5 seconds each, 30 seconds of lookup time per post (waiting between steps does
+not count, while a lookup stopped by a killed worker charges its timeout),
+256,000 bytes for redirect and interstitial reads, and 512,000 bytes for HTML
+pages. WordPress's HTTP API
 cannot pin a connection to the checked IP, so a hostname that changes address
 between the check and the request is a known gap.
 

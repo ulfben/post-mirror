@@ -7,7 +7,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const PMIR_SCHEMA_VERSION = 3;
+const PMIR_SCHEMA_VERSION = 4;
 
 function pmir_table($name) {
     global $wpdb;
@@ -34,7 +34,8 @@ function pmir_install_schema() {
         attempts int NOT NULL DEFAULT 0,
         retry_at bigint NOT NULL DEFAULT 0,
         links_ready tinyint NOT NULL DEFAULT 0,
-        links_deadline bigint NOT NULL DEFAULT 0,
+        links_spent_ms bigint NOT NULL DEFAULT 0,
+        links_started_ms bigint NOT NULL DEFAULT 0,
         ready_at bigint NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY state (state, retry_at)

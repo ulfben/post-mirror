@@ -166,42 +166,56 @@ function pmir_resolve_next_link($job) {
     global $wpdb;
     $jobs = pmir_table('jobs');
     $links = pmir_table('links');
-    $deadline_ms = (int) ($job->links_deadline ?? 0);
-    if ($deadline_ms <= 0) {
-        $deadline_ms = (int) round((microtime(true) + PMIR_POST_LINK_BUDGET) * 1000);
-        $wpdb->update($jobs, ['links_deadline' => $deadline_ms], ['urn' => $job->urn]);
+    $budget_ms = (int) round(PMIR_POST_LINK_BUDGET * 1000);
+    $link_timeout_ms = (int) round(PMIR_LINK_TIMEOUT * 1000);
+    $now_ms = (int) round(microtime(true) * 1000);
+    $spent_ms = max(0, (int) ($job->links_spent_ms ?? 0));
+    $killed_started_ms = (int) ($job->links_started_ms ?? 0);
+    if ($killed_started_ms > 0) {
+        // A previous worker set the marker and never cleared it, so the lookup
+        // was stopped. Charge the time it could have used, up to its timeout.
+        $spent_ms += min($link_timeout_ms, max(0, $now_ms - $killed_started_ms));
+        $wpdb->update($jobs, ['links_spent_ms' => $spent_ms, 'links_started_ms' => 0], ['urn' => $job->urn]);
+    }
+    if ($spent_ms >= $budget_ms) {
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->prefix}pmir_links SET destination = url, label = url, resolved = 1 WHERE post_urn = %s AND resolved = 0",
+            $job->urn
+        ));
+        $wpdb->update($jobs, ['links_ready' => 1, 'links_started_ms' => 0], ['urn' => $job->urn]);
+        pmir_mark_ready_if_done($job->urn);
+        return;
     }
     $row = $wpdb->get_row($wpdb->prepare(
         "SELECT * FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s AND resolved = 0 ORDER BY position LIMIT 1",
         $job->urn
     ));
     if (!$row) {
-        $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
+        $wpdb->update($jobs, ['links_ready' => 1, 'links_started_ms' => 0], ['urn' => $job->urn]);
         pmir_mark_ready_if_done($job->urn);
         return;
     }
-    $now_ms = (int) round(microtime(true) * 1000);
-    if ($now_ms >= $deadline_ms) {
-        $wpdb->query($wpdb->prepare(
-            "UPDATE {$wpdb->prefix}pmir_links SET destination = url, label = url, resolved = 1 WHERE post_urn = %s AND resolved = 0",
-            $job->urn
-        ));
-        $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
-        pmir_mark_ready_if_done($job->urn);
-        return;
-    }
-    $link_deadline = min($deadline_ms, $now_ms + (int) round(PMIR_LINK_TIMEOUT * 1000)) / 1000.0;
+    $remaining_ms = max(1, $budget_ms - $spent_ms);
+    $timeout_ms = min($link_timeout_ms, $remaining_ms);
+    $started_ms = (int) round(microtime(true) * 1000);
+    $wpdb->update($jobs, ['links_started_ms' => $started_ms], ['urn' => $job->urn]);
     try {
-        [$destination, $label] = pmir_resolve_link($row->url, null, null, $link_deadline);
+        [$destination, $label] = pmir_resolve_link($row->url, null, null, microtime(true) + $timeout_ms / 1000.0);
     } catch (Throwable $e) {
         $destination = $row->url;
         $label = $row->url;
     }
+    $elapsed_ms = (int) round(microtime(true) * 1000) - $started_ms;
+    $spent_ms += max(0, min($timeout_ms, $elapsed_ms));
     $wpdb->update($links, [
         'destination' => (string) $destination,
         'label' => (string) $label,
         'resolved' => 1,
     ], ['post_urn' => $job->urn, 'position' => $row->position]);
+    $wpdb->update($jobs, [
+        'links_spent_ms' => $spent_ms,
+        'links_started_ms' => 0,
+    ], ['urn' => $job->urn]);
     $pending = (int) $wpdb->get_var($wpdb->prepare(
         "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s AND resolved = 0",
         $job->urn
