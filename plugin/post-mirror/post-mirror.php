@@ -21,53 +21,23 @@ const PMIR_IMAGE_LIMIT = 25 * 1024 * 1024;
 const PMIR_POST_URN = '/^urn:li:(share|ugcPost):[0-9]+$/D';
 const PMIR_IMAGE_URN = '/^urn:li:image:[A-Za-z0-9_-]+$/D';
 
+require_once __DIR__ . '/includes/schema.php';
 require_once __DIR__ . '/includes/text.php';
 require_once __DIR__ . '/includes/model.php';
 require_once __DIR__ . '/includes/render.php';
+require_once __DIR__ . '/includes/links.php';
 
 // --- Setup ------------------------------------------------------------------
 
-function pmir_table($name) {
-    global $wpdb;
-    return $wpdb->prefix . 'pmir_' . $name;
-}
-
 register_activation_hook(__FILE__, function () {
-    global $wpdb;
-    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-    $jobs = pmir_table('jobs');
-    $images = pmir_table('images');
-    // LinkedIn IDs are case-sensitive; WordPress's default collation is not.
-    $urn = 'varchar(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL';
-    dbDelta("CREATE TABLE $jobs (
-        urn $urn,
-        payload longtext,
-        published_ms bigint NOT NULL,
-        state varchar(20) NOT NULL DEFAULT 'pending',
-        wp_id bigint,
-        error text,
-        attempts int NOT NULL DEFAULT 0,
-        retry_at bigint NOT NULL DEFAULT 0,
-        PRIMARY KEY  (urn),
-        KEY state (state, retry_at)
-    ) {$wpdb->get_charset_collate()};");
-    dbDelta("CREATE TABLE $images (
-        post_urn $urn,
-        position int NOT NULL,
-        urn $urn,
-        url text,
-        expires bigint,
-        alt text,
-        attachment_id bigint,
-        unavailable int NOT NULL DEFAULT 0,
-        PRIMARY KEY  (post_urn, position),
-        KEY urn (urn)
-    ) {$wpdb->get_charset_collate()};");
+    pmir_install_schema();
     add_option('pmir_worker_key', wp_generate_password(48, false), '', false);
     if (!wp_next_scheduled('pmir_tick')) {
         wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
     }
 });
+
+add_action('plugins_loaded', 'pmir_maybe_upgrade_schema');
 
 register_deactivation_hook(__FILE__, function () {
     wp_clear_scheduled_hook('pmir_tick');
@@ -121,48 +91,11 @@ function pmir_bad_request($message) {
     return new WP_REST_Response(['error' => $message], 400);
 }
 
-/** Why a post can't be imported, or null when it can. Sets $skip for an ineligible post. */
-function pmir_post_problem($raw, $urn, &$skip) {
-    $skip = false;
-    if (!is_array($raw) || ($raw['id'] ?? null) !== $urn) {
-        return 'LinkedIn result key does not match post ID';
-    }
-    if (!preg_match(PMIR_POST_URN, $urn)) {
-        return 'Invalid LinkedIn post URN';
-    }
-    $skip = true;
-    if (($raw['author'] ?? null) !== get_option('pmir_organization')) {
-        return 'post author is no longer the configured organization';
-    }
-    if (isset($raw['reshareContext'])) {
-        return 'post became a reshare';
-    }
-    if (($raw['visibility'] ?? null) !== 'PUBLIC' || ($raw['lifecycleState'] ?? null) !== 'PUBLISHED') {
-        return 'post is no longer public and published';
-    }
-    $skip = false;
-    if (!is_int($raw['publishedAt'] ?? null) && !is_float($raw['publishedAt'] ?? null)) {
-        return 'LinkedIn post is missing its publication date';
-    }
-    return is_string($raw['commentary'] ?? '') ? null : 'LinkedIn commentary must be text';
-}
-
-function pmir_post_images($raw) {
-    $content = is_array($raw['content'] ?? null) ? $raw['content'] : [];
-    $media = isset($content['multiImage']) ? ($content['multiImage']['images'] ?? []) : [$content['media'] ?? null];
-    $images = [];
-    foreach (is_array($media) ? $media : [] as $item) {
-        if (is_array($item) && is_string($item['id'] ?? null) && preg_match(PMIR_IMAGE_URN, $item['id'])) {
-            $images[] = ['urn' => $item['id'], 'alt' => is_string($item['altText'] ?? null) ? $item['altText'] : ''];
-        }
-    }
-    return $images;
-}
-
 function pmir_route_prepare($request) {
     global $wpdb;
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
+    $links = pmir_table('links');
     $body = $request->get_json_params();
     $requested = null;
     if (is_array($body) && array_key_exists('response', $body)) {
@@ -177,6 +110,8 @@ function pmir_route_prepare($request) {
     }
     $errors = is_array($body['errors'] ?? null) ? $body['errors'] : [];
     $statuses = is_array($body['statuses'] ?? null) ? $body['statuses'] : [];
+    $organization = (string) get_option('pmir_organization');
+    $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
     $accepted = $duplicates = $skipped = 0;
     $rejected = $not_found = [];
     $ids = array_unique(array_merge(array_keys($body['results']), $requested ?? [], array_keys($errors)));
@@ -184,6 +119,8 @@ function pmir_route_prepare($request) {
         $urn = (string) $urn;
         $status = $statuses[$urn] ?? $errors[$urn]['status'] ?? null;
         $has_result = array_key_exists($urn, $body['results']);
+        $raw = $has_result ? $body['results'][$urn] : null;
+        $parsed = null;
         $reason = null;
         $skip = false;
         if ($has_result && $requested !== null && !in_array($urn, $requested, true)) {
@@ -196,7 +133,15 @@ function pmir_route_prepare($request) {
         } elseif (!$has_result) {
             $reason = $status !== null ? "LinkedIn reported status $status" : 'LinkedIn did not return this post';
         } else {
-            $reason = pmir_post_problem($body['results'][$urn], $urn, $skip);
+            try {
+                $parsed = pmir_parse_post($raw, $organization);
+                if ($parsed === null) {
+                    $reason = pmir_skip_reason($raw, $organization);
+                    $skip = true;
+                }
+            } catch (InvalidArgumentException $e) {
+                $reason = $e->getMessage();
+            }
         }
         if ($skip) {
             $skipped++;
@@ -206,20 +151,37 @@ function pmir_route_prepare($request) {
             $rejected[] = ['id' => $urn, 'reason' => $reason];
             continue;
         }
-        $raw = $body['results'][$urn];
-        // The job and its images are saved together or not at all.
+        // The job, its images and its saved link steps are stored together or not at all.
         $wpdb->query('START TRANSACTION');
         $inserted = $wpdb->query($wpdb->prepare(
-            "INSERT IGNORE INTO $jobs (urn, payload, published_ms) VALUES (%s, %s, %d)",
-            $urn, wp_json_encode($raw), $raw['publishedAt']
+            "INSERT IGNORE INTO $jobs (urn, payload, published_ms, links_ready) VALUES (%s, %s, %d, 0)",
+            $urn, wp_json_encode($raw), (int) $parsed['published_ms']
         ));
         $saved = $inserted !== false;
         if ($inserted) {
             $accepted++;
-            foreach (pmir_post_images($raw) as $i => $image) {
+            foreach ($parsed['images'] as $i => $image) {
                 $saved = $saved && $wpdb->insert($images, [
                     'post_urn' => $urn, 'position' => $i + 1, 'urn' => $image['urn'], 'alt' => $image['alt'],
                 ]);
+            }
+            $pending = 0;
+            foreach (pmir_extract_links($parsed['commentary'], $omit_trailing_people) as $i => $url) {
+                $short = pmir_is_shortened_link($url);
+                if ($short) {
+                    $pending++;
+                }
+                $saved = $saved && $wpdb->insert($links, [
+                    'post_urn' => $urn,
+                    'position' => $i + 1,
+                    'url' => $url,
+                    'destination' => $short ? null : pmir_clean_url($url),
+                    'label' => $short ? null : $url,
+                    'resolved' => $short ? 0 : 1,
+                ]);
+            }
+            if ($saved && $pending === 0) {
+                $saved = $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $urn]) !== false;
             }
         } else {
             $duplicates++;
@@ -368,7 +330,55 @@ function pmir_work() {
     }
 }
 
-/** Import one image, or create the post when all its images are in place. */
+/** Resolve one saved link step for a post, updating the stored label and destination. */
+function pmir_resolve_next_link($job) {
+    global $wpdb;
+    $jobs = pmir_table('jobs');
+    $links = pmir_table('links');
+    $deadline_ms = (int) ($job->links_deadline ?? 0);
+    if ($deadline_ms <= 0) {
+        $deadline_ms = (int) round((microtime(true) + PMIR_POST_LINK_BUDGET) * 1000);
+        $wpdb->update($jobs, ['links_deadline' => $deadline_ms], ['urn' => $job->urn]);
+    }
+    $row = $wpdb->get_row($wpdb->prepare(
+        "SELECT * FROM $links WHERE post_urn = %s AND resolved = 0 ORDER BY position LIMIT 1",
+        $job->urn
+    ));
+    if (!$row) {
+        $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
+        return;
+    }
+    $now_ms = (int) round(microtime(true) * 1000);
+    if ($now_ms >= $deadline_ms) {
+        $wpdb->query($wpdb->prepare(
+            "UPDATE $links SET destination = url, label = url, resolved = 1 WHERE post_urn = %s AND resolved = 0",
+            $job->urn
+        ));
+        $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
+        return;
+    }
+    $link_deadline = min($deadline_ms, $now_ms + (int) round(PMIR_LINK_TIMEOUT * 1000)) / 1000.0;
+    try {
+        [$destination, $label] = pmir_resolve_link($row->url, null, null, $link_deadline);
+    } catch (Throwable $e) {
+        $destination = $row->url;
+        $label = $row->url;
+    }
+    $wpdb->update($links, [
+        'destination' => (string) $destination,
+        'label' => (string) $label,
+        'resolved' => 1,
+    ], ['post_urn' => $job->urn, 'position' => $row->position]);
+    $pending = (int) $wpdb->get_var($wpdb->prepare(
+        "SELECT COUNT(*) FROM $links WHERE post_urn = %s AND resolved = 0",
+        $job->urn
+    ));
+    if ($pending === 0) {
+        $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
+    }
+}
+
+/** Import one image, resolve one link, or create the post when all its work is in place. */
 function pmir_step($job) {
     global $wpdb;
     $jobs = pmir_table('jobs');
@@ -393,6 +403,8 @@ function pmir_step($job) {
             $id = pmir_import_image($image);
             $wpdb->update($images, ['attachment_id' => $id, 'url' => null, 'expires' => null],
                 ['post_urn' => $image->post_urn, 'position' => $image->position]);
+        } elseif (!(int) $job->links_ready) {
+            pmir_resolve_next_link($job);
         } else {
             $done = ['state' => 'imported', 'wp_id' => pmir_create_post($job), 'payload' => null] + $done;
         }
@@ -523,8 +535,22 @@ function pmir_create_post($job) {
         $attachments[] = ['urn' => $ref['urn'], 'id' => (int) $row->attachment_id, 'url' => $url];
     }
     $post['images'] = $images;
+    $link_map = [];
+    $link_rows = $wpdb->get_results($wpdb->prepare(
+        'SELECT url, destination, label FROM ' . pmir_table('links') . ' WHERE post_urn = %s ORDER BY position',
+        $job->urn
+    ));
+    foreach ($link_rows as $row) {
+        $link_map[(string) $row->url] = [(string) $row->destination, (string) $row->label];
+    }
+    $resolver = static function ($url) use ($link_map) {
+        if (isset($link_map[$url])) {
+            return $link_map[$url];
+        }
+        return [pmir_clean_url($url), $url];
+    };
     $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
-    [$title, $content, $featured] = pmir_render_post($post, $attachments, null, $omit_trailing_people);
+    [$title, $content, $featured] = pmir_render_post($post, $attachments, $resolver, $omit_trailing_people);
     $date = gmdate('Y-m-d H:i:s', intdiv((int) $job->published_ms, 1000));
     $data = [
         'post_type' => 'post', 'post_status' => 'draft', 'post_author' => (int) get_option('pmir_author'),

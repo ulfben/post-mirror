@@ -41,3 +41,21 @@ and standalone YouTube links become native embed blocks.
 Each image is imported into the Media Library in order, with its alt text; the
 first is the featured image. The post ends with the LinkedIn attribution
 paragraph.
+
+## Links and page titles
+
+Tracking parameters (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`,
+`mc_cid`, `mc_eid`) are removed from imported links. `www.` links get an
+`https://` scheme. A `lnkd.in` link is expanded by following redirects and
+LinkedIn's interstitial pages one request at a time. The final page's first
+`<h1>`, then `og:title`, then `<title>` becomes the link text; error and
+access-gate titles fall back to the destination address.
+
+Each link lookup is saved as its own worker step, so a slow page cannot use up
+a request. A lookup that fails keeps the shortened link and never fails the
+import. Every address is checked before it is requested: only `http`/`https`,
+ports 80 and 443, and public IP addresses are allowed. Requests are limited
+to 5 seconds each, 30 seconds per post, 256,000 bytes for redirect and
+interstitial reads, and 512,000 bytes for HTML pages. WordPress's HTTP API
+cannot pin a connection to the checked IP, so a hostname that changes address
+between the check and the request is a known gap.

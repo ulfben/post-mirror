@@ -1,6 +1,43 @@
 <?php
-// Test only: https://fake.licdn.com/... is answered with a photo from uploads/fixtures.
+// Test only: synthetic HTTP and DNS answers for the lab.
+add_filter('pmir_resolve_host', function ($filtered, $host) {
+    $hosts = get_option('pmir_test_hosts');
+    if (is_array($hosts) && array_key_exists($host, $hosts)) {
+        return $hosts[$host];
+    }
+    return $filtered;
+}, 10, 2);
+
 add_filter('pre_http_request', function ($pre, $args, $url) {
+    if (get_option('pmir_test_log_http') || is_array(get_option('pmir_test_http'))) {
+        $log = get_option('pmir_test_http_log', []);
+        if (!is_array($log)) {
+            $log = [];
+        }
+        if (get_option('pmir_test_log_http') || array_key_exists($url, (array) get_option('pmir_test_http', []))) {
+            $log[] = $url;
+            update_option('pmir_test_http_log', $log, false);
+        }
+    }
+    $stubs = get_option('pmir_test_http');
+    if (is_array($stubs) && array_key_exists($url, $stubs)) {
+        $stub = $stubs[$url];
+        if (isset($stub['error'])) {
+            return new WP_Error('pmir_test', $stub['error']);
+        }
+        $body = (string) ($stub['body'] ?? '');
+        $limit = $args['limit_response_size'] ?? null;
+        if (is_int($limit)) {
+            $body = substr($body, 0, $limit);
+        }
+        return [
+            'headers' => $stub['headers'] ?? [],
+            'body' => $body,
+            'response' => ['code' => (int) ($stub['code'] ?? 200), 'message' => 'Stub'],
+            'cookies' => [],
+            'filename' => null,
+        ];
+    }
     if (strpos($url, 'https://fake.licdn.com/') === 0) {
         sleep(1);
         if (strpos($url, 'gone') !== false) {
@@ -12,6 +49,10 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
     // Switch on with: wp option update pmir_test_no_loopback 1
     if (strpos($url, '/post-mirror/v1/work') !== false && get_option('pmir_test_no_loopback')) {
         return new WP_Error('blocked', 'Loopback blocked for the test');
+    }
+    // Switch on with: wp option update pmir_test_no_cron 1
+    if (strpos($url, 'wp-cron.php') !== false && get_option('pmir_test_no_cron')) {
+        return new WP_Error('blocked', 'WP-Cron blocked for the test');
     }
     return $pre;
 }, 10, 3);

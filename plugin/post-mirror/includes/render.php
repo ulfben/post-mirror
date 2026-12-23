@@ -179,14 +179,13 @@ function pmir_image_block($attachment, $alt) {
         . '<!-- /wp:image -->';
 }
 
-/** Turn one line into HTML links, applying the Python punctuation rules. */
-function pmir_linkify($line, $resolver) {
+/** Find the links on one line, applying the Python punctuation rules. */
+function pmir_line_links($line) {
     $pattern = pmir_url_pattern();
-    $parts = [];
-    $cursor = 0;
+    $links = [];
     $count = preg_match_all($pattern, $line, $matches, PREG_OFFSET_CAPTURE);
     if ($count === false) {
-        return pmir_html_inline($line);
+        return $links;
     }
     foreach ($matches[0] as $match) {
         $url = $match[0];
@@ -211,7 +210,23 @@ function pmir_linkify($line, $resolver) {
         if ($url === '') {
             continue;
         }
-        $parts[] = pmir_html_inline(substr($line, $cursor, $start - $cursor));
+        $links[] = [
+            'url' => $url,
+            'start' => $start,
+            'end' => $start + strlen($match[0]),
+            'trailing' => $trailing,
+        ];
+    }
+    return $links;
+}
+
+/** Turn one line into HTML links, applying the Python punctuation rules. */
+function pmir_linkify($line, $resolver) {
+    $parts = [];
+    $cursor = 0;
+    foreach (pmir_line_links($line) as $link) {
+        $url = $link['url'];
+        $parts[] = pmir_html_inline(substr($line, $cursor, $link['start'] - $cursor));
         $resolved = call_user_func($resolver, $url);
         if (is_array($resolved) && count($resolved) >= 2) {
             $destination = (string) $resolved[0];
@@ -223,8 +238,9 @@ function pmir_linkify($line, $resolver) {
             $destination = $url;
             $label = $url;
         }
-        $parts[] = '<a href="' . pmir_html_url($destination) . '">' . pmir_html_inline($label) . '</a>' . pmir_html_inline($trailing);
-        $cursor = $start + strlen($match[0]);
+        $parts[] = '<a href="' . pmir_html_url($destination) . '">' . pmir_html_inline($label) . '</a>'
+            . pmir_html_inline($link['trailing']);
+        $cursor = $link['end'];
     }
     $parts[] = pmir_html_inline(substr($line, $cursor));
     return implode('', $parts);
