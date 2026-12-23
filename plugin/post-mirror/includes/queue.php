@@ -149,7 +149,7 @@ function pmir_work()
     global $wpdb;
     ignore_user_abort(true);
     // MySQL drops this lock with the connection, so a killed worker can't hold it.
-    $lock = 'pmir_' . md5(DB_NAME . $wpdb->prefix);
+    $lock = 'pmir_' . md5($wpdb->dbname . $wpdb->prefix);
     if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock))) {
         return;
     }

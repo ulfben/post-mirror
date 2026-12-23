@@ -206,9 +206,6 @@ function pmir_route_images($request)
         return pmir_bad_request('Expected a LinkedIn batch images response with results');
     }
     $errors = $body['errors'] ?? [];
-    if ($errors === null) {
-        $errors = [];
-    }
     if (!is_array($errors) || ($errors !== [] && array_is_list($errors))) {
         return pmir_bad_request('Expected a LinkedIn image error map');
     }

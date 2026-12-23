@@ -95,7 +95,7 @@ function pmir_urljoin($base, $relative)
         return $relative;
     }
     $absolute = WP_Http::make_absolute_url($relative, $base);
-    return is_string($absolute) && $absolute !== '' ? $absolute : $relative;
+    return $absolute !== '' ? $absolute : $relative;
 }
 
 function pmir_normalize_space($value)
@@ -175,8 +175,7 @@ function pmir_html_unescape($text)
                     || ($number & 0xFFFF) === 0xFFFE || ($number & 0xFFFF) === 0xFFFF) {
                     return '';
                 }
-                $char = mb_chr($number, 'UTF-8');
-                return $char === false ? "\u{FFFD}" : $char;
+                return (string) mb_chr($number, 'UTF-8');
             }
             $semicolon = substr($value, -1) === ';';
             $name = $semicolon ? substr($value, 0, -1) : $value;
@@ -208,11 +207,11 @@ function pmir_parse_attributes($raw)
     $position = 1;
     $length = strlen($raw);
     while ($position < $length) {
-        if (!preg_match(PMIR_HTML_ATTRFIND_PATTERN, $raw, $match, 0, $position) || $match[0] === '') {
+        if (!preg_match(PMIR_HTML_ATTRFIND_PATTERN, $raw, $match, 0, $position)) {
             break;
         }
         $name = strtolower($match[1]);
-        $rest = $match[2] ?? '';
+        $rest = $match[2];
         $value = '';
         if ($rest !== '') {
             $equals = strpos($rest, '=');
@@ -236,7 +235,7 @@ function pmir_parse_attributes($raw)
 /** End of a tag matched like Python's locatetagend, or -1. */
 function pmir_html_locatetag_end($html, $start)
 {
-    if (!preg_match(PMIR_HTML_TAGEND_PATTERN, $html, $match, 0, $start) || $match[0] === '') {
+    if (!preg_match(PMIR_HTML_TAGEND_PATTERN, $html, $match, 0, $start)) {
         return -1;
     }
     return $start + strlen($match[0]);
@@ -256,11 +255,11 @@ function pmir_html_start_tag($html, $i)
     $position = $i + 1 + strlen($tag_match[0]);
     $attributes = [];
     while ($position < $endpos) {
-        if (!preg_match(PMIR_HTML_ATTRFIND_PATTERN, $html, $match, 0, $position) || $match[0] === '') {
+        if (!preg_match(PMIR_HTML_ATTRFIND_PATTERN, $html, $match, 0, $position)) {
             break;
         }
         $name = strtolower($match[1]);
-        $rest = $match[2] ?? '';
+        $rest = $match[2];
         $value = '';
         if ($rest !== '') {
             $equals = strpos($rest, '=');
