@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<ruleset name="Post Mirror">
+    <description>Security, database, internationalisation and PHP compatibility rules for Post Mirror.</description>
+    <file>plugin/post-mirror</file>
+    <arg name="extensions" value="php"/>
+    <arg value="sp"/>
+
+    <rule ref="WordPress.Security"/>
+    <rule ref="WordPress.DB"/>
+    <rule ref="WordPress.WP.I18n"/>
+    <rule ref="PHPCompatibilityWP"/>
+    <config name="testVersion" value="8.1-"/>
+</ruleset>

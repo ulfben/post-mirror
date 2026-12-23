@@ -1,34 +1,40 @@
 <?php
+
 /**
  * Settings, token, reachability, retry and status page checks.
  * Run with `wp eval-file /tests/admin_cli.php`.
  */
 
 $GLOBALS['pmir_checks'] = 0;
-function pmir_check($condition, $message) {
+function pmir_check($condition, $message)
+{
     $GLOBALS['pmir_checks']++;
     if (!$condition) {
         fwrite(STDERR, "FAIL: $message\n");
         exit(1);
     }
 }
-function pmir_check_same($actual, $expected, $message) {
+function pmir_check_same($actual, $expected, $message)
+{
     if ($actual !== $expected) {
         fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
         exit(1);
     }
     pmir_check(true, $message);
 }
-function pmir_test_wp_die_handler() {
+function pmir_test_wp_die_handler()
+{
     return function ($message) {
         $text = is_wp_error($message) ? $message->get_error_message() : (string) $message;
         throw new RuntimeException($text);
     };
 }
-function pmir_test_throw_redirect($location) {
+function pmir_test_throw_redirect($location)
+{
     throw new RuntimeException('redirect:' . $location);
 }
-function pmir_test_delete_imported($urn) {
+function pmir_test_delete_imported($urn)
+{
     foreach (get_posts([
         'post_type' => 'post', 'post_status' => 'any', 'numberposts' => -1,
         'meta_key' => '_linkedin_mirror_source', 'meta_value' => $urn, 'fields' => 'ids',

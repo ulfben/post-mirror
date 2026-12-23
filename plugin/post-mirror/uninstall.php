@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Remove Post Mirror's options, queue tables and scheduled work.
  * Imported posts, attachments and their files are left alone.
@@ -7,6 +8,8 @@
 if (!defined('WP_UNINSTALL_PLUGIN')) {
     exit;
 }
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall removes the plugin's own queue tables and short-lived admin transients.
 
 $pmir_options = [
     'pmir_worker_key',
@@ -34,13 +37,11 @@ $pmir_table_names = [
     $wpdb->prefix . 'pmir_seen_posts',
 ];
 foreach ($pmir_table_names as $pmir_table_name) {
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Uninstall removes the plugin's own tables.
-    $wpdb->query("DROP TABLE IF EXISTS $pmir_table_name"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is built from $wpdb->prefix and a fixed list.
+    $wpdb->query("DROP TABLE IF EXISTS $pmir_table_name"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Uninstall removes the plugin's own tables; the table name is built from $wpdb->prefix and a fixed list.
 }
 
-// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall removes short-lived admin transients.
 $wpdb->query($wpdb->prepare(
     "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
     $wpdb->esc_like('_transient_pmir_') . '%',
-    $wpdb->esc_like('_transient_timeout_pmir_') . '%'
+    $wpdb->esc_like('_transient_timeout_pmir_') . '%',
 ));

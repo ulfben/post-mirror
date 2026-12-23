@@ -1,18 +1,21 @@
 <?php
+
 /**
  * End-to-end saved link steps through the queue and worker.
  * Run with `wp eval-file /tests/link_steps_cli.php`.
  */
 
 $GLOBALS['pmir_checks'] = 0;
-function pmir_check($condition, $message) {
+function pmir_check($condition, $message)
+{
     $GLOBALS['pmir_checks']++;
     if (!$condition) {
         fwrite(STDERR, "FAIL: $message\n");
         exit(1);
     }
 }
-function pmir_check_same($actual, $expected, $message) {
+function pmir_check_same($actual, $expected, $message)
+{
     if ($actual !== $expected) {
         fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
         exit(1);

@@ -1,18 +1,21 @@
 <?php
+
 /**
  * Work notices, health reporting and zero-step worker runs.
  * Run with `wp eval-file /tests/work_cli.php`.
  */
 
 $GLOBALS['pmir_checks'] = 0;
-function pmir_check($condition, $message) {
+function pmir_check($condition, $message)
+{
     $GLOBALS['pmir_checks']++;
     if (!$condition) {
         fwrite(STDERR, "FAIL: $message\n");
         exit(1);
     }
 }
-function pmir_check_same($actual, $expected, $message) {
+function pmir_check_same($actual, $expected, $message)
+{
     if ($actual !== $expected) {
         fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
         exit(1);

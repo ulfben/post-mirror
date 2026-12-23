@@ -1,4 +1,5 @@
 """Run the link-expansion, page-title and address-safety checks."""
+
 import base64
 import json
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 LAB = REPO / "lab"
 REFERENCE = Path(os.environ.get("LWM_REFERENCE") or REPO / "reference")
+CLI_IMAGE = os.environ.get("CLI_IMAGE", "wordpress:cli-php8.3")
 
 HEADLINE_CASES = {
     "basic": '<title>Site</title><meta property="og:title" content="Social"><h1>Head</h1>',
@@ -109,12 +111,24 @@ INTERSTITIAL_CASES = {
     "refresh_unquoted": "<meta http-equiv=refresh content=0;url=https://example.org/y>",
     "refresh_newline": '<meta http-equiv="refresh" content="0; url=https://example.org/first\nsecond">',
     "refresh_quoted_url": "<meta http-equiv='REFRESH' content=\"0; URL = 'https://example.org/r'\">",
-    "script_ignored": '<script>var s=\'<a data-tracking-control-name="external_url_click" href="https://evil/">\';</script><meta http-equiv="refresh" content="0;url=https://real.example/">',
-    "style_ignored": '<style>a{content:"<a data-tracking-control-name=\'external_url_click\' href=\'https://evil/\'>"}</style><meta http-equiv="refresh" content="0;url=https://real/">',
-    "comment_ignored": '<!-- <a data-tracking-control-name="external_url_click" href="https://evil/"> --><meta http-equiv="refresh" content="0;url=https://real/">',
+    "script_ignored": (
+        '<script>var s=\'<a data-tracking-control-name="external_url_click" href="https://evil/">\';</script>'
+        '<meta http-equiv="refresh" content="0;url=https://real.example/">'
+    ),
+    "style_ignored": (
+        "<style>a{content:\"<a data-tracking-control-name='external_url_click' href='https://evil/'>\"}</style>"
+        '<meta http-equiv="refresh" content="0;url=https://real/">'
+    ),
+    "comment_ignored": (
+        '<!-- <a data-tracking-control-name="external_url_click" href="https://evil/"> -->'
+        '<meta http-equiv="refresh" content="0;url=https://real/">'
+    ),
     "cut_href": '<a data-tracking-control-name="external_url_click" href="https://cut',
     "h1_attr_tag": '<a data-tracking-control-name="external_url_click" href="https://example.org/a>b">',
-    "gt_quote_attr": '<a data-tracking-control-name="external_url_click" href="https://example.org/a>b"><meta http-equiv="refresh" content="0;url=https://fallback/">',
+    "gt_quote_attr": (
+        '<a data-tracking-control-name="external_url_click" href="https://example.org/a>b">'
+        '<meta http-equiv="refresh" content="0;url=https://fallback/">'
+    ),
     "entity_href": '<a data-tracking-control-name="external_url_click" href="https://example.org/a?x=1&amp;y=2">',
     "bool_attr": '<a data-tracking-control-name href="https://example.org/ignored">',
     "missing_href": '<a data-tracking-control-name="external_url_click"><meta http-equiv="refresh" content="0;url=https://fallback/">',
@@ -150,7 +164,10 @@ def big_page():
 def run_php_unit():
     result = subprocess.run(
         ["docker", "compose", "run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/links_cli.php"],
-        cwd=LAB, text=True, capture_output=True,
+        cwd=LAB,
+        text=True,
+        capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
@@ -162,7 +179,11 @@ def run_php_unit():
 def compose(*args, input_text=None):
     return subprocess.run(
         ["docker", "compose", *args],
-        cwd=LAB, text=True, input=input_text, capture_output=True,
+        cwd=LAB,
+        text=True,
+        input=input_text,
+        capture_output=True,
+        check=False,
     )
 
 
@@ -174,7 +195,9 @@ def run_pin_checks():
         raise SystemExit("web container is not running")
     created = subprocess.run(
         ["docker", "network", "create", "--subnet", "93.184.216.0/24", network],
-        text=True, capture_output=True,
+        text=True,
+        capture_output=True,
+        check=False,
     )
     if created.returncode != 0:
         raise SystemExit(created.stderr or created.stdout)
@@ -183,44 +206,86 @@ def run_pin_checks():
     try:
         result = subprocess.run(
             ["docker", "network", "connect", "--ip", "93.184.216.3", network, web],
-            text=True, capture_output=True,
+            text=True,
+            capture_output=True,
+            check=False,
         )
         if result.returncode != 0:
             raise SystemExit(result.stderr or result.stdout)
         connected = True
         launched = subprocess.run(
             [
-                "docker", "run", "--rm", "-d", "--name", server,
-                "--network", network, "--ip", "93.184.216.2",
-                "--entrypoint", "php",
-                "-v", f"{REPO / 'tests'}:/srv:ro",
-                "wordpress:cli-php8.3",
-                "-S", "93.184.216.2:80", "/srv/links_pin_router.php",
+                "docker",
+                "run",
+                "--rm",
+                "-d",
+                "--name",
+                server,
+                "--network",
+                network,
+                "--ip",
+                "93.184.216.2",
+                "--entrypoint",
+                "php",
+                "-v",
+                f"{REPO / 'tests'}:/srv:ro",
+                CLI_IMAGE,
+                "-S",
+                "93.184.216.2:80",
+                "/srv/links_pin_router.php",
             ],
-            text=True, capture_output=True,
+            text=True,
+            capture_output=True,
+            check=False,
         )
         if launched.returncode != 0:
             raise SystemExit(launched.stderr or launched.stdout)
         started = True
         script = (REPO / "tests" / "links_pin_cli.php").read_text()
         result = compose(
-            "exec", "-T",
-            "-e", "PMIR_PIN_IP=93.184.216.2",
-            "-e", "PMIR_UNREACHABLE_IP=93.184.216.99",
-            "web", "php",
+            "exec",
+            "-T",
+            "-e",
+            "PMIR_PIN_IP=93.184.216.2",
+            "-e",
+            "PMIR_UNREACHABLE_IP=93.184.216.99",
+            "web",
+            "php",
             input_text=script,
         )
     finally:
         if started:
-            subprocess.run(["docker", "stop", server], capture_output=True)
+            subprocess.run(["docker", "stop", server], capture_output=True, check=False)
         if connected:
-            subprocess.run(["docker", "network", "disconnect", network, web], capture_output=True)
-        subprocess.run(["docker", "network", "rm", network], capture_output=True)
+            subprocess.run(["docker", "network", "disconnect", network, web], capture_output=True, check=False)
+        subprocess.run(["docker", "network", "rm", network], capture_output=True, check=False)
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     summary = json.loads(result.stdout.strip().splitlines()[-1])
     assert summary.get("ok") is True, summary
     print(f"PASS dns pinning ({summary['checks']} checks)")
+
+
+def run_without_mbstring():
+    """Numeric character references decode on a host without the mbstring extension."""
+    result = compose(
+        "run",
+        "--rm",
+        "-T",
+        "cli",
+        "php",
+        "-d",
+        "disable_functions=mb_chr",
+        "-r",
+        "define('ABSPATH', '/var/www/html/');"
+        "require '/var/www/html/wp-content/plugins/post-mirror/includes/links.php';"
+        "echo pmir_html_unescape('&#x41;&#x1F600;&#128512;');",
+    )
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    assert result.stdout == "A\U0001f600\U0001f600", repr(result.stdout)
+    print("PASS html unescape without mbstring")
+
 
 def test_html_parity():
     sys.path.insert(0, str(REFERENCE))
@@ -247,35 +312,47 @@ def test_html_parity():
     python_seconds = time.perf_counter() - started
     assert want_big == "Final & Real Headline", want_big
 
-    payload = base64.b64encode(json.dumps({
-        "cases": [html for _, html in cases],
-        "big": big_page_parts(),
-    }).encode()).decode()
+    payload = base64.b64encode(
+        json.dumps(
+            {
+                "cases": [html for _, html in cases],
+                "big": big_page_parts(),
+            }
+        ).encode()
+    ).decode()
     result = subprocess.run(
-        ["docker", "compose", "run", "--rm", "-T", "-e", f"PMIR_HTML_CASES={payload}",
-         "cli", "wp", "eval-file", "/tests/html_parity_cli.php"],
-        cwd=LAB, text=True, capture_output=True,
+        [
+            "docker",
+            "compose",
+            "run",
+            "--rm",
+            "-T",
+            "-e",
+            f"PMIR_HTML_CASES={payload}",
+            "cli",
+            "wp",
+            "eval-file",
+            "/tests/html_parity_cli.php",
+        ],
+        cwd=LAB,
+        text=True,
+        capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     got = json.loads(result.stdout.strip().splitlines()[-1])
 
     mismatches = []
-    for (name, html), actual in zip(cases, got["results"]):
+    for (name, html), actual in zip(cases, got["results"], strict=True):
         expected_headline = python_headline(html)
         expected_interstitial = python_interstitial(html)
         if actual["headline"] != expected_headline:
-            mismatches.append(
-                f"{name}: headline want {expected_headline!r} got {actual['headline']!r}"
-            )
+            mismatches.append(f"{name}: headline want {expected_headline!r} got {actual['headline']!r}")
         if actual["interstitial"] != expected_interstitial:
-            mismatches.append(
-                f"{name}: interstitial want {expected_interstitial!r} got {actual['interstitial']!r}"
-            )
+            mismatches.append(f"{name}: interstitial want {expected_interstitial!r} got {actual['interstitial']!r}")
     if mismatches:
-        raise AssertionError(
-            f"{len(mismatches)} HTML parser mismatches:\n  " + "\n  ".join(mismatches[:25])
-        )
+        raise AssertionError(f"{len(mismatches)} HTML parser mismatches:\n  " + "\n  ".join(mismatches[:25]))
 
     big_result = got["big"]
     assert big_result["headline"] == want_big, big_result
@@ -293,6 +370,7 @@ def test_html_parity():
 def main():
     run_php_unit()
     run_pin_checks()
+    run_without_mbstring()
     test_html_parity()
 
 

@@ -1,18 +1,21 @@
 <?php
+
 /**
  * Link budget: waiting between steps is free, lookup time and killed lookups count.
  * Run with `wp eval-file /tests/link_budget_cli.php`.
  */
 
 $GLOBALS['pmir_checks'] = 0;
-function pmir_check($condition, $message) {
+function pmir_check($condition, $message)
+{
     $GLOBALS['pmir_checks']++;
     if (!$condition) {
         fwrite(STDERR, "FAIL: $message\n");
         exit(1);
     }
 }
-function pmir_check_same($actual, $expected, $message) {
+function pmir_check_same($actual, $expected, $message)
+{
     if ($actual !== $expected) {
         fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
         exit(1);
@@ -27,7 +30,8 @@ $links = pmir_table('links');
 $urn_wait = 'urn:li:share:6201';
 $urn_killed = 'urn:li:share:6202';
 
-function pmir_budget_cleanup($urns) {
+function pmir_budget_cleanup($urns)
+{
     global $wpdb;
     foreach ($urns as $urn) {
         $wpdb->delete(pmir_table('links'), ['post_urn' => $urn]);
@@ -64,7 +68,8 @@ for ($i = 1; $i <= 5; $i++) {
 }
 update_option('pmir_test_http', $stubs, false);
 
-function pmir_budget_prepare($urn, $commentary) {
+function pmir_budget_prepare($urn, $commentary)
+{
     global $wpdb;
     $organization = (string) get_option('pmir_organization');
     $raw = [

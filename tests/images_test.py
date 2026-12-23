@@ -1,4 +1,5 @@
 """Run the image response handling checks, including parity with Python."""
+
 import base64
 import json
 import os
@@ -16,8 +17,12 @@ ORG = "urn:li:organization:123456"
 
 def compose(*args, input_text=None):
     return subprocess.run(
-        ["docker", "compose", *args], cwd=LAB, text=True,
-        input=input_text, capture_output=True,
+        ["docker", "compose", *args],
+        cwd=LAB,
+        text=True,
+        input=input_text,
+        capture_output=True,
+        check=False,
     )
 
 
@@ -82,10 +87,25 @@ def parity_payload():
         return image
 
     results = {}
-    for key in ("valid", "default_expiry", "missing_url", "too_soon", "far_future",
-                "string_expiry", "bool_expiry", "bad_host", "status_404", "status_503",
-                "status_429", "no_status", "status_false", "uppercase_host", "uppercase_scheme",
-                "empty_userinfo", "overlap"):
+    for key in (
+        "valid",
+        "default_expiry",
+        "missing_url",
+        "too_soon",
+        "far_future",
+        "string_expiry",
+        "bool_expiry",
+        "bad_host",
+        "status_404",
+        "status_503",
+        "status_429",
+        "no_status",
+        "status_false",
+        "uppercase_host",
+        "uppercase_scheme",
+        "empty_userinfo",
+        "overlap",
+    ):
         urn = image_urns[key]
         if key == "valid":
             results[urn] = available(urn, "https://fake.licdn.com/parity/valid", (now + 3600) * 1000, "Response alt")
@@ -123,7 +143,8 @@ def parity_payload():
             results[urn] = available(urn, "https://fake.licdn.com/parity/overlap", (now + 3600) * 1000)
 
     results["urn:li:image:ParityBadId"] = {
-        "id": "urn:li:image:ParityOtherId", "status": "AVAILABLE",
+        "id": "urn:li:image:ParityOtherId",
+        "status": "AVAILABLE",
         "downloadUrl": "https://fake.licdn.com/parity/badid",
         "downloadUrlExpiresAt": (now + 3600) * 1000,
     }
@@ -157,9 +178,7 @@ def test_parity():
                     "alt": row["alt_text"] or "",
                     "unavailable": row["unavailable_attempts"],
                 }
-                for row in db.execute(
-                    "SELECT urn, url, expires, alt_text, unavailable_attempts FROM images"
-                )
+                for row in db.execute("SELECT urn, url, expires, alt_text, unavailable_attempts FROM images")
             }
             want_jobs = {
                 row["urn"]: {
@@ -170,16 +189,32 @@ def test_parity():
                 for row in db.execute("SELECT urn, state, error, retry_at FROM jobs")
             }
 
-    payload = base64.b64encode(json.dumps({
-        "prepare": prepare_body, "images": images_body,
-    }).encode()).decode()
-    result = compose("run", "--rm", "-T", "-e", f"PMIR_PARITY_PAYLOAD={payload}",
-                     "cli", "wp", "eval-file", "/tests/images_parity_cli.php")
+    payload = base64.b64encode(
+        json.dumps(
+            {
+                "prepare": prepare_body,
+                "images": images_body,
+            }
+        ).encode()
+    ).decode()
+    result = compose(
+        "run",
+        "--rm",
+        "-T",
+        "-e",
+        f"PMIR_PARITY_PAYLOAD={payload}",
+        "cli",
+        "wp",
+        "eval-file",
+        "/tests/images_parity_cli.php",
+    )
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     got = json.loads(result.stdout.strip().splitlines()[-1])
 
-    assert got["prepared"]["accepted"] == prepared["accepted"] == len(prepare_body["response"]["results"]), got["prepared"]
+    assert got["prepared"]["accepted"] == prepared["accepted"] == len(prepare_body["response"]["results"]), got[
+        "prepared"
+    ]
     want_reply = dict(want)
     got_reply = dict(got["supplied"])
     want_reply["rejected"] = sorted(want_reply["rejected"], key=lambda item: (item["id"], item["reason"]))
@@ -204,9 +239,7 @@ def test_parity():
     assert got["jobs"].keys() == want_jobs.keys(), (got["jobs"].keys(), want_jobs.keys())
     for urn, expected in want_jobs.items():
         actual = got["jobs"][urn]
-        assert actual["error"] == expected["error"], (
-            f"{urn} error: want {expected['error']!r} got {actual['error']!r}"
-        )
+        assert actual["error"] == expected["error"], f"{urn} error: want {expected['error']!r} got {actual['error']!r}"
         if expected["retry_at"] == 0:
             assert actual["retry_at"] == 0, f"{urn} retry_at: want 0 got {actual['retry_at']}"
         else:
@@ -216,9 +249,7 @@ def test_parity():
         if expected["state"] == "ready":
             assert actual["state"] == "pending", f"{urn} state: want pending got {actual['state']}"
         else:
-            assert actual["state"] == expected["state"], (
-                f"{urn} state: want {expected['state']} got {actual['state']}"
-            )
+            assert actual["state"] == expected["state"], f"{urn} state: want {expected['state']} got {actual['state']}"
     print(f"PASS images parity ({len(got['images'])} images, {len(got['jobs'])} jobs)")
 
 

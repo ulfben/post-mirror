@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Unit checks for link expansion, page titles and address safety.
  * Run with `wp eval-file /tests/links_cli.php`.
@@ -6,7 +7,8 @@
 
 $GLOBALS['pmir_checks'] = 0;
 
-function pmir_check($condition, $message) {
+function pmir_check($condition, $message)
+{
     $GLOBALS['pmir_checks']++;
     if (!$condition) {
         fwrite(STDERR, "FAIL: $message\n");
@@ -14,7 +16,8 @@ function pmir_check($condition, $message) {
     }
 }
 
-function pmir_check_same($actual, $expected, $message) {
+function pmir_check_same($actual, $expected, $message)
+{
     if ($actual !== $expected) {
         fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
         exit(1);
@@ -159,7 +162,10 @@ pmir_check_same(pmir_resolve_url('https://lnkd.in/js', $fetch), 'https://example
 pmir_check_same(pmir_resolve_url('https://lnkd.in/failed', $fetch), 'https://lnkd.in/failed', 'failed lookup keeps short link');
 pmir_check_same(pmir_resolve_url('https://example.test/direct?utm_source=li&a=1', $fetch), 'https://example.test/direct?a=1', 'direct link only cleaned');
 $past_calls = 0;
-pmir_check_same(pmir_resolve_url('https://lnkd.in/past', function () use (&$past_calls) { $past_calls++; return ['https://example.test/x', '']; }, microtime(true) - 1), 'https://lnkd.in/past', 'expired deadline makes no fetch');
+pmir_check_same(pmir_resolve_url('https://lnkd.in/past', function () use (&$past_calls) {
+    $past_calls++;
+    return ['https://example.test/x', ''];
+}, microtime(true) - 1), 'https://lnkd.in/past', 'expired deadline makes no fetch');
 pmir_check_same($past_calls, 0, 'expired deadline fetch is not called');
 
 // Safety URL loop: safety/go redirects without a fetch; bad ports/credentials stop.
@@ -171,7 +177,7 @@ $safety_fetch = function ($url, $timeout) use (&$safety_calls) {
 pmir_check_same(
     pmir_resolve_url('https://lnkd.in/safety', $safety_fetch),
     'https://example.test/safety?x=1',
-    'safety/go resolves from query'
+    'safety/go resolves from query',
 );
 pmir_check_same($safety_calls, 1, 'safety/go does not fetch the target itself');
 pmir_check_same(pmir_resolve_url('https://www.linkedin.com/safety/go?url=' . rawurlencode('https://example.test/x'), $safety_fetch), 'https://www.linkedin.com/safety/go?url=https%3A%2F%2Fexample.test%2Fx', 'non-lnkd.in start is only cleaned');
@@ -217,19 +223,31 @@ $one_fetch = function ($url, $timeout) {
 pmir_check_same(
     pmir_resolve_link('https://lnkd.in/test', $one_fetch, $page_fetch),
     ['https://example.test/article?item=2', 'Games & Innovation 2026'],
-    'expanded link uses headline and clean final URL'
+    'expanded link uses headline and clean final URL',
 );
 pmir_check_same(
     $page_calls,
     ['https://example.test/old', 'https://example.test/article?item=2&utm_source=redirect'],
-    'page redirects followed one at a time'
+    'page redirects followed one at a time',
 );
-pmir_check_same(pmir_resolve_link('https://lnkd.in/error', function () { return ['https://example.test/error', '']; }, $page_fetch), ['https://example.test/error', 'https://example.test/error'], 'error page uses destination label');
-pmir_check_same(pmir_resolve_link('https://lnkd.in/og', function () { return ['https://example.test/og', '']; }, $page_fetch), ['https://example.test/og', 'Shared & useful'], 'og:title label');
-pmir_check_same(pmir_resolve_link('https://lnkd.in/doc', function () { return ['https://example.test/doc', '']; }, $page_fetch), ['https://example.test/doc', 'Document title'], 'title label');
-pmir_check_same(pmir_resolve_link('https://lnkd.in/bad', function () { return ['https://example.test/badredirect', '']; }, $page_fetch), ['https://example.test/badredirect', 'https://example.test/badredirect'], 'invalid page redirect falls back to destination');
-pmir_check_same(pmir_resolve_link('https://lnkd.in/empty', function () { return ['https://example.test/empty', '']; }, $page_fetch), ['https://example.test/empty', 'https://example.test/empty'], 'empty page falls back to destination');
-pmir_check_same(pmir_resolve_link('https://lnkd.in/fail', function () { throw new RuntimeException('offline'); }), ['https://lnkd.in/fail', 'https://lnkd.in/fail'], 'failed short link keeps short URL');
+pmir_check_same(pmir_resolve_link('https://lnkd.in/error', function () {
+    return ['https://example.test/error', ''];
+}, $page_fetch), ['https://example.test/error', 'https://example.test/error'], 'error page uses destination label');
+pmir_check_same(pmir_resolve_link('https://lnkd.in/og', function () {
+    return ['https://example.test/og', ''];
+}, $page_fetch), ['https://example.test/og', 'Shared & useful'], 'og:title label');
+pmir_check_same(pmir_resolve_link('https://lnkd.in/doc', function () {
+    return ['https://example.test/doc', ''];
+}, $page_fetch), ['https://example.test/doc', 'Document title'], 'title label');
+pmir_check_same(pmir_resolve_link('https://lnkd.in/bad', function () {
+    return ['https://example.test/badredirect', ''];
+}, $page_fetch), ['https://example.test/badredirect', 'https://example.test/badredirect'], 'invalid page redirect falls back to destination');
+pmir_check_same(pmir_resolve_link('https://lnkd.in/empty', function () {
+    return ['https://example.test/empty', ''];
+}, $page_fetch), ['https://example.test/empty', 'https://example.test/empty'], 'empty page falls back to destination');
+pmir_check_same(pmir_resolve_link('https://lnkd.in/fail', function () {
+    throw new RuntimeException('offline');
+}), ['https://lnkd.in/fail', 'https://lnkd.in/fail'], 'failed short link keeps short URL');
 pmir_check_same(pmir_resolve_link('https://example.test/direct?utm_source=li&a=1', $one_fetch, $page_fetch), ['https://example.test/direct?a=1', 'https://example.test/direct?utm_source=li&a=1'], 'direct link cleaned without page fetch');
 
 // --- HTTP safety, limits and redirects through WordPress filters -----------
@@ -344,7 +362,7 @@ pmir_check($refused, 'page credentials refused');
 $extracted = pmir_extract_links(
     "First https://lnkd.in/demo. Second https://lnkd.in/demo and https://example.org/a_b?x=1&y=2.\n\n"
     . "@[Alice](urn:li:person:abc)",
-    true
+    true,
 );
 pmir_check_same($extracted, ['https://lnkd.in/demo', 'https://example.org/a_b?x=1&y=2'], 'extract links in order without duplicates');
 

@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Parse HTML cases with the plugin, for comparison with Python's HTMLParser.
  * Run with PMIR_HTML_CASES set to base64-encoded JSON {cases, big}.

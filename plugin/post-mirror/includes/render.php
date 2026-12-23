@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Render a parsed LinkedIn post as Gutenberg blocks, matching the Python rules.
  */
@@ -7,16 +8,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-function pmir_linkedin_post_url($urn) {
+function pmir_linkedin_post_url($urn)
+{
     return 'https://www.linkedin.com/feed/update/' . $urn . '/';
 }
 
-function pmir_reshare_note($urn) {
+function pmir_reshare_note($urn)
+{
     return 'Reshare: see <a href="' . pmir_linkedin_post_url($urn) . '">the shared post on LinkedIn</a>. '
         . 'Remove this line and "Reshare:" in the title before publishing.';
 }
 
-function pmir_paragraph_block($html) {
+function pmir_paragraph_block($html)
+{
     return "<!-- wp:paragraph -->\n<p>" . $html . "</p>\n<!-- /wp:paragraph -->";
 }
 
@@ -24,7 +28,8 @@ function pmir_paragraph_block($html) {
  * Convert a YouTube URL to the canonical watch URL, or null when it is not a
  * supported YouTube video address.
  */
-function pmir_youtube_video_url($value) {
+function pmir_youtube_video_url($value)
+{
     $parts = wp_parse_url((string) $value);
     if (!is_array($parts)) {
         return null;
@@ -66,7 +71,8 @@ function pmir_youtube_video_url($value) {
     return 'https://www.youtube.com/watch?' . pmir_url_encode_pairs(array_merge([['v', $video]], $playback));
 }
 
-function pmir_youtube_embed_block($url) {
+function pmir_youtube_embed_block($url)
+{
     $aspect = 'wp-embed-aspect-16-9 wp-has-aspect-ratio';
     $attrs = [
         'url' => $url,
@@ -83,13 +89,15 @@ function pmir_youtube_embed_block($url) {
         . "</div></figure>\n<!-- /wp:embed -->";
 }
 
-function pmir_boundary_trim($value) {
+function pmir_boundary_trim($value)
+{
     $value = preg_replace('~(*UCP)^(?:\s|<br\s*/?>)+~i', '', (string) $value);
     return preg_replace('~(*UCP)(?:\s|<br\s*/?>)+$~i', '', $value);
 }
 
 /** The end of a link that is at the end of a line, or null when it is inline. */
-function pmir_line_end_at($html, $offset) {
+function pmir_line_end_at($html, $offset)
+{
     if (preg_match('~(*UCP)\s*(?:[.,!?;:]\s*)?(?=<br\s*/?>|$)~', $html, $match, PREG_OFFSET_CAPTURE, $offset)
         && $match[0][1] === $offset) {
         return $offset + strlen($match[0][0]);
@@ -98,7 +106,8 @@ function pmir_line_end_at($html, $offset) {
 }
 
 /** Convert YouTube anchors inside ordinary imported paragraph blocks. */
-function pmir_embed_youtube_links($content) {
+function pmir_embed_youtube_links($content)
+{
     $existing = [];
     if (preg_match_all('~<!-- wp:embed (\{.*?\}) -->~s', $content, $embeds)) {
         foreach ($embeds[1] as $serialized) {
@@ -166,7 +175,8 @@ function pmir_embed_youtube_links($content) {
     return $replaced === null ? $content : $replaced;
 }
 
-function pmir_image_block($attachment, $alt) {
+function pmir_image_block($attachment, $alt)
+{
     $id = (int) ($attachment['id'] ?? 0);
     $raw_url = (string) ($attachment['url'] ?? '');
     if ($id <= 0 || !preg_match('~^https?://[^\s]+\z~iu', $raw_url)) {
@@ -180,7 +190,8 @@ function pmir_image_block($attachment, $alt) {
 }
 
 /** Find the links on one line, applying the Python punctuation rules. */
-function pmir_line_links($line) {
+function pmir_line_links($line)
+{
     $pattern = pmir_url_pattern();
     $links = [];
     $count = preg_match_all($pattern, $line, $matches, PREG_OFFSET_CAPTURE);
@@ -221,7 +232,8 @@ function pmir_line_links($line) {
 }
 
 /** Turn one line into HTML links, applying the Python punctuation rules. */
-function pmir_linkify($line, $resolver) {
+function pmir_linkify($line, $resolver)
+{
     $parts = [];
     $cursor = 0;
     foreach (pmir_line_links($line) as $link) {
@@ -246,7 +258,8 @@ function pmir_linkify($line, $resolver) {
     return implode('', $parts);
 }
 
-function pmir_render_tokens($tokens, $resolver) {
+function pmir_render_tokens($tokens, $resolver)
+{
     $parts = [];
     foreach ($tokens as $token) {
         if (is_string($token)) {
@@ -265,14 +278,16 @@ function pmir_render_tokens($tokens, $resolver) {
     return implode('', $parts);
 }
 
-function pmir_default_link_resolver($url) {
+function pmir_default_link_resolver($url)
+{
     if (function_exists('pmir_clean_url')) {
         return [pmir_clean_url($url), $url];
     }
     return [$url, $url];
 }
 
-function pmir_post_title($paragraphs, $prefix = '') {
+function pmir_post_title($paragraphs, $prefix = '')
+{
     if (!$paragraphs) {
         $title = 'LinkedIn post';
     } else {
@@ -308,7 +323,8 @@ function pmir_post_title($paragraphs, $prefix = '') {
     return $prefix . $title;
 }
 
-function pmir_render_post($post, $attachments, $resolver = null, $omit_trailing_people = true) {
+function pmir_render_post($post, $attachments, $resolver = null, $omit_trailing_people = true)
+{
     $image_urns = array_map(static fn($image) => $image['urn'], $post['images']);
     $attachment_urns = array_map(static fn($attachment) => $attachment['urn'], $attachments);
     if ($image_urns !== $attachment_urns) {

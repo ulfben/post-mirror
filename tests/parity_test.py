@@ -3,6 +3,7 @@
 Set LWM_REFERENCE to a checkout of linkedin-wordpress-mirror (or place one at
 reference/). Uses synthetic posts only.
 """
+
 import json
 import os
 import subprocess
@@ -37,9 +38,11 @@ def raw_post(commentary="A post", images=(), **extra):
     if len(images) == 1:
         raw["content"] = {"media": {"id": images[0], "altText": "A [photo] & caption"}}
     elif images:
-        raw["content"] = {"multiImage": {"images": [
-            {"id": image, "altText": f"Photo {index} [x] & y"} for index, image in enumerate(images, 1)
-        ]}}
+        raw["content"] = {
+            "multiImage": {
+                "images": [{"id": image, "altText": f"Photo {index} [x] & y"} for index, image in enumerate(images, 1)]
+            }
+        }
     raw.update(extra)
     return raw
 
@@ -201,7 +204,7 @@ def cases():
 
 def compose(*args, input_text=None):
     return subprocess.run(
-        ["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, input=input_text
+        ["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, input=input_text, check=False
     )
 
 
@@ -211,8 +214,16 @@ def main():
         case["organization"] = ORG
         case["stubs"] = STUBS
     expected = {case["name"]: python_render(case) for case in all_cases}
-    reply = compose("run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/render_post_cli.php",
-                    input_text=json.dumps({"cases": all_cases}))
+    reply = compose(
+        "run",
+        "--rm",
+        "-T",
+        "cli",
+        "wp",
+        "eval-file",
+        "/tests/render_post_cli.php",
+        input_text=json.dumps({"cases": all_cases}),
+    )
     if reply.returncode != 0:
         raise SystemExit(reply.stderr or reply.stdout)
     got = json.loads(reply.stdout)
@@ -223,7 +234,11 @@ def main():
             failed.append((name, expected[name], got.get(name)))
     if failed:
         for name, want, have in failed:
-            print(f"FAIL {name}\nwant: {json.dumps(want, ensure_ascii=False)}\ngot:  {json.dumps(have, ensure_ascii=False)}")
+            print(
+                f"FAIL {name}\n"
+                f"want: {json.dumps(want, ensure_ascii=False)}\n"
+                f"got:  {json.dumps(have, ensure_ascii=False)}"
+            )
         raise SystemExit(1)
     print(f"PASS parity ({len(all_cases)} cases: {', '.join(c['name'] for c in all_cases)})")
 

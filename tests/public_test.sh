@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 # Check from outside that the public address offers three endpoints and no more.
 set -u
-cd "$(dirname "$0")/../lab"; set -a; . ./.env; set +a
+cd "$(dirname "$0")/../lab" || exit
+set -a
+# shellcheck source=/dev/null
+. ./.env
+set +a
 HOST=${1:?public host name}; U=https://$HOST/wp-json/post-mirror/v1; bad=0
 expect() { # wanted status, name, curl arguments
     local want=$1 name=$2 got; shift 2
     got=$(curl -s -m 15 -o /dev/null -w '%{http_code}' --path-as-is "$@")
-    [ "$got" = "$want" ] && echo "ok   $got $name" || { echo "FAIL $got (wanted $want) $name"; bad=1; }
+    if [ "$got" = "$want" ]; then
+        echo "ok   $got $name"
+    else
+        echo "FAIL $got (wanted $want) $name"
+        bad=1
+    fi
 }
 # The token goes through a file descriptor, never the process list.
 auth() { local want=$1 name=$2; shift 2; expect "$want" "$name" -K <(printf 'header = "Authorization: Bearer %s"\n' "$MIRROR_TOKEN") "$@"; }

@@ -1,10 +1,17 @@
 <?php
+
 /**
  * Plugin Name: Post Mirror
+ * Plugin URI: https://github.com/ulfben/post-mirror
  * Description: Receives LinkedIn posts from Make and imports them as Pending Review posts, without a separate server.
  * Version: 0.1.0
+ * Requires at least: 6.9
  * Requires PHP: 8.1
+ * Author: Ulf Benjaminsson
+ * Author URI: https://github.com/ulfben
  * License: MIT
+ * License URI: https://opensource.org/licenses/MIT
+ * Text Domain: post-mirror
  *
  * Speaks the same requests as linkedin-wordpress-mirror's receiver, so the
  * same Make scenarios work with a new address. Work is done in small steps.

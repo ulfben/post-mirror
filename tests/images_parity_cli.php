@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Prepare synthetic posts and apply an images response, for parity with Python.
  * Run with PMIR_PARITY_PAYLOAD set to a JSON object {prepare, images}.
@@ -46,7 +47,7 @@ $image_rows = [];
 foreach ($prepared_urns as $urn) {
     foreach ($wpdb->get_results($wpdb->prepare(
         "SELECT urn, url, expires, alt, unavailable FROM $images WHERE post_urn = %s ORDER BY position",
-        $urn
+        $urn,
     )) as $row) {
         $image_rows[$row->urn] = [
             'url' => $row->url,

@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Image download and Media Library import.
  */
@@ -7,7 +8,10 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-function pmir_valid_download_url($url) {
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+
+function pmir_valid_download_url($url)
+{
     $parts = is_string($url) ? wp_parse_url($url) : false;
     $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
     return $parts && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
@@ -21,7 +25,8 @@ const PMIR_IMAGE_URL_MAX_LIFETIME = 365 * 24 * 60 * 60;
 const PMIR_IMAGE_URL_DEFAULT_LIFETIME = 600;
 
 /** A status value as Python's f-string prints it. */
-function pmir_scalar_text($value) {
+function pmir_scalar_text($value)
+{
     if (is_bool($value)) {
         return $value ? 'True' : 'False';
     }
@@ -44,7 +49,8 @@ function pmir_scalar_text($value) {
 }
 
 /** The status as LinkedIn's reason text prints it. */
-function pmir_image_status_text($status) {
+function pmir_image_status_text($status)
+{
     if ($status === null || $status === false || $status === '' || $status === 0 || $status === 0.0 || $status === []) {
         return 'UNKNOWN';
     }
@@ -53,7 +59,8 @@ function pmir_image_status_text($status) {
 }
 
 /** Convert LinkedIn's millisecond expiry to seconds, or null when invalid. */
-function pmir_image_expiry($value, $now) {
+function pmir_image_expiry($value, $now)
+{
     $now = (int) $now;
     if ($value === null) {
         return $now + PMIR_IMAGE_URL_DEFAULT_LIFETIME;
@@ -72,7 +79,8 @@ function pmir_image_expiry($value, $now) {
 }
 
 /** Whether an image status asks for a later retry rather than blocking the post. */
-function pmir_transient_image_status($status) {
+function pmir_transient_image_status($status)
+{
     if ($status === null) {
         return true;
     }
@@ -99,7 +107,8 @@ function pmir_transient_image_status($status) {
 }
 
 /** Defer every pending post waiting for this image instead of counting a strike. */
-function pmir_defer_transient_image($urn, $status, $now) {
+function pmir_defer_transient_image($urn, $status, $now)
+{
     global $wpdb;
     $reason = 'image: ' . $urn . ' is temporarily unavailable (LinkedIn status '
         . pmir_image_status_text($status) . ')';
@@ -114,18 +123,25 @@ function pmir_defer_transient_image($urn, $status, $now) {
         'image: % is temporarily unavailable (LinkedIn status %',
         $reason,
         (int) $now + 60,
-        (string) $urn
+        (string) $urn,
     ));
 }
 
-function pmir_find($type, $meta) {
+function pmir_find($type, $meta)
+{
     $query = [];
     foreach ($meta as $key => $value) {
         $query[] = ['key' => $key, 'value' => $value];
     }
     $ids = get_posts([
         'post_type' => $type, 'post_status' => $type === 'attachment' ? 'inherit' : ['publish', 'pending', 'draft', 'future', 'private'],
-        'meta_query' => $query, 'fields' => 'ids', 'numberposts' => 5, 'orderby' => 'ID', 'order' => 'ASC',
+        // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Lookup is by the plugin's own source URN on a small set of posts.
+        'meta_query' => $query,
+        'fields' => 'ids',
+        'numberposts' => 5,
+        'orderby' => 'ID',
+        'order' => 'ASC',
+        // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- The importer must find the posts and attachments it created even when other plugins filter queries.
         'suppress_filters' => true,
     ]);
     foreach ($ids as $id) {
@@ -139,7 +155,8 @@ function pmir_find($type, $meta) {
     return 0;
 }
 
-function pmir_import_image($image) {
+function pmir_import_image($image)
+{
     require_once ABSPATH . 'wp-admin/includes/file.php';
     require_once ABSPATH . 'wp-admin/includes/media.php';
     require_once ABSPATH . 'wp-admin/includes/image.php';

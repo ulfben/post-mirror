@@ -7,7 +7,7 @@ download one image, resolve one link, or create the post.
 
 ## Requirements
 
-- WordPress with PHP 8.1 or newer.
+- WordPress 6.9 or newer, with PHP 8.1 or newer.
 - No extra PHP extensions or Composer dependencies beyond WordPress's own
   requirements.
 
@@ -157,39 +157,10 @@ Deleting the plugin removes its options, scheduled event, short-lived admin
 transients and queue tables. Imported posts, attachments and their files are
 left in place.
 
-## Layout
+## Contributing
 
-- `plugin/post-mirror/`: the plugin.
-  - `post-mirror.php`: bootstrap, constants and hook registration.
-  - `includes/schema.php`: tables and stored schema version.
-  - `includes/text.php`, `model.php`, `render.php`: LinkedIn text rules and
-    rendering.
-  - `includes/links.php`: shortened link resolution and public-address checks.
-  - `includes/media.php`: image download and Media Library import.
-  - `includes/post.php`: creating the WordPress post.
-  - `includes/queue.php`: saved steps, the worker and health reporting.
-  - `includes/rest.php`: REST endpoints and authentication.
-  - `includes/admin.php`: settings, status page and administrative actions.
-  - `uninstall.php`: removal of options, transients, cron and queue tables.
-- `lab/`: a small WordPress with shared-host limits for local testing.
-  `bash lab/setup.sh` starts it and writes generated secrets to `lab/.env`.
-  Set `SITE_HOST`, `BIND_IP`, `LAB_PORT`, `LAB_TUNNEL_PORT` or
-  `COMPOSE_PROJECT_NAME` to run it somewhere else.
-- `tests/`: the automated checks. `tests/poc_test.py` drives the site as Make
-  would: run a scenario by name, for example
-  `python3 tests/poc_test.py contract parity expired bulk killed noloopback quiet`.
-  `parity` needs `linkedin-wordpress-mirror` in `reference/` or
-  `LWM_REFERENCE` pointing at a checkout. The other Python files cover text
-  parity, links, link steps, reshares, work notices, schema upgrades, the admin
-  page and uninstall.
-
-## Development checks
-
-The plugin's security sniffs (escaping, nonces, validated input, safe redirects
-and prepared SQL) pass the WordPress coding standard in a container:
-
-```sh
-phpcs --standard=WordPress \
-  --sniffs=WordPress.Security.EscapeOutput,WordPress.Security.NonceVerification,WordPress.Security.ValidatedSanitizedInput,WordPress.Security.SafeRedirect,WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders \
-  plugin/post-mirror
-```
+The [contributing guide](CONTRIBUTING.md) covers the development setup, the
+formatting hook, every check and the test matrix. [SECURITY.md](SECURITY.md)
+explains how to report a vulnerability. The [roadmap](docs/roadmap.md) says
+where the project is going. Setting it up with an AI assistant? Point it to
+[AGENTS.md](AGENTS.md).

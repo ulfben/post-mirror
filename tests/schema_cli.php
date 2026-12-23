@@ -1,29 +1,34 @@
 <?php
+
 /**
  * Schema upgrades from the original and previous tables preserve stored jobs.
  * Run with `wp eval-file /tests/schema_cli.php`.
  */
 
 $GLOBALS['pmir_checks'] = 0;
-function pmir_check($condition, $message) {
+function pmir_check($condition, $message)
+{
     $GLOBALS['pmir_checks']++;
     if (!$condition) {
         fwrite(STDERR, "FAIL: $message\n");
         exit(1);
     }
 }
-function pmir_check_same($actual, $expected, $message) {
+function pmir_check_same($actual, $expected, $message)
+{
     if ($actual !== $expected) {
         fwrite(STDERR, "FAIL: $message\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
         exit(1);
     }
     pmir_check(true, $message);
 }
-function pmir_schema_columns($table) {
+function pmir_schema_columns($table)
+{
     global $wpdb;
     return $wpdb->get_col("SHOW COLUMNS FROM $table");
 }
-function pmir_schema_drop_tables($prefix) {
+function pmir_schema_drop_tables($prefix)
+{
     global $wpdb;
     foreach (['jobs', 'images', 'links', 'seen_posts'] as $name) {
         $table = $prefix . 'pmir_' . $name;

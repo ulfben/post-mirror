@@ -1,6 +1,12 @@
 .env
 __pycache__/
 reference
+dist/
+.venv/
+.ruff_cache/
+.mypy_cache/
+.php-cs-fixer.cache
+vendor/
 lab/.generated/
 lab/tunnel.yaml
 lab/tunnel-credentials.json

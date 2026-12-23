@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Create the WordPress post from a stored job.
  */
@@ -7,7 +8,10 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-function pmir_create_post($job) {
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+
+function pmir_create_post($job)
+{
     global $wpdb;
     $existing = pmir_find('post', ['_linkedin_mirror_source' => $job->urn]);
     if ($existing && (get_post_status($existing) !== 'draft' || get_post_meta($existing, '_linkedin_mirror_complete', true) === '1')) {
@@ -30,7 +34,8 @@ function pmir_create_post($job) {
         throw new PmirPermanentImportException(pmir_skip_reason($raw, $organization)); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     $rows = $wpdb->get_results($wpdb->prepare(
-        "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s ORDER BY position", $job->urn
+        "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s ORDER BY position",
+        $job->urn,
     ));
     if (count($post['images']) !== count($rows)) {
         throw new RuntimeException('Imported images are incomplete or out of order');
@@ -54,7 +59,7 @@ function pmir_create_post($job) {
     $link_map = [];
     $link_rows = $wpdb->get_results($wpdb->prepare(
         "SELECT url, destination, label FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s ORDER BY position",
-        $job->urn
+        $job->urn,
     ));
     foreach ($link_rows as $row) {
         $link_map[(string) $row->url] = [(string) $row->destination, (string) $row->label];

@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Saved work steps, the worker, and health reporting.
  */
@@ -7,7 +8,10 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-function pmir_record_seen($outcome, $entries, $now) {
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+
+function pmir_record_seen($outcome, $entries, $now)
+{
     global $wpdb;
     foreach ($entries as $entry) {
         $wpdb->query($wpdb->prepare(
@@ -19,23 +23,26 @@ function pmir_record_seen($outcome, $entries, $now) {
             (string) $outcome,
             (string) $entry['reason'],
             (int) $now,
-            (int) $now
+            (int) $now,
         ));
     }
 }
 
 /** Record when a pending job first has all images, links and text in place. */
-function pmir_mark_ready_if_done($urn) {
+function pmir_mark_ready_if_done($urn)
+{
     global $wpdb;
     $jobs = pmir_table('jobs');
     $job = $wpdb->get_row($wpdb->prepare(
-        "SELECT links_ready, ready_at FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s AND state = 'pending'", $urn
+        "SELECT links_ready, ready_at FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s AND state = 'pending'",
+        $urn,
     ));
     if (!$job || !(int) $job->links_ready || (int) $job->ready_at > 0) {
         return true;
     }
     $waiting = (int) $wpdb->get_var($wpdb->prepare(
-        "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL", $urn
+        "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL",
+        $urn,
     ));
     if ($waiting > 0) {
         return true;
@@ -43,12 +50,14 @@ function pmir_mark_ready_if_done($urn) {
     return $wpdb->update($jobs, ['ready_at' => time()], ['urn' => $urn, 'state' => 'pending', 'ready_at' => 0]) !== false;
 }
 
-function pmir_iso_time($timestamp) {
+function pmir_iso_time($timestamp)
+{
     return gmdate('c', (int) $timestamp);
 }
 
 /** What an administrator needs to know about stalled or failed work. */
-function pmir_health() {
+function pmir_health()
+{
     global $wpdb;
     $now = time();
     $failed = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_jobs WHERE state = 'failed'");
@@ -63,7 +72,7 @@ function pmir_health() {
            AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL)",
         $threshold,
         $last_run_at,
-        $last_run_at
+        $last_run_at,
     ));
     $oldest_ready = (int) $wpdb->get_var($wpdb->prepare(
         "SELECT MIN(j.ready_at) FROM {$wpdb->prefix}pmir_jobs j
@@ -72,7 +81,7 @@ function pmir_health() {
            AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL)",
         $threshold,
         $last_run_at,
-        $last_run_at
+        $last_run_at,
     ));
     $messages = [];
     $setup = pmir_setup_message();
@@ -101,7 +110,8 @@ function pmir_health() {
 }
 
 /** Ask for a worker; on a Make request, do the work here if the site cannot reach itself. */
-function pmir_kick($wait = false) {
+function pmir_kick($wait = false)
+{
     update_option('pmir_last_asked', time(), false);
     // Behind a proxy, rest_url() takes https from the visitor's request even
     // when the site itself only answers on http. Use the configured scheme.
@@ -110,6 +120,7 @@ function pmir_kick($wait = false) {
         'timeout' => $wait ? 1 : 0.5,
         'blocking' => $wait,
         'redirection' => 0,
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
         'sslverify' => apply_filters('https_local_ssl_verify', false),
         'headers' => ['X-Pmir-Worker' => (string) get_option('pmir_worker_key')],
     ]);
@@ -123,22 +134,25 @@ function pmir_kick($wait = false) {
     return $response;
 }
 
-function pmir_next_job() {
+function pmir_next_job()
+{
     global $wpdb;
     return $wpdb->get_row($wpdb->prepare(
         "SELECT * FROM {$wpdb->prefix}pmir_jobs j WHERE j.state = 'pending' AND j.retry_at <= %d AND NOT EXISTS (
             SELECT 1 FROM {$wpdb->prefix}pmir_images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL
               AND (i.url IS NULL OR i.expires <= %d)
          ) ORDER BY j.published_ms, j.urn LIMIT 1",
-        time(), time() + 5
+        time(),
+        time() + 5,
     ));
 }
 
-function pmir_work() {
+function pmir_work()
+{
     global $wpdb;
     ignore_user_abort(true);
     // MySQL drops this lock with the connection, so a killed worker can't hold it.
-    $lock = 'pmir_' . md5(DB_NAME . $wpdb->prefix);
+    $lock = 'pmir_' . md5($wpdb->dbname . $wpdb->prefix);
     if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock))) {
         return;
     }
@@ -166,7 +180,8 @@ function pmir_work() {
 }
 
 /** Resolve one saved link step for a post, updating the stored label and destination. */
-function pmir_resolve_next_link($job) {
+function pmir_resolve_next_link($job)
+{
     global $wpdb;
     $jobs = pmir_table('jobs');
     $links = pmir_table('links');
@@ -184,7 +199,7 @@ function pmir_resolve_next_link($job) {
     if ($spent_ms >= $budget_ms) {
         $wpdb->query($wpdb->prepare(
             "UPDATE {$wpdb->prefix}pmir_links SET destination = url, label = url, resolved = 1 WHERE post_urn = %s AND resolved = 0",
-            $job->urn
+            $job->urn,
         ));
         $wpdb->update($jobs, ['links_ready' => 1, 'links_started_ms' => 0], ['urn' => $job->urn]);
         pmir_mark_ready_if_done($job->urn);
@@ -192,7 +207,7 @@ function pmir_resolve_next_link($job) {
     }
     $row = $wpdb->get_row($wpdb->prepare(
         "SELECT * FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s AND resolved = 0 ORDER BY position LIMIT 1",
-        $job->urn
+        $job->urn,
     ));
     if (!$row) {
         $wpdb->update($jobs, ['links_ready' => 1, 'links_started_ms' => 0], ['urn' => $job->urn]);
@@ -222,7 +237,7 @@ function pmir_resolve_next_link($job) {
     ], ['urn' => $job->urn]);
     $pending = (int) $wpdb->get_var($wpdb->prepare(
         "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s AND resolved = 0",
-        $job->urn
+        $job->urn,
     ));
     if ($pending === 0) {
         $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
@@ -231,7 +246,8 @@ function pmir_resolve_next_link($job) {
 }
 
 /** Import one image, resolve one link, or create the post when all its work is in place. */
-function pmir_step($job) {
+function pmir_step($job)
+{
     global $wpdb;
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
@@ -249,13 +265,16 @@ function pmir_step($job) {
     try {
         $image = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL ORDER BY position LIMIT 1",
-            $job->urn
+            $job->urn,
         ));
         $done = ['attempts' => 0, 'retry_at' => 0, 'error' => null, 'state' => 'pending'];
         if ($image) {
             $id = pmir_import_image($image);
-            $wpdb->update($images, ['attachment_id' => $id, 'url' => null, 'expires' => null],
-                ['post_urn' => $image->post_urn, 'position' => $image->position]);
+            $wpdb->update(
+                $images,
+                ['attachment_id' => $id, 'url' => null, 'expires' => null],
+                ['post_urn' => $image->post_urn, 'position' => $image->position],
+            );
         } elseif (!(int) $job->links_ready) {
             pmir_resolve_next_link($job);
         } else {
@@ -278,7 +297,7 @@ function pmir_step($job) {
             $wpdb->query($wpdb->prepare(
                 "UPDATE {$wpdb->prefix}pmir_images SET url = NULL, expires = NULL
                  WHERE post_urn = %s AND attachment_id IS NULL",
-                $image->post_urn
+                $image->post_urn,
             ));
         }
         $message = preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());

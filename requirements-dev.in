@@ -1,0 +1,4 @@
+actionlint-py
+mypy
+ruff
+shellcheck-py

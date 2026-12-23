@@ -1,0 +1,55 @@
+# The same test site behind nginx and PHP-FPM. The PHP-FPM container shares
+# nginx's network namespace, so the site can still call itself at SITE_HOST.
+name: ${COMPOSE_PROJECT_NAME:-post-mirror}
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes: [db:/var/lib/mysql]
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 3s
+      retries: 40
+  nginx:
+    image: nginx:1.27-alpine
+    networks:
+      default:
+        aliases: ["${SITE_HOST}"]
+      public: {}
+    ports: ["${BIND_IP}:${LAB_PORT}:${LAB_PORT}"]
+    volumes:
+      - wp:/var/www/html:ro
+      - ./.generated/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+  web:
+    image: ${WEB_IMAGE:-wordpress:php8.3-fpm}
+    depends_on: {db: {condition: service_healthy}, nginx: {condition: service_started}}
+    environment: &wp
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_DB_NAME: wordpress
+    network_mode: "service:nginx"
+    mem_limit: 768m
+    volumes:
+      - wp:/var/www/html
+      - ../plugin/post-mirror:/var/www/html/wp-content/plugins/post-mirror:ro
+      - ./mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ./shared-host.ini:/usr/local/etc/php/conf.d/zz-shared-host.ini:ro
+  cli:
+    image: ${CLI_IMAGE:-wordpress:cli-php8.3}
+    profiles: [tools]
+    user: "33:33"
+    environment:
+      <<: *wp
+      HOME: /tmp
+    volumes:
+      - wp:/var/www/html
+      - ../plugin/post-mirror:/var/www/html/wp-content/plugins/post-mirror:ro
+      - ./mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ../tests:/tests:ro
+networks: {default: {}, public: {}}
+volumes: {db: {}, wp: {}}
