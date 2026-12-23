@@ -265,6 +265,27 @@ def run_pin_checks():
     print(f"PASS dns pinning ({summary['checks']} checks)")
 
 
+def run_without_mbstring():
+    """Numeric character references decode on a host without the mbstring extension."""
+    result = compose(
+        "run",
+        "--rm",
+        "-T",
+        "cli",
+        "php",
+        "-d",
+        "disable_functions=mb_chr",
+        "-r",
+        "define('ABSPATH', '/var/www/html/');"
+        "require '/var/www/html/wp-content/plugins/post-mirror/includes/links.php';"
+        "echo pmir_html_unescape('&#x41;&#x1F600;&#128512;');",
+    )
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    assert result.stdout == "A\U0001f600\U0001f600", repr(result.stdout)
+    print("PASS html unescape without mbstring")
+
+
 def test_html_parity():
     sys.path.insert(0, str(REFERENCE))
     from linkedin_mirror.links import Interstitial
@@ -348,6 +369,7 @@ def test_html_parity():
 def main():
     run_php_unit()
     run_pin_checks()
+    run_without_mbstring()
     test_html_parity()
 
 

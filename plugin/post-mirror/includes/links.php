@@ -175,7 +175,7 @@ function pmir_html_unescape($text)
                     || ($number & 0xFFFF) === 0xFFFE || ($number & 0xFFFF) === 0xFFFF) {
                     return '';
                 }
-                return (string) mb_chr($number, 'UTF-8');
+                return html_entity_decode('&#' . $number . ';', ENT_QUOTES | ENT_HTML5, 'UTF-8');
             }
             $semicolon = substr($value, -1) === ';';
             $name = $semicolon ? substr($value, 0, -1) : $value;
