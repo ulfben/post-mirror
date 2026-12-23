@@ -8,6 +8,7 @@ linkedin-wordpress-mirror with parity.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -253,6 +254,11 @@ def check_posts(numbers, images):
     return found
 
 
+def canonical_entities(text):
+    """WordPress 6.9 pads numeric references; later versions keep them short."""
+    return re.sub(r"&#0*(\d+);", lambda match: f"&#{int(match.group(1))};", text)
+
+
 def contract():
     track(1, 2, 3)
     assert call("status", token="x" * 64)[0] == 401
@@ -284,7 +290,7 @@ def contract():
     print(p["content"])
     c = p["content"]
     assert "[gallery" not in c and "<script" not in c and "#world" in c and "#GameDev" in c and "åäö 🎮" in c
-    assert '<a href="https://www.linkedin.com/company/99/">Uni &#91;X&#93;</a>' in c
+    assert '<a href="https://www.linkedin.com/company/99/">Uni &#91;X&#93;</a>' in canonical_entities(c)
 
 
 def parity():
