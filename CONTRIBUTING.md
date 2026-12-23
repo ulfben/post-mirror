@@ -68,6 +68,14 @@ bash scripts/check_plugin.sh
 The tests use synthetic LinkedIn data. They need no accounts, tokens or
 network access to LinkedIn.
 
+The parity tests compare the plugin with `linkedin-wordpress-mirror` at tag
+`v1.0.0`. Clone it once:
+
+```sh
+git clone --depth 1 --branch v1.0.0 https://github.com/ulfben/linkedin-wordpress-mirror.git /tmp/lwm-reference
+export LWM_REFERENCE=/tmp/lwm-reference
+```
+
 `scripts/ci_run.sh` starts a fresh WordPress and MariaDB for one combination
 and removes them afterwards. `scripts/run_tests.sh` runs one group of tests:
 
@@ -82,14 +90,6 @@ reshares, schema and uninstall), `web` (admin and work pages, then the fast
 import scenarios), `bulk` (three posts with 21 images), `killed` (workers
 killed during an import) and `import` (the `contract` and `expired` scenarios
 alone, for a quick check). `all` runs `unit`, `web`, `bulk` and `killed`.
-
-The parity tests compare the plugin with `linkedin-wordpress-mirror` at tag
-`v1.0.0`. Locally:
-
-```sh
-git clone --depth 1 --branch v1.0.0 https://github.com/ulfben/linkedin-wordpress-mirror.git /tmp/lwm-reference
-export LWM_REFERENCE=/tmp/lwm-reference
-```
 
 `scripts/select_wordpress.py` chooses the WordPress release. `latest` is the
 newest stable release, `6.9` is the oldest supported line, and `coming` is the
