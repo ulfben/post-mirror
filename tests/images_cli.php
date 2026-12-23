@@ -57,7 +57,8 @@ $test_urns = [
     'urn:li:share:6807', 'urn:li:share:6808', 'urn:li:share:6809',
     'urn:li:share:6810', 'urn:li:share:6811', 'urn:li:share:6812',
     'urn:li:share:6813', 'urn:li:share:6814', 'urn:li:share:6815',
-    'urn:li:share:6816', 'urn:li:share:6817',
+    'urn:li:share:6816', 'urn:li:share:6817', 'urn:li:share:6818',
+    'urn:li:share:6819',
 ];
 register_shutdown_function(function () use ($test_urns) {
     global $wpdb;
@@ -203,6 +204,29 @@ $reply = pmir_images_post(['results' => [$image_6817 => [
 ]]]);
 pmir_check_same($reply['supplied_references'], 0, 'an image URL outside the LinkedIn CDN is refused');
 pmir_check_same($reply['rejected'][0]['reason'], 'Image download URL is invalid or expired', 'a non-CDN image URL uses the Python reason');
+
+// One image used by two pending posts clears the wait and error for both.
+$shared_image = 'urn:li:image:Z6818-1';
+pmir_images_seed('urn:li:share:6818', $shared_image);
+pmir_images_seed('urn:li:share:6819', $shared_image);
+$reply = pmir_images_post(['results' => [$shared_image => ['id' => $shared_image, 'status' => 503]]]);
+foreach (['urn:li:share:6818', 'urn:li:share:6819'] as $shared_post) {
+    $job = pmir_images_job($shared_post);
+    pmir_check(strpos((string) $job->error, 'temporarily unavailable') !== false, "shared image defers $shared_post");
+    pmir_check((int) $job->retry_at > time() + 30, "shared image sets retry_at for $shared_post");
+}
+$reply = pmir_images_post(['results' => [$shared_image => [
+    'id' => $shared_image, 'status' => 'AVAILABLE',
+    'downloadUrl' => 'https://fake.licdn.com/shared/photo',
+    'downloadUrlExpiresAt' => (time() + 3600) * 1000,
+]]]);
+pmir_check_same($reply['supplied_references'], 2, 'one AVAILABLE answer supplies both posts');
+foreach (['urn:li:share:6818', 'urn:li:share:6819'] as $shared_post) {
+    $job = pmir_images_job($shared_post);
+    pmir_check_same((int) $job->retry_at, 0, "shared image clears retry_at for $shared_post");
+    pmir_check_same($job->error, null, "shared image clears error for $shared_post");
+    pmir_check_same(pmir_images_row($shared_post)->url, 'https://fake.licdn.com/shared/photo', "shared image stores the URL for $shared_post");
+}
 
 // Malformed error and result maps are refused like parse_images().
 $bad = pmir_images_post(['results' => [], 'errors' => 'not-a-map']);
