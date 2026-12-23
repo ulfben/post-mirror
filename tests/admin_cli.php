@@ -49,7 +49,7 @@ wp_set_current_user($user_id);
 $jobs = pmir_table('jobs');
 $images = pmir_table('images');
 $seen = pmir_table('seen_posts');
-$test_urns = ['urn:li:share:6501', 'urn:li:share:6502', 'urn:li:share:6503', 'urn:li:share:6504', 'urn:li:share:6505', 'urn:li:share:6506', 'urn:li:share:6598', 'urn:li:share:6599'];
+$test_urns = ['urn:li:share:6501', 'urn:li:share:6502', 'urn:li:share:6503', 'urn:li:share:6504', 'urn:li:share:6505', 'urn:li:share:6506', 'urn:li:share:6507', 'urn:li:share:6508', 'urn:li:share:6598', 'urn:li:share:6599'];
 foreach ($test_urns as $urn) {
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($images, ['post_urn' => $urn]);
@@ -351,6 +351,65 @@ pmir_check_same(pmir_find('post', ['_linkedin_mirror_source' => 'urn:li:share:65
 update_option('pmir_author', 1);
 $post_author_id = pmir_create_post($job_author);
 pmir_check($post_author_id > 0 && (int) get_post_field('post_author', $post_author_id) === 1, 'a retry with a valid author creates the post');
+
+// A category or tag failure leaves the draft unfinished, and a retry applies the terms.
+$fail_term_order = false;
+$term_query_filter = function ($query) use (&$fail_term_order) {
+    if ($fail_term_order && stripos($query, 'term_order') !== false && stripos($query, 'INSERT INTO') !== false) {
+        return false;
+    }
+    return $query;
+};
+add_filter('query', $term_query_filter);
+
+foreach ([
+    ['urn:li:share:6507', 'category', (int) $import_category['term_id'], 'Could not set the post category'],
+    ['urn:li:share:6508', 'post_tag', (int) $import_tag['term_id'], 'Could not set the post tag'],
+] as [$term_urn, $taxonomy, $term_id, $error_text]) {
+    update_option('pmir_category', $taxonomy === 'category' ? $term_id : 0);
+    update_option('pmir_tag', $taxonomy === 'post_tag' ? $term_id : 0);
+    $term_payload = wp_json_encode([
+        'id' => $term_urn,
+        'author' => 'urn:li:organization:123456',
+        'visibility' => 'PUBLIC',
+        'lifecycleState' => 'PUBLISHED',
+        'publishedAt' => 1600000065070,
+        'commentary' => "Term retry test\n\nBody.",
+        'content' => [],
+    ]);
+    $wpdb->insert($jobs, ['urn' => $term_urn, 'payload' => $term_payload, 'published_ms' => 1600000065070, 'state' => 'pending', 'links_ready' => 1]);
+    $term_job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $term_urn));
+    $taxonomy_object = get_taxonomy($taxonomy);
+    $saved_sort = $taxonomy_object->sort ?? null;
+    $taxonomy_object->sort = true;
+    $fail_term_order = true;
+    $term_error = '';
+    try {
+        pmir_create_post($term_job);
+    } catch (RuntimeException $e) {
+        $term_error = $e->getMessage();
+    } finally {
+        $fail_term_order = false;
+        $taxonomy_object->sort = $saved_sort;
+    }
+    pmir_check(strpos($term_error, $error_text) !== false, "$taxonomy failure throws a retryable error");
+    $term_post = pmir_find('post', ['_linkedin_mirror_source' => $term_urn]);
+    pmir_check($term_post > 0, "$taxonomy failure leaves a draft for retry");
+    pmir_check_same(get_post_status($term_post), 'draft', "$taxonomy failure leaves the post as a draft");
+    pmir_check_same(get_post_meta($term_post, '_linkedin_mirror_complete', true), '', "$taxonomy failure does not mark the post complete");
+    $retried = pmir_create_post($term_job);
+    pmir_check_same($retried, $term_post, "$taxonomy retry reuses the unfinished draft");
+    pmir_check_same(get_post_status($retried), 'pending', "$taxonomy retry moves the post to pending");
+    pmir_check_same(get_post_meta($retried, '_linkedin_mirror_complete', true), '1', "$taxonomy retry marks the post complete");
+    if ($taxonomy === 'category') {
+        pmir_check(in_array($term_id, array_map('intval', wp_get_post_categories($retried)), true), 'category retry applies the configured category');
+    } else {
+        pmir_check(in_array($term_id, array_map('intval', wp_get_post_tags($retried, ['fields' => 'ids'])), true), 'tag retry applies the configured tag');
+    }
+}
+remove_filter('query', $term_query_filter);
+update_option('pmir_category', (int) $import_category['term_id']);
+update_option('pmir_tag', (int) $import_tag['term_id']);
 
 // The status page escapes output and carries nonces on every form.
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:6505', 'payload' => null, 'published_ms' => 1, 'state' => 'failed', 'attempts' => 5, 'error' => '<script>alert(1)</script>']);

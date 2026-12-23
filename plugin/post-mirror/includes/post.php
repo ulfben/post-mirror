@@ -90,11 +90,6 @@ function pmir_create_post($job) {
     } else {
         delete_post_thumbnail($id);
     }
-    // Finished and Pending Review in one update, so an unfinished draft is recognisable.
-    $done = wp_update_post(['ID' => $id, 'post_status' => 'pending', 'meta_input' => ['_linkedin_mirror_complete' => '1']], true);
-    if (is_wp_error($done)) {
-        throw new RuntimeException('Could not finish the post: ' . $done->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
-    }
     $category = (int) get_option('pmir_category', 0);
     if ($category > 0 && term_exists($category, 'category')) {
         $set = wp_set_post_categories($id, [$category]);
@@ -108,6 +103,11 @@ function pmir_create_post($job) {
         if (is_wp_error($set)) {
             throw new RuntimeException('Could not set the post tag: ' . $set->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
         }
+    }
+    // Finished and Pending Review in one update, so an unfinished draft is recognisable.
+    $done = wp_update_post(['ID' => $id, 'post_status' => 'pending', 'meta_input' => ['_linkedin_mirror_complete' => '1']], true);
+    if (is_wp_error($done)) {
+        throw new RuntimeException('Could not finish the post: ' . $done->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     return (int) $id;
 }
