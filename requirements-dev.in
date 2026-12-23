@@ -1,5 +1,4 @@
 actionlint-py
 mypy
-pre-commit
 ruff
 shellcheck-py
