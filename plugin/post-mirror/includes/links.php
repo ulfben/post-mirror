@@ -108,56 +108,348 @@ function pmir_is_error_page_title($title) {
     return in_array(mb_strtolower((string) $headline, 'UTF-8'), PMIR_ERROR_PAGE_TITLES, true);
 }
 
+const PMIR_HTML_RAW_ELEMENTS = ['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes'];
+const PMIR_HTML_RCDATA_ELEMENTS = ['textarea', 'title'];
+// Python's html5 table also contains these legacy names without a semicolon.
+const PMIR_HTML_LEGACY_ENTITIES = 'AElig AMP Aacute Acirc Agrave Aring Atilde Auml COPY Ccedil ETH Eacute Ecirc Egrave Euml GT Iacute Icirc Igrave Iuml LT Ntilde Oacute Ocirc Ograve Oslash Otilde Ouml QUOT REG THORN Uacute Ucirc Ugrave Uuml Yacute aacute acirc acute aelig agrave amp aring atilde auml brvbar ccedil cedil cent copy curren deg divide eacute ecirc egrave eth euml frac12 frac14 frac34 gt iacute icirc iexcl igrave iquest iuml laquo lt macr micro middot nbsp not ntilde oacute ocirc ograve ordf ordm oslash otilde ouml para plusmn pound quot raquo reg sect shy sup1 sup2 sup3 szlig thorn times uacute ucirc ugrave uml uuml yacute yen yuml';
+const PMIR_HTML_TAGEND_PATTERN = '~\G[a-zA-Z][^\t\n\r\f />]*[\t\n\r\f /]*(?:(?<=[\'"\t\n\r\f /])[^\t\n\r\f />][^\t\n\r\f /=>]*(?:[\t\n\r\f ]*=[\t\n\r\f ]*(?:\'[^\']*\'|"[^"]*"|(?![\'"])[^>\t\n\r\f ]*))?[\t\n\r\f /]*)*>?~';
+const PMIR_HTML_TAGFIND_PATTERN = '~\G([a-zA-Z][^\t\n\r\f />]*)(?:[\t\n\r\f ]|/(?!>))*~';
+const PMIR_HTML_ATTRFIND_PATTERN = '~\G(?<=[\'"\t\n\r\f /])([^\t\n\r\f />][^\t\n\r\f /=>]*)((?:[\t\n\r\f ]*=[\t\n\r\f ]*(?:\'[^\']*\'|"[^"]*"|(?![\'"])[^>\t\n\r\f ]*))?)(?:[\t\n\r\f ]|/(?!>))*~';
+
+function pmir_html_letter($char) {
+    return ($char >= 'a' && $char <= 'z') || ($char >= 'A' && $char <= 'Z');
+}
+
+/** Python's html.unescape(), including semicolonless legacy entities and invalid numeric refs. */
+function pmir_html_unescape($text) {
+    $text = (string) $text;
+    if (strpos($text, '&') === false) {
+        return $text;
+    }
+    static $legacy = null;
+    if ($legacy === null) {
+        $legacy = [];
+        foreach (explode(' ', PMIR_HTML_LEGACY_ENTITIES) as $name) {
+            $legacy[$name] = html_entity_decode('&' . $name . ';', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+    }
+    $invalid = [
+        0x00 => "\u{FFFD}", 0x0d => "\r",
+        0x80 => "\u{20AC}", 0x81 => "\u{81}", 0x82 => "\u{201A}", 0x83 => "\u{0192}",
+        0x84 => "\u{201E}", 0x85 => "\u{2026}", 0x86 => "\u{2020}", 0x87 => "\u{2021}",
+        0x88 => "\u{02C6}", 0x89 => "\u{2030}", 0x8A => "\u{0160}", 0x8B => "\u{2039}",
+        0x8C => "\u{0152}", 0x8D => "\u{8D}", 0x8E => "\u{017D}", 0x8F => "\u{8F}",
+        0x90 => "\u{90}", 0x91 => "\u{2018}", 0x92 => "\u{2019}", 0x93 => "\u{201C}",
+        0x94 => "\u{201D}", 0x95 => "\u{2022}", 0x96 => "\u{2013}", 0x97 => "\u{2014}",
+        0x98 => "\u{02DC}", 0x99 => "\u{2122}", 0x9A => "\u{0161}", 0x9B => "\u{203A}",
+        0x9C => "\u{0153}", 0x9D => "\u{9D}", 0x9E => "\u{017E}", 0x9F => "\u{0178}",
+    ];
+    return preg_replace_callback(
+        '~&(#[0-9]+;?|#[xX][0-9a-fA-F]+;?|[^\t\n\f <&#;]{1,32};?)~',
+        static function ($match) use ($legacy, $invalid) {
+            $value = $match[1];
+            if ($value[0] === '#') {
+                $digits = rtrim(substr($value, 2), ';');
+                $is_hex = $value[1] === 'x' || $value[1] === 'X';
+                if (strlen($digits) > ($is_hex ? 6 : 7)) {
+                    return "\u{FFFD}";
+                }
+                $number = $is_hex ? hexdec($digits) : (int) substr($value, 1);
+                if (isset($invalid[$number])) {
+                    return $invalid[$number];
+                }
+                if (($number >= 0xD800 && $number <= 0xDFFF) || $number > 0x10FFFF) {
+                    return "\u{FFFD}";
+                }
+                if (($number >= 0x01 && $number <= 0x08) || $number === 0x0B
+                    || ($number >= 0x0E && $number <= 0x1F) || $number === 0x7F
+                    || ($number >= 0xFDD0 && $number <= 0xFDEF)
+                    || ($number & 0xFFFF) === 0xFFFE || ($number & 0xFFFF) === 0xFFFF) {
+                    return '';
+                }
+                $char = mb_chr($number, 'UTF-8');
+                return $char === false ? "\u{FFFD}" : $char;
+            }
+            $semicolon = substr($value, -1) === ';';
+            $name = $semicolon ? substr($value, 0, -1) : $value;
+            if ($semicolon) {
+                $decoded = html_entity_decode('&' . $value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                if ($decoded !== '&' . $value) {
+                    return $decoded;
+                }
+            } elseif (isset($legacy[$name])) {
+                return $legacy[$name];
+            }
+            for ($length = strlen($name) - 1; $length >= 2; $length--) {
+                $prefix = substr($name, 0, $length);
+                if (isset($legacy[$prefix])) {
+                    return $legacy[$prefix] . substr($value, $length);
+                }
+            }
+            return '&' . $value;
+        },
+        $text
+    );
+}
+
 /** Parse attributes from an opening tag into lowercased names with decoded values. */
 function pmir_parse_attributes($raw) {
+    $raw = ' ' . ltrim((string) $raw, "\t\n\r\f /");
     $attributes = [];
-    if (preg_match_all('~([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+)))?~s', (string) $raw, $matches, PREG_SET_ORDER)) {
-        foreach ($matches as $match) {
-            $name = strtolower($match[1]);
-            $value = $match[2] ?? ($match[3] ?? ($match[4] ?? ''));
-            $attributes[$name] = html_entity_decode((string) $value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $position = 1;
+    $length = strlen($raw);
+    while ($position < $length) {
+        if (!preg_match(PMIR_HTML_ATTRFIND_PATTERN, $raw, $match, 0, $position) || $match[0] === '') {
+            break;
         }
+        $name = strtolower($match[1]);
+        $rest = $match[2] ?? '';
+        $value = '';
+        if ($rest !== '') {
+            $equals = strpos($rest, '=');
+            if ($equals !== false) {
+                $value = ltrim(substr($rest, $equals + 1), "\t\n\r\f ");
+                $first = $value[0] ?? '';
+                if ($first === "'" || $first === '"') {
+                    $value = substr($value, 1, -1);
+                }
+                if ($value !== '') {
+                    $value = pmir_html_unescape($value);
+                }
+            }
+        }
+        $attributes[$name] = $value;
+        $position += strlen($match[0]);
     }
     return $attributes;
 }
 
-/** Walk the tags and text of an HTML fragment without a DOM extension. */
-function pmir_html_events($html) {
-    $html = (string) $html;
-    $events = [];
-    $pattern = '~<!--.*?-->|<!\[CDATA\[.*?\]\]>|<![^>]*>|<\s*(/?)\s*([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"\']+|"[^"]*"|\'[^\']*\')*)>~s';
-    $offset = 0;
-    if (preg_match_all($pattern, $html, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
-        foreach ($matches as $match) {
-            $start = $match[0][1];
-            if ($start > $offset) {
-                $events[] = ['type' => 'data', 'text' => substr($html, $offset, $start - $offset)];
-            }
-            $raw = $match[0][0];
-            $offset = $start + strlen($raw);
-            if (strlen($raw) > 1 && ($raw[1] === '!' || $raw[1] === '?')) {
-                continue;
-            }
-            $closing = trim($match[1][0] ?? '') === '/';
-            $name = strtolower($match[2][0] ?? '');
-            $attrs_raw = $match[3][0] ?? '';
-            if ($closing) {
-                $events[] = ['type' => 'end', 'name' => $name];
-            } else {
-                $self_closing = (bool) preg_match('~/\s*\z~', $attrs_raw);
-                $events[] = [
-                    'type' => 'start',
-                    'name' => $name,
-                    'attrs' => pmir_parse_attributes($attrs_raw),
-                    'self_closing' => $self_closing,
-                ];
+/** End of a tag matched like Python's locatetagend, or -1. */
+function pmir_html_locatetag_end($html, $start) {
+    if (!preg_match(PMIR_HTML_TAGEND_PATTERN, $html, $match, 0, $start) || $match[0] === '') {
+        return -1;
+    }
+    return $start + strlen($match[0]);
+}
+
+/** Parse a start tag at $i like HTMLParser.parse_starttag(). */
+function pmir_html_start_tag($html, $i) {
+    $endpos = pmir_html_locatetag_end($html, $i + 1);
+    if ($endpos < 0 || $html[$endpos - 1] !== '>') {
+        return null;
+    }
+    if (!preg_match(PMIR_HTML_TAGFIND_PATTERN, $html, $tag_match, 0, $i + 1)) {
+        return null;
+    }
+    $tag = strtolower($tag_match[1]);
+    $position = $i + 1 + strlen($tag_match[0]);
+    $attributes = [];
+    while ($position < $endpos) {
+        if (!preg_match(PMIR_HTML_ATTRFIND_PATTERN, $html, $match, 0, $position) || $match[0] === '') {
+            break;
+        }
+        $name = strtolower($match[1]);
+        $rest = $match[2] ?? '';
+        $value = '';
+        if ($rest !== '') {
+            $equals = strpos($rest, '=');
+            if ($equals !== false) {
+                $value = ltrim(substr($rest, $equals + 1), "\t\n\r\f ");
+                $first = $value[0] ?? '';
+                if ($first === "'" || $first === '"') {
+                    $value = substr($value, 1, -1);
+                }
+                if ($value !== '') {
+                    $value = pmir_html_unescape($value);
+                }
             }
         }
+        $attributes[$name] = $value;
+        $position += strlen($match[0]);
     }
-    if ($offset < strlen($html)) {
-        $events[] = ['type' => 'data', 'text' => substr($html, $offset)];
+    $end = trim(substr($html, $position, $endpos - $position));
+    if ($end !== '>' && $end !== '/>') {
+        return ['data' => substr($html, $i, $endpos - $i), 'end' => $endpos];
     }
-    return $events;
+    return [
+        'tag' => $tag,
+        'attrs' => $attributes,
+        'self_closing' => $end === '/>',
+        'end' => $endpos,
+    ];
+}
+
+/** Parse an end tag at $i like HTMLParser.parse_endtag(). */
+function pmir_html_end_tag($html, $i) {
+    $gt = strpos($html, '>', $i + 2);
+    if ($gt === false) {
+        return null;
+    }
+    $after_slash = $html[$i + 2] ?? '';
+    if (!pmir_html_letter($after_slash)) {
+        if ($after_slash === '>') {
+            return ['ignored_until' => $i + 3];
+        }
+        return ['ignored_until' => $gt + 1];
+    }
+    $end = pmir_html_locatetag_end($html, $i + 2);
+    if ($end < 0 || $html[$end - 1] !== '>') {
+        return null;
+    }
+    $position = $i + 2;
+    $length = strlen($html);
+    $name_end = $position + 1;
+    while ($name_end < $length && strpos("\t\n\r\f />", $html[$name_end]) === false) {
+        $name_end++;
+    }
+    return ['name' => strtolower(substr($html, $position, $name_end - $position)), 'end' => $end];
+}
+
+function pmir_html_comment_end($html, $i) {
+    $position = $i + 4;
+    $length = strlen($html);
+    $search = $position;
+    while (($p = strpos($html, '--', $search)) !== false) {
+        $q = $p + 2;
+        if (($html[$q] ?? '') === '!') {
+            $q++;
+        }
+        if (($html[$q] ?? '') === '>') {
+            return $q + 1;
+        }
+        $search = $p + 1;
+    }
+    $abrupt = preg_match('~\G-?>~', $html, $match, 0, $position);
+    return $abrupt ? $position + strlen($match[0]) : -1;
+}
+
+function pmir_html_decl_end($html, $i) {
+    if (substr($html, $i, 9) === '<![CDATA[') {
+        $end = strpos($html, ']]>', $i + 9);
+        return $end === false ? -1 : $end + 3;
+    }
+    if (strncasecmp(substr($html, $i, 9), '<!doctype', 9) === 0) {
+        $end = strpos($html, '>', $i + 9);
+        return $end === false ? -1 : $end + 1;
+    }
+    if (substr($html, $i, 3) === '<![') {
+        $end = strpos($html, '>', $i + 3);
+        return $end === false ? -1 : $end + 1;
+    }
+    $end = strpos($html, '>', $i + 2);
+    return $end === false ? -1 : $end + 1;
+}
+
+/** Walk the tags and text of an HTML fragment like Python's HTMLParser. */
+function pmir_html_events($html) {
+    $html = (string) $html;
+    $length = strlen($html);
+    $i = 0;
+    $cdata = null;
+    $escapable = false;
+    while ($i < $length) {
+        if ($cdata !== null) {
+            if ($cdata === 'plaintext') {
+                yield ['type' => 'data', 'text' => substr($html, $i)];
+                break;
+            }
+            $found = false;
+            $search = $i;
+            $needle = '</' . $cdata;
+            while (($p = stripos($html, $needle, $search)) !== false) {
+                $after = $p + strlen($needle);
+                $next = $html[$after] ?? '';
+                if ($next !== '' && strpos("\t\n\r\f />", $next) !== false) {
+                    $found = true;
+                    break;
+                }
+                $search = $p + 2;
+            }
+            if (!$found) {
+                $text = substr($html, $i);
+                yield ['type' => 'data', 'text' => $escapable ? pmir_html_unescape($text) : $text];
+                break;
+            }
+            if ($p > $i) {
+                $text = substr($html, $i, $p - $i);
+                yield ['type' => 'data', 'text' => $escapable ? pmir_html_unescape($text) : $text];
+            }
+            $end = pmir_html_end_tag($html, $p);
+            if ($end === null || !isset($end['name'])) {
+                break;
+            }
+            yield ['type' => 'end', 'name' => $end['name']];
+            $cdata = null;
+            $escapable = false;
+            $i = $end['end'];
+            continue;
+        }
+        $lt = strpos($html, '<', $i);
+        if ($lt === false) {
+            yield ['type' => 'data', 'text' => pmir_html_unescape(substr($html, $i))];
+            break;
+        }
+        if ($lt > $i) {
+            yield ['type' => 'data', 'text' => pmir_html_unescape(substr($html, $i, $lt - $i))];
+        }
+        $i = $lt;
+        $next = $html[$i + 1] ?? '';
+        if (pmir_html_letter($next)) {
+            $tag = pmir_html_start_tag($html, $i);
+            if ($tag === null) {
+                break;
+            }
+            if (isset($tag['data'])) {
+                yield ['type' => 'data', 'text' => $tag['data']];
+                $i = $tag['end'];
+                continue;
+            }
+            yield ['type' => 'start', 'name' => $tag['tag'], 'attrs' => $tag['attrs']];
+            if ($tag['self_closing']) {
+                yield ['type' => 'end', 'name' => $tag['tag']];
+            } elseif (in_array($tag['tag'], PMIR_HTML_RAW_ELEMENTS, true) || $tag['tag'] === 'plaintext') {
+                $cdata = $tag['tag'];
+                $escapable = false;
+            } elseif (in_array($tag['tag'], PMIR_HTML_RCDATA_ELEMENTS, true)) {
+                $cdata = $tag['tag'];
+                $escapable = true;
+            }
+            $i = $tag['end'];
+        } elseif ($next === '/') {
+            $end = pmir_html_end_tag($html, $i);
+            if ($end === null) {
+                if ($i + 2 === $length) {
+                    yield ['type' => 'data', 'text' => '</'];
+                }
+                break;
+            }
+            if (isset($end['name'])) {
+                yield ['type' => 'end', 'name' => $end['name']];
+            }
+            $i = $end['end'] ?? $end['ignored_until'];
+        } elseif (substr($html, $i, 4) === '<!--') {
+            $end = pmir_html_comment_end($html, $i);
+            if ($end < 0) {
+                break;
+            }
+            $i = $end;
+        } elseif ($next === '?') {
+            $end = strpos($html, '>', $i + 2);
+            if ($end === false) {
+                break;
+            }
+            $i = $end + 1;
+        } elseif ($next === '!') {
+            $end = pmir_html_decl_end($html, $i);
+            if ($end < 0) {
+                break;
+            }
+            $i = $end;
+        } else {
+            yield ['type' => 'data', 'text' => '<'];
+            $i++;
+        }
+    }
 }
 
 /** The page headline: first h1, then og:title, then title. */
@@ -170,14 +462,11 @@ function pmir_page_headline($html) {
     foreach (pmir_html_events($html) as $event) {
         if ($event['type'] === 'start') {
             $name = $event['name'];
-            if ($name === 'meta' && strtolower($event['attrs']['property'] ?? '') === 'og:title') {
-                $social_title = $event['attrs']['content'] ?? '';
+            if ($name === 'meta' && strtolower((string) ($event['attrs']['property'] ?? '')) === 'og:title') {
+                $social_title = (string) ($event['attrs']['content'] ?? '');
             } elseif (in_array($name, ['h1', 'title'], true) && $active === null) {
                 $active = $name;
                 $text = [];
-                if (!empty($event['self_closing'])) {
-                    $active = null;
-                }
             }
         } elseif ($event['type'] === 'data') {
             if ($active !== null) {
@@ -185,7 +474,7 @@ function pmir_page_headline($html) {
             }
         } elseif ($event['type'] === 'end') {
             if ($event['name'] === $active) {
-                $value = pmir_trim(html_entity_decode(implode('', $text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                $value = pmir_trim(implode('', $text));
                 if ($event['name'] === 'h1' && $heading === '') {
                     $heading = $value;
                 } elseif ($event['name'] === 'title') {
@@ -217,8 +506,8 @@ function pmir_interstitial_target($html) {
         if ($event['name'] === 'a' && ($attrs['data-tracking-control-name'] ?? '') === 'external_url_click') {
             $destination = $attrs['href'] ?? null;
         }
-        if ($event['name'] === 'meta' && strtolower($attrs['http-equiv'] ?? '') === 'refresh') {
-            if (preg_match('~(*UCP)\burl\s*=\s*(.+)$~iu', $attrs['content'] ?? '', $match)) {
+        if ($event['name'] === 'meta' && strtolower((string) ($attrs['http-equiv'] ?? '')) === 'refresh') {
+            if (preg_match('~(*UCP)\burl\s*=\s*(.+)~iu', (string) ($attrs['content'] ?? ''), $match)) {
                 $refresh = trim($match[1], " '\"");
             }
         }

@@ -98,8 +98,27 @@ pmir_check(pmir_is_error_page_title('An error has occurred - Example'), 'error t
 pmir_check(pmir_is_error_page_title('Page not found | Example'), 'page not found title');
 pmir_check(pmir_is_error_page_title('Just a moment...'), 'gate title');
 pmir_check(!pmir_is_error_page_title('Error Handling in Unity'), 'article title mentioning error');
+$parsed_attrs = pmir_parse_attributes(" property='og:title' content='Right' hidden data-x=plain");
+pmir_check_same($parsed_attrs['property'] ?? null, 'og:title', 'single-quoted attribute parses');
+pmir_check_same($parsed_attrs['content'] ?? null, 'Right', 'single-quoted attribute value parses');
+pmir_check_same($parsed_attrs['hidden'] ?? null, '', 'boolean attribute parses as empty');
+pmir_check_same($parsed_attrs['data-x'] ?? null, 'plain', 'unquoted attribute parses');
+pmir_check_same(pmir_page_headline("<meta property='og:title' content='Right'>"), 'Right', 'single-quoted og:title');
+pmir_check_same(pmir_page_headline('<meta property=og:title content=Right>'), 'Right', 'unquoted og:title');
+pmir_check_same(pmir_page_headline('<script>var x = "<h1>Fake</h1>";</script><h1>Real</h1>'), 'Real', 'h1 inside script is not markup');
+pmir_check_same(pmir_page_headline('<style>.x{content:"<h1>Fake</h1>"}</style><title>Real</title>'), 'Real', 'h1 inside style is not markup');
+pmir_check_same(pmir_page_headline('<title>A<script><h1>X</h1></title><h1>Real</h1>'), 'Real', 'title is RCDATA');
+pmir_check_same(pmir_page_headline('<title>A<script><h1>X</h1></title>'), 'A<script><h1>X</h1>', 'RCDATA title keeps markup as text');
+pmir_check_same(pmir_page_headline('<!-- unclosed <h1>Fake</h1> <h1>After</h1>'), '', 'unclosed comment hides the rest');
+pmir_check_same(pmir_page_headline('</3 <h1>Fake</h1>> <title>Real</title>'), 'Real', 'bogus comment hides the rest of its tag');
+pmir_check_same(pmir_page_headline('<h1>Hi</h1'), '', 'cut-off end tag leaves h1 unfinished');
+pmir_check_same(pmir_page_headline('<h1>Hi</h1 foo="bar">'), 'Hi', 'end tag with attributes closes h1');
+pmir_check_same(pmir_page_headline('<h1>1 &lt; 2 &amp;amp; 3</h1>'), '1 < 2 &amp; 3', 'entities decode once');
+pmir_check_same(pmir_page_headline('<h1>&#x41;&#66&#67; &amp</h1>'), 'ABC &', 'semicolonless entities decode like Python');
 pmir_check_same(pmir_interstitial_target('<a href="https://example.test/go?utm_source=x" data-tracking-control-name="external_url_click">Continue</a>'), 'https://example.test/go?utm_source=x', 'interstitial anchor');
+pmir_check_same(pmir_interstitial_target('<a data-tracking-control-name=external_url_click href=https://example.test/unquoted>Go</a>'), 'https://example.test/unquoted', 'unquoted interstitial anchor');
 pmir_check_same(pmir_interstitial_target('<meta http-equiv="refresh" content="0; URL=\'https://example.test/next\'">'), 'https://example.test/next', 'meta refresh');
+pmir_check_same(pmir_interstitial_target('<meta http-equiv="refresh" content="0; url=https://example.test/first' . "\n" . 'second">'), 'https://example.test/first', 'meta refresh stops at a newline');
 pmir_check_same(pmir_interstitial_js_target("<script>window.location.replace('https://example.test/js');</script>"), 'https://example.test/js', 'js location.replace');
 pmir_check_same(pmir_interstitial_js_target("<script>location.href = \"https://example.test/js2\";</script>"), 'https://example.test/js2', 'js location.href');
 

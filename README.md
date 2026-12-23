@@ -105,7 +105,9 @@ Tracking parameters (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`, `mc_cid`,
 scheme. A `lnkd.in` link is expanded by following redirects and LinkedIn's
 interstitial pages one request at a time. The final page's first `<h1>`, then
 `og:title`, then `<title>` becomes the link text; error and access-gate titles
-fall back to the destination address.
+fall back to the destination address. Pages are parsed like the Python
+version's HTML parser, including single-quoted and unquoted attributes, entity
+decoding, comments, raw `<script>`/`<style>` text and cut-off markup.
 
 Each link lookup is saved as its own worker step, so a slow page cannot use up
 a request. A lookup that fails keeps the shortened link and never fails the
