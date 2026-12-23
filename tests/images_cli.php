@@ -105,7 +105,7 @@ foreach ($transient_cases as [$post_urn, $image_urn, $image, $label]) {
 $image_6804 = 'urn:li:image:Z6804-1';
 pmir_images_seed('urn:li:share:6804', $image_6804);
 for ($i = 1; $i <= 4; $i++) {
-    $reply = pmir_images_post(['results' => [], 'errors' => [$image_6804 => ['status' => 404]]]);
+    $reply = pmir_images_post(['results' => (object) [], 'errors' => [$image_6804 => ['status' => 404]]]);
     pmir_check_same($reply['unavailable_images'], 1, "error-map 404 answer $i is counted in unavailable_images");
     pmir_check_same($reply['supplied_references'], 0, "error-map 404 answer $i supplies nothing");
     pmir_check_same($reply['rejected'], [['id' => $image_6804, 'reason' => 'LinkedIn reported status 404']], "error-map 404 answer $i is rejected");
@@ -124,7 +124,7 @@ pmir_check($status['health']['blocked'] >= 1 && $status['health']['messages'] !=
 $image_6805 = 'urn:li:image:Z6805-1';
 pmir_images_seed('urn:li:share:6805', $image_6805);
 for ($i = 1; $i <= 3; $i++) {
-    $reply = pmir_images_post(['results' => [], 'errors' => [$image_6805 => ['status' => 503]]]);
+    $reply = pmir_images_post(['results' => (object) [], 'errors' => [$image_6805 => ['status' => 503]]]);
     pmir_check_same($reply['unavailable_images'], 1, 'error-map 503 is counted in unavailable_images');
     pmir_check_same($reply['rejected'], [['id' => $image_6805, 'reason' => 'LinkedIn reported status 503']], 'error-map 503 rejection names the status');
 }
@@ -136,7 +136,7 @@ pmir_check((int) $job->retry_at > time() + 30, 'error-map 503 sets a retry time'
 
 $image_6806 = 'urn:li:image:Z6806-1';
 pmir_images_seed('urn:li:share:6806', $image_6806);
-$reply = pmir_images_post(['results' => [], 'errors' => [$image_6806 => []]]);
+$reply = pmir_images_post(['results' => (object) [], 'errors' => [$image_6806 => []]]);
 pmir_check_same($reply['rejected'], [['id' => $image_6806, 'reason' => 'LinkedIn image lookup failed']], 'an error without a status says the lookup failed');
 pmir_check_same((int) pmir_images_row('urn:li:share:6806')->unavailable, 0, 'an error without a status is transient');
 pmir_check_same(pmir_images_job('urn:li:share:6806')->state, 'pending', 'an error without a status does not block');
@@ -154,7 +154,7 @@ pmir_check_same((int) pmir_images_row('urn:li:share:6807')->unavailable, 1, 'an 
 
 // An error-map key that is not an image URN is listed but never counts towards an image.
 pmir_images_seed('urn:li:share:6808', 'urn:li:image:Z6808-1');
-$reply = pmir_images_post(['results' => [], 'errors' => ['urn:li:share:6809' => ['status' => 404]]]);
+$reply = pmir_images_post(['results' => (object) [], 'errors' => ['urn:li:share:6809' => ['status' => 404]]]);
 pmir_check_same($reply['unavailable_images'], 1, 'an error-map entry for a non-image URN is still counted in unavailable_images');
 pmir_check_same($reply['rejected'], [['id' => 'urn:li:share:6809', 'reason' => 'LinkedIn reported status 404']], 'a non-image error-map URN is rejected');
 pmir_check_same((int) pmir_images_row('urn:li:share:6808')->unavailable, 0, 'a non-image error-map URN causes no image strike');
@@ -249,7 +249,7 @@ foreach ([[], ['altText' => 'From response']] as $extra) {
 }
 
 // Malformed error and result maps are refused like parse_images().
-$bad = pmir_images_post(['results' => [], 'errors' => 'not-a-map']);
+$bad = pmir_images_post(['results' => (object) [], 'errors' => 'not-a-map']);
 pmir_check($bad instanceof WP_REST_Response && $bad->get_status() === 400, 'a non-map errors value is refused');
 $bad = pmir_images_post(['results' => ['not-a-map']]);
 pmir_check($bad instanceof WP_REST_Response && $bad->get_status() === 400, 'a list results value is refused');

@@ -24,7 +24,7 @@ const PMIR_IMAGE_URL_MIN_LIFETIME = 30;
 const PMIR_IMAGE_URL_MAX_LIFETIME = 365 * 24 * 60 * 60;
 const PMIR_IMAGE_URL_DEFAULT_LIFETIME = 600;
 
-/** A status value as Python's f-string prints it. */
+/** A scalar as Python's str() prints it, or its repr() for a list or map. */
 function pmir_scalar_text($value)
 {
     if (is_bool($value)) {
@@ -42,16 +42,78 @@ function pmir_scalar_text($value)
     if (is_int($value) || is_string($value)) {
         return (string) $value;
     }
-    if ($value === []) {
-        return '[]';
+    if ($value instanceof stdClass || is_array($value)) {
+        return pmir_python_repr($value);
     }
     return '';
+}
+
+/** A decoded JSON value as Python's repr() prints it. */
+function pmir_python_repr($value)
+{
+    if ($value === null) {
+        return 'None';
+    }
+    if (is_bool($value)) {
+        return $value ? 'True' : 'False';
+    }
+    if (is_int($value)) {
+        return (string) $value;
+    }
+    if (is_float($value)) {
+        if (!is_finite($value)) {
+            return is_nan($value) ? 'nan' : ($value > 0 ? 'inf' : '-inf');
+        }
+        if (floor($value) === $value && abs($value) < 1e16) {
+            return sprintf('%.1f', $value);
+        }
+        return (string) $value;
+    }
+    if (is_string($value)) {
+        $escaped = str_replace(
+            ['\\', "'", "\n", "\r", "\t"],
+            ['\\\\', "\\'", '\\n', '\\r', '\\t'],
+            $value,
+        );
+        return "'" . $escaped . "'";
+    }
+    if ($value instanceof stdClass) {
+        $parts = [];
+        foreach (get_object_vars($value) as $key => $item) {
+            $parts[] = pmir_python_repr((string) $key) . ': ' . pmir_python_repr($item);
+        }
+        return '{' . implode(', ', $parts) . '}';
+    }
+    if (is_array($value)) {
+        if (array_is_list($value)) {
+            return '[' . implode(', ', array_map('pmir_python_repr', $value)) . ']';
+        }
+        $parts = [];
+        foreach ($value as $key => $item) {
+            $parts[] = pmir_python_repr((string) $key) . ': ' . pmir_python_repr($item);
+        }
+        return '{' . implode(', ', $parts) . '}';
+    }
+    return '';
+}
+
+/** A value as Python's str() prints it. */
+function pmir_python_str($value)
+{
+    if ($value === null) {
+        return 'None';
+    }
+    if ($value instanceof stdClass || is_array($value)) {
+        return pmir_python_repr($value);
+    }
+    return pmir_scalar_text($value);
 }
 
 /** The status as LinkedIn's reason text prints it. */
 function pmir_image_status_text($status)
 {
-    if ($status === null || $status === false || $status === '' || $status === 0 || $status === 0.0 || $status === []) {
+    if ($status === null || $status === false || $status === '' || $status === 0 || $status === 0.0 || $status === []
+        || ($status instanceof stdClass && !get_object_vars($status))) {
         return 'UNKNOWN';
     }
     $text = pmir_scalar_text($status);

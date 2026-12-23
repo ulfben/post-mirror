@@ -41,6 +41,23 @@ def call(path, body=None, token=None, header="Authorization", headers=None):
         return e.code, json.load(e)
 
 
+def call_raw(path, body, content_type, token=None):
+    request = urllib.request.Request(
+        f"{BASE}/{path}",
+        headers={
+            "Authorization": "Bearer " + (token or ENV["MIRROR_TOKEN"]),
+            "Content-Type": content_type,
+            "User-Agent": "post-mirror-test",
+        },
+        data=body,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e)
+
+
 def compose(*args, **kw):
     return subprocess.run(["docker", "compose", *args], cwd=LAB, text=True, capture_output=True, **kw, check=False)
 
@@ -264,6 +281,12 @@ def contract():
     assert call("status", token="x" * 64)[0] == 401
     assert call("status", header="X-Post-Mirror-Token")[0] == 200
     assert call("work", {})[0] == 401, "worker endpoint must refuse the Make token"
+    assert call_raw("prepare", b"{}", "text/plain")[0] == 415
+    status, reply = call_raw("prepare", b"{", "application/json")
+    assert (status, reply) == (400, {"error": "Invalid JSON payload"}), (status, reply)
+    status, reply = call_raw("prepare", b" " * (4 * 1024 * 1024 + 1), "application/json; charset=utf-8")
+    assert (status, reply) == (413, {"error": "Invalid request size"}), (status, reply)
+    assert call_raw("images", b"{}", "text/plain")[0] == 415
     assert call("prepare", {"nonsense": 1})[0] == 400
     assert call("prepare", {"results": {}})[0] == 200
     text = (

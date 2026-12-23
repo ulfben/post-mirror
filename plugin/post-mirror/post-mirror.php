@@ -62,6 +62,7 @@ add_filter('cron_schedules', function ($schedules) {
 add_action('pmir_tick', 'pmir_work');
 
 add_action('rest_api_init', 'pmir_register_routes');
+add_filter('rest_pre_dispatch', 'pmir_rest_pre_dispatch', 10, 3);
 
 add_action('admin_menu', 'pmir_admin_menu');
 add_action('admin_notices', 'pmir_admin_notice');
