@@ -167,32 +167,8 @@ function pmir_rest_pre_dispatch($result, $server, $request)
     if ($type !== 'application/json') {
         return new WP_REST_Response(['error' => 'Expected application/json'], 415);
     }
-    $length_header = $request->get_header('content_length');
-    if ($length_header === null || trim((string) $length_header) === '') {
-        $length_header = isset($_SERVER['CONTENT_LENGTH'])
-            ? sanitize_text_field(wp_unslash($_SERVER['CONTENT_LENGTH'])) : null;
-    }
-    if ($length_header === null || trim((string) $length_header) === '') {
+    if (strlen((string) $request->get_body()) > 4 * 1024 * 1024) {
         return new WP_REST_Response(['error' => 'Invalid request size'], 413);
-    }
-    $length_text = trim((string) $length_header);
-    if (!preg_match('/^[+-]?[0-9]+$/D', $length_text)) {
-        return new WP_REST_Response(['error' => 'Invalid request size'], 400);
-    }
-    $length = (int) $length_text;
-    if ($length <= 0 || $length > 4 * 1024 * 1024) {
-        return new WP_REST_Response(['error' => 'Invalid request size'], 413);
-    }
-    $raw = (string) $request->get_body();
-    if (strlen($raw) < $length) {
-        return new WP_REST_Response(['error' => 'Incomplete request'], 400);
-    }
-    if (strlen($raw) > $length) {
-        $raw = substr($raw, 0, $length);
-    }
-    json_decode($raw);
-    if (json_last_error() !== JSON_ERROR_NONE) {
-        return new WP_REST_Response(['error' => 'Invalid JSON payload'], 400);
     }
     return $result;
 }
