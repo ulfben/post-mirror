@@ -368,9 +368,13 @@ function pmir_prepare_request($request)
             }
             if (isset($operator_requested[$urn]) && $old_state === 'imported') {
                 // A requested URN is being fetched again. Replace the old imported
-                // job and its image manifest as one unit.
-                $wpdb->delete($images, ['post_urn' => $urn]);
-                $wpdb->delete($jobs, ['urn' => $urn]);
+                // job, its image manifest and its link rows as one unit.
+                if ($wpdb->delete($images, ['post_urn' => $urn]) === false
+                    || $wpdb->delete($links, ['post_urn' => $urn]) === false
+                    || $wpdb->delete($jobs, ['urn' => $urn]) === false) {
+                    $wpdb->query('ROLLBACK');
+                    return pmir_busy_or_internal($wpdb);
+                }
             }
             $inserted_now = $wpdb->query($wpdb->prepare(
                 "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready) VALUES (%s, %s, %d, 0)",
