@@ -585,11 +585,22 @@ $restore_options = function () use ($saved_options, $saved_cron, $saved_no_loopb
 };
 register_shutdown_function($restore_options);
 
+$GLOBALS['pmir_health_test_keys'] = array_flip($expected_tests);
 function pmir_test_health_status($callback)
 {
     $result = $callback();
     pmir_check(is_array($result) && isset($result['label'], $result['status'], $result['badge'], $result['description'], $result['actions'], $result['test']), "Site Health result shape for $callback");
     pmir_check(in_array($result['status'], ['good', 'recommended', 'critical'], true), "Site Health status for $callback");
+    pmir_check(
+        is_array($result['badge']) && isset($result['badge']['label'], $result['badge']['color'])
+        && is_string($result['badge']['label']) && $result['badge']['label'] !== ''
+        && in_array($result['badge']['color'], ['green', 'orange', 'red'], true),
+        "Site Health badge has a label and a color for $callback",
+    );
+    $colors = ['good' => 'green', 'recommended' => 'orange', 'critical' => 'red'];
+    pmir_check_same($result['badge']['color'], $colors[$result['status']], "Site Health badge color matches status for $callback");
+    $expected_key = $GLOBALS['pmir_health_test_keys'][$callback] ?? null;
+    pmir_check($expected_key !== null && $result['test'] === $expected_key, "Site Health result names its test key for $callback");
     return $result;
 }
 

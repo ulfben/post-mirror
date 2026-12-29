@@ -62,16 +62,19 @@ function pmir_site_status_tests($tests)
 }
 
 /** Build one Site Health result. */
-function pmir_site_health_result($label, $status, $description, $actions = [])
+function pmir_site_health_result($label, $status, $description, $actions = [], $test = '')
 {
-    $badges = ['good' => 'green', 'recommended' => 'orange', 'critical' => 'red'];
+    $colors = ['good' => 'green', 'recommended' => 'orange', 'critical' => 'red'];
     return [
         'label' => $label,
         'status' => $status,
-        'badge' => $badges[$status] ?? 'gray',
+        'badge' => [
+            'label' => __('Post Mirror', 'post-mirror'),
+            'color' => $colors[$status] ?? 'gray',
+        ],
         'description' => '<p>' . esc_html($description) . '</p>',
         'actions' => implode('', $actions),
-        'test' => '',
+        'test' => (string) $test,
     ];
 }
 
@@ -94,6 +97,7 @@ function pmir_site_health_organization()
             'critical',
             __('Set the LinkedIn organisation in Settings > Post Mirror before importing posts.', 'post-mirror'),
             [pmir_site_health_settings_action()],
+            'pmir_organization',
         );
     }
     return pmir_site_health_result(
@@ -104,6 +108,8 @@ function pmir_site_health_organization()
             __('The configured organisation is %s.', 'post-mirror'),
             $organization,
         ),
+        [],
+        'pmir_organization',
     );
 }
 
@@ -117,6 +123,7 @@ function pmir_site_health_author()
             'critical',
             __('Choose an existing WordPress user as the author in Settings > Post Mirror.', 'post-mirror'),
             [pmir_site_health_settings_action()],
+            'pmir_author',
         );
     }
     return pmir_site_health_result(
@@ -127,6 +134,8 @@ function pmir_site_health_author()
             __('Imported posts are saved under %s.', 'post-mirror'),
             $user->display_name,
         ),
+        [],
+        'pmir_author',
     );
 }
 
@@ -138,6 +147,8 @@ function pmir_site_health_category()
             __('No category is configured', 'post-mirror'),
             'good',
             __('The category is optional, and none is set.', 'post-mirror'),
+            [],
+            'pmir_category',
         );
     }
     $term = get_term($category, 'category');
@@ -147,6 +158,7 @@ function pmir_site_health_category()
             'critical',
             __('Imported posts cannot be given the configured category. Choose another one or none in Settings > Post Mirror.', 'post-mirror'),
             [pmir_site_health_settings_action()],
+            'pmir_category',
         );
     }
     return pmir_site_health_result(
@@ -157,6 +169,8 @@ function pmir_site_health_category()
             __('Imported posts are given the category %s.', 'post-mirror'),
             $term->name,
         ),
+        [],
+        'pmir_category',
     );
 }
 
@@ -168,6 +182,8 @@ function pmir_site_health_tag()
             __('No tag is configured', 'post-mirror'),
             'good',
             __('The tag is optional, and none is set.', 'post-mirror'),
+            [],
+            'pmir_tag',
         );
     }
     $term = get_term($tag, 'post_tag');
@@ -177,6 +193,7 @@ function pmir_site_health_tag()
             'critical',
             __('Imported posts cannot be given the configured tag. Choose another one or none in Settings > Post Mirror.', 'post-mirror'),
             [pmir_site_health_settings_action()],
+            'pmir_tag',
         );
     }
     return pmir_site_health_result(
@@ -187,6 +204,8 @@ function pmir_site_health_tag()
             __('Imported posts are given the tag %s.', 'post-mirror'),
             $term->name,
         ),
+        [],
+        'pmir_tag',
     );
 }
 
@@ -198,12 +217,15 @@ function pmir_site_health_token()
             'critical',
             __('Create a Make token in Settings > Post Mirror and paste it into Make.', 'post-mirror'),
             [pmir_site_health_settings_action()],
+            'pmir_token',
         );
     }
     return pmir_site_health_result(
         __('A Make token is set', 'post-mirror'),
         'good',
         __('The plugin accepts requests carrying the current Make token.', 'post-mirror'),
+        [],
+        'pmir_token',
     );
 }
 
@@ -215,12 +237,16 @@ function pmir_site_health_uploads()
             __('Post Mirror cannot write to the uploads directory', 'post-mirror'),
             'critical',
             __('Imported images need a writable uploads directory. Check the directory permissions.', 'post-mirror'),
+            [],
+            'pmir_uploads',
         );
     }
     return pmir_site_health_result(
         __('The uploads directory is writable', 'post-mirror'),
         'good',
         __('Imported images can be saved to the Media Library.', 'post-mirror'),
+        [],
+        'pmir_uploads',
     );
 }
 
@@ -244,6 +270,8 @@ function pmir_site_health_tables()
                 __('Missing queue tables: %s. Deactivate and reactivate Post Mirror to create them.', 'post-mirror'),
                 implode(', ', $missing),
             ),
+            [],
+            'pmir_tables',
         );
     }
     $version = (int) get_option('pmir_schema_version', 0);
@@ -257,6 +285,8 @@ function pmir_site_health_tables()
                 $version,
                 PMIR_SCHEMA_VERSION,
             ),
+            [],
+            'pmir_tables',
         );
     }
     return pmir_site_health_result(
@@ -267,6 +297,8 @@ function pmir_site_health_tables()
             __('All five queue tables are present (schema version %d).', 'post-mirror'),
             $version,
         ),
+        [],
+        'pmir_tables',
     );
 }
 
@@ -277,6 +309,8 @@ function pmir_site_health_curl()
             __('cURL is not available', 'post-mirror'),
             'critical',
             __('Shortened LinkedIn links cannot be resolved without cURL, and will stay shortened.', 'post-mirror'),
+            [],
+            'pmir_curl',
         );
     }
     $version = curl_version();
@@ -288,6 +322,8 @@ function pmir_site_health_curl()
             __('Shortened LinkedIn links can be resolved through cURL %s.', 'post-mirror'),
             is_array($version) ? (string) ($version['version'] ?? '') : '',
         ),
+        [],
+        'pmir_curl',
     );
 }
 
@@ -300,12 +336,15 @@ function pmir_site_health_reachability()
             'critical',
             (string) ($reachability['message'] ?? __('The site could not call its own status address.', 'post-mirror')),
             [pmir_site_health_settings_action()],
+            'pmir_reachability',
         );
     }
     return pmir_site_health_result(
         __('The site can reach itself', 'post-mirror'),
         'good',
         (string) ($reachability['message'] ?? __('The site answered its own status address.', 'post-mirror')),
+        [],
+        'pmir_reachability',
     );
 }
 
@@ -316,6 +355,8 @@ function pmir_site_health_cron()
             __('WP-Cron is disabled', 'post-mirror'),
             'critical',
             __('Post Mirror uses WP-Cron as a safety net for lost worker requests. Remove DISABLE_WP_CRON or run a system cron that calls wp-cron.php.', 'post-mirror'),
+            [],
+            'pmir_cron',
         );
     }
     $next = wp_next_scheduled('pmir_tick');
@@ -324,6 +365,8 @@ function pmir_site_health_cron()
             __('The Post Mirror WP-Cron event is not scheduled', 'post-mirror'),
             'critical',
             __('Deactivate and reactivate Post Mirror to schedule its every-minute safety net.', 'post-mirror'),
+            [],
+            'pmir_cron',
         );
     }
     if ($next < time() - 5 * 60) {
@@ -335,6 +378,8 @@ function pmir_site_health_cron()
                 __('The Post Mirror event was due at %s. WP-Cron runs when the site receives traffic; check that the site gets visits or run a system cron.', 'post-mirror'),
                 pmir_admin_time((int) $next),
             ),
+            [],
+            'pmir_cron',
         );
     }
     return pmir_site_health_result(
@@ -345,6 +390,8 @@ function pmir_site_health_cron()
             __('The Post Mirror WP-Cron event is scheduled; next due %s.', 'post-mirror'),
             pmir_admin_time((int) $next),
         ),
+        [],
+        'pmir_cron',
     );
 }
 
@@ -357,6 +404,7 @@ function pmir_site_health_last_contact()
             'recommended',
             __('Connect Make to the Prepare address on the Post Mirror settings page and run a scenario once.', 'post-mirror'),
             [pmir_site_health_settings_action()],
+            'pmir_last_contact',
         );
     }
     return pmir_site_health_result(
@@ -367,6 +415,8 @@ function pmir_site_health_last_contact()
             __('The last request from Make arrived %s.', 'post-mirror'),
             pmir_admin_time($last_asked),
         ),
+        [],
+        'pmir_last_contact',
     );
 }
 
