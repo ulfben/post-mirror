@@ -20,17 +20,6 @@ function pmir_register_routes()
             'permission_callback' => 'pmir_authorized',
         ]);
     }
-    register_rest_route('post-mirror/v1', '/work', [
-        'methods' => 'POST',
-        'callback' => function () {
-            pmir_work();
-            return ['ok' => true];
-        },
-        'permission_callback' => function ($request) {
-            $key = (string) get_option('pmir_worker_key');
-            return $key !== '' && hash_equals($key, (string) $request->get_header('x_pmir_worker'));
-        },
-    ]);
 }
 
 function pmir_authorized($request)
@@ -449,7 +438,8 @@ function pmir_prepare_request($request)
     $request_rows = $wpdb->get_col(
         "SELECT urn FROM {$wpdb->prefix}pmir_requests ORDER BY requested_at, urn LIMIT 200",
     );
-    pmir_kick(true);
+    pmir_schedule_work();
+    pmir_run_inline_work();
     return [
         'accepted' => $inserted,
         'duplicates' => $duplicates,
@@ -617,7 +607,8 @@ function pmir_supply_images_request($request)
         $wpdb->query('ROLLBACK');
         throw $e;
     }
-    pmir_kick(true);
+    pmir_schedule_work();
+    pmir_run_inline_work();
     return [
         'supplied_references' => $supplied,
         'unavailable_images' => $unavailable_count + count($errors),

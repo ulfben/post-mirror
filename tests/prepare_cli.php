@@ -13,7 +13,7 @@ if (!is_array($cases)) {
 }
 
 global $wpdb;
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 $saved_no_loopback = get_option('pmir_test_no_loopback', null);
 $saved_org = get_option('pmir_organization', null);
 $saved_author = get_option('pmir_author', null);

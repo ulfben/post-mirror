@@ -213,7 +213,8 @@ function pmir_handle_list_bulk()
             }
         }
         if ($count > 0) {
-            pmir_kick(true);
+            pmir_schedule_work();
+            pmir_run_inline_work();
         }
         $message = $count > 0
             ? sprintf(
@@ -282,7 +283,8 @@ function pmir_handle_retry_all()
     check_admin_referer('pmir_retry_all', 'pmir_retry_all_nonce');
     $count = pmir_retry_all_jobs();
     if ($count > 0) {
-        pmir_kick(true);
+        pmir_schedule_work();
+        pmir_run_inline_work();
     }
     $message = $count > 0
         ? sprintf(

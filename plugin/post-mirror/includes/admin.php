@@ -265,7 +265,8 @@ function pmir_handle_retry()
     if (!preg_match(PMIR_POST_URN, $urn) || !pmir_retry_job($urn)) {
         pmir_admin_redirect('retry_missing');
     }
-    pmir_kick(true);
+    pmir_schedule_work();
+    pmir_run_inline_work();
     pmir_admin_redirect('retried');
 }
 

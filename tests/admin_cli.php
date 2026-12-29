@@ -285,7 +285,7 @@ pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:shar
 
 $wpdb->update($jobs, ['state' => 'blocked', 'attempts' => 1, 'error' => 'again'], ['urn' => 'urn:li:share:6502']);
 update_option('pmir_test_no_loopback', 1, false);
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 $_POST = ['urn' => 'urn:li:share:6502', '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
 $_REQUEST = $_POST;
 $location = '';
@@ -308,7 +308,7 @@ try {
 pmir_check($died, 'retry refuses a nonce issued for another post');
 pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:share:6503'"), 'imported', 'a nonce for another post changes nothing');
 delete_option('pmir_test_no_loopback');
-remove_all_filters('pmir_inline_fallback');
+remove_all_filters('pmir_inline_work');
 
 // Creating a post applies the configured category and tag.
 $import_category = wp_insert_term('Post Mirror Import Category ' . uniqid(), 'category');

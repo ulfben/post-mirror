@@ -57,7 +57,7 @@ function pmir_images_job($post_urn)
 }
 
 global $wpdb;
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 update_option('pmir_test_no_loopback', 1, false);
 update_option('pmir_test_http', [], false);
 $test_urns = [

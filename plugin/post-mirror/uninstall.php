@@ -29,6 +29,7 @@ foreach ($pmir_options as $pmir_option) {
 }
 
 wp_clear_scheduled_hook('pmir_tick');
+wp_clear_scheduled_hook('pmir_worker');
 
 global $wpdb;
 $pmir_table_names = [

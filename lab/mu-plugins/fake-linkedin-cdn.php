@@ -111,7 +111,7 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
         return ['headers' => [], 'body' => '', 'response' => ['code' => 200, 'message' => 'OK'], 'cookies' => [], 'filename' => $args['filename']];
     }
     // Switch on with: wp option update pmir_test_no_loopback 1
-    if (strpos($url, '/post-mirror/v1/work') !== false && get_option('pmir_test_no_loopback')) {
+    if (strpos($url, 'wp-cron.php') !== false && get_option('pmir_test_no_loopback')) {
         return new WP_Error('blocked', 'Loopback blocked for the test');
     }
     // Switch on with: wp option update pmir_test_no_cron 1

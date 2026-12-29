@@ -44,7 +44,7 @@ require_once __DIR__ . '/includes/admin-commands.php';
 
 register_activation_hook(__FILE__, function () {
     pmir_install_schema();
-    add_option('pmir_worker_key', wp_generate_password(48, false), '', false);
+    delete_option('pmir_worker_key');
     if (!wp_next_scheduled('pmir_tick')) {
         wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
     }
@@ -54,6 +54,8 @@ add_action('plugins_loaded', 'pmir_maybe_upgrade_schema');
 
 register_deactivation_hook(__FILE__, function () {
     wp_clear_scheduled_hook('pmir_tick');
+    wp_clear_scheduled_hook('pmir_worker');
+    delete_option('pmir_worker_key');
 });
 
 add_filter('cron_schedules', function ($schedules) {
@@ -61,8 +63,9 @@ add_filter('cron_schedules', function ($schedules) {
     return $schedules;
 });
 
-// The safety net: WP-Cron resumes work when a chained request was lost.
+// The safety net and the single-event worker requested by Make and wp-admin.
 add_action('pmir_tick', 'pmir_work');
+add_action('pmir_worker', 'pmir_work');
 
 add_action('rest_api_init', 'pmir_register_routes');
 add_filter('rest_pre_dispatch', 'pmir_rest_pre_dispatch', 10, 3);

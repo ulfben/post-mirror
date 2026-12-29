@@ -43,7 +43,7 @@ foreach ($option_names as $name) {
 $urn_a = 'urn:li:share:7900000001';
 $urn_b = 'urn:li:share:7900000002';
 $created = [];
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 
 register_shutdown_function(function () use ($tables, $saved_rows, $saved_options, &$created) {
     global $wpdb;

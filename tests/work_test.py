@@ -84,6 +84,8 @@ def make_only():
     update_option('pmir_test_log_http', 1);
     delete_option('pmir_test_http_log');
     delete_option('pmir_last_run');
+    wp_clear_scheduled_hook('pmir_worker');
+    delete_transient('doing_cron');
     echo 1;
     """.replace("__ORG__", json.dumps(ORG))
     )
@@ -150,7 +152,10 @@ def make_only():
         assert current["last_asked"], current["last_asked"]
         assert current["last_run"] and current["last_run"]["steps"] >= 2, current["last_run"]
         log = web_php("echo json_encode(get_option('pmir_test_http_log', []));")
-        assert any("/post-mirror/v1/work" in url for url in log), log
+        assert not any("/post-mirror/v1/work" in url for url in log), log
+        assert any("wp-cron.php" in url for url in log), log
+        scheduled = web_php("echo json_encode((bool) wp_next_scheduled('pmir_worker'));")
+        assert scheduled, "the single worker event should stay queued when WP-Cron cannot run it"
         print(f"PASS make-only import ({prepare_seconds:.1f}s + {images_seconds:.1f}s in Make's requests)")
     finally:
         web_php("""
@@ -160,6 +165,8 @@ def make_only():
         delete_option('pmir_test_no_cron');
         delete_option('pmir_test_log_http');
         delete_option('pmir_test_http_log');
+        wp_clear_scheduled_hook('pmir_worker');
+        delete_transient('doing_cron');
         echo 1;
         """)
         if saved["org"] is None:
@@ -167,6 +174,101 @@ def make_only():
         else:
             web_php(f"update_option('pmir_organization', {json.dumps(saved['org'])}); echo 1;")
         web_php(CLEANUP % ((json.dumps(URN),) * 4))
+
+
+def disable_wp_cron():
+    """With DISABLE_WP_CRON, Make's requests still run one inline round and leave the event for system cron."""
+    urn = "urn:li:share:6453"
+    image_urn = "urn:li:image:D6453-1"
+    web_php(CLEANUP % ((json.dumps(urn),) * 4))
+    original = compose("exec", "-T", "web", "cat", "/var/www/html/wp-config.php")
+    assert original.returncode == 0, original.stderr
+    marker = "/* That's all, stop editing! Happy publishing. */"
+    assert marker in original.stdout, "lab wp-config.php has the expected marker"
+    patched = original.stdout.replace(marker, "define('DISABLE_WP_CRON', true);\n\n" + marker, 1)
+    saved = web_php(
+        "echo json_encode(['org' => get_option('pmir_organization', null), "
+        "'no_loopback' => get_option('pmir_test_no_loopback', null), "
+        "'log_http' => get_option('pmir_test_log_http', null)]);"
+    )
+    try:
+        written = compose("exec", "-T", "web", "sh", "-c", "cat > /var/www/html/wp-config.php", input=patched)
+        assert written.returncode == 0, written.stderr
+        web_php(
+            """
+        global $wpdb;
+        $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'test_paused' WHERE state = 'pending'");
+        update_option('pmir_organization', __ORG__);
+        update_option('pmir_test_no_loopback', 1);
+        update_option('pmir_test_log_http', 1);
+        delete_option('pmir_test_http_log');
+        delete_option('pmir_last_run');
+        delete_transient('doing_cron');
+        wp_clear_scheduled_hook('pmir_worker');
+        echo 1;
+        """.replace("__ORG__", json.dumps(ORG))
+        )
+        payload = {
+            "id": urn,
+            "author": ORG,
+            "visibility": "PUBLIC",
+            "lifecycleState": "PUBLISHED",
+            "publishedAt": 1600000064530,
+            "commentary": "Disabled WP-Cron import\n\nBody.",
+            "content": {"media": {"id": image_urn, "altText": "Photo"}},
+        }
+        status, reply = call("prepare", {"requested_ids": [urn], "response": {"results": {urn: payload}}})
+        assert status == 200 and reply["accepted"] == 1, (status, reply)
+        status, images = call(
+            "images",
+            {
+                "results": {
+                    image_urn: {
+                        "id": image_urn,
+                        "status": "AVAILABLE",
+                        "downloadUrl": "https://fake.licdn.com/photo/D6453-1?sig=secret",
+                        "downloadUrlExpiresAt": int((time.time() + 3600) * 1000),
+                    }
+                }
+            },
+        )
+        assert status == 200 and images["supplied_references"] == 1, (status, images)
+        state = web_php(
+            "global $wpdb; echo json_encode($wpdb->get_var($wpdb->prepare("
+            f"'SELECT state FROM ' . pmir_table('jobs') . ' WHERE urn = %s', {json.dumps(urn)})));"
+        )
+        assert state == "imported", state
+        scheduled = web_php("echo json_encode((bool) wp_next_scheduled('pmir_worker'));")
+        assert scheduled, "system cron still has the single worker event"
+        log = web_php("echo json_encode(get_option('pmir_test_http_log', []));")
+        assert not any("wp-cron.php" in url for url in log), log
+        print("PASS disabled WP-Cron import")
+    finally:
+        restored = compose("exec", "-T", "web", "sh", "-c", "cat > /var/www/html/wp-config.php", input=original.stdout)
+        assert restored.returncode == 0, restored.stderr
+        web_php(
+            """
+        global $wpdb;
+        $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'pending' WHERE state = 'test_paused'");
+        wp_clear_scheduled_hook('pmir_worker');
+        delete_transient('doing_cron');
+        delete_option('pmir_test_log_http');
+        delete_option('pmir_test_http_log');
+        echo 1;
+        """
+        )
+        options = {
+            "org": "pmir_organization",
+            "no_loopback": "pmir_test_no_loopback",
+            "log_http": "pmir_test_log_http",
+        }
+        for name, value in saved.items():
+            option = options[name]
+            if value is None:
+                web_php(f"delete_option({json.dumps(option)}); echo 1;")
+            else:
+                web_php(f"update_option({json.dumps(option)}, {json.dumps(value)}, false); echo 1;")
+        web_php(CLEANUP % ((json.dumps(urn),) * 4))
 
 
 def setup_gate():
@@ -416,6 +518,7 @@ def main():
     setup_gate()
     existing_post()
     make_only()
+    disable_wp_cron()
 
 
 if __name__ == "__main__":

@@ -96,7 +96,7 @@ function pmir_health()
     }
     if ($stalled > 0) {
         $messages[] = $stalled . ' post(s) have been ready to import for more than 15 minutes, and the worker has not run since '
-            . pmir_iso_time($oldest_ready) . '. Check that the site can reach itself in Settings > Post Mirror.';
+            . pmir_iso_time($oldest_ready) . '. Check WP-Cron and the loopback test under Tools > Site Health.';
     }
     return [
         'ok' => !$messages,
@@ -109,29 +109,24 @@ function pmir_health()
     ];
 }
 
-/** Ask for a worker; on a Make request, do the work here if the site cannot reach itself. */
-function pmir_kick($wait = false)
+/** Ask WP-Cron for a worker, and let it start a non-blocking request when the site allows it. */
+function pmir_schedule_work()
 {
     update_option('pmir_last_asked', time(), false);
-    // Behind a proxy, rest_url() takes https from the visitor's request even
-    // when the site itself only answers on http. Use the configured scheme.
-    $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
-    $response = wp_remote_post(set_url_scheme(rest_url('post-mirror/v1/work'), $scheme), [
-        'timeout' => $wait ? 1 : 0.5,
-        'blocking' => $wait,
-        'redirection' => 0,
-        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
-        'sslverify' => apply_filters('https_local_ssl_verify', false),
-        'headers' => ['X-Pmir-Worker' => (string) get_option('pmir_worker_key')],
-    ]);
-    $code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
-    $failed = is_wp_error($response) || $code < 200 || $code >= 300;
-    if ($wait && $failed && apply_filters('pmir_inline_fallback', true)) {
-        // The self-request was blocked, refused, or took longer than the short
-        // wait. The MySQL lock makes this a no-op if that worker is running.
+    if (!wp_next_scheduled('pmir_worker')) {
+        wp_schedule_single_event(time(), 'pmir_worker');
+    }
+    if (!wp_installing() && !(defined('DISABLE_WP_CRON') && DISABLE_WP_CRON)) {
+        spawn_cron();
+    }
+}
+
+/** Do one bounded round in this request, for sites that cannot call themselves. */
+function pmir_run_inline_work()
+{
+    if (apply_filters('pmir_inline_work', true)) {
         pmir_work();
     }
-    return $response;
 }
 
 function pmir_next_job()
@@ -175,7 +170,7 @@ function pmir_work()
     $more = (bool) pmir_next_job();
     $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     if ($more) {
-        pmir_kick(false);
+        pmir_schedule_work();
     }
 }
 
