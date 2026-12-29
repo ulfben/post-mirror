@@ -228,7 +228,8 @@ $setup_response = static function () use ($setup_payload) {
     $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
     $request->set_header('content-type', 'application/json');
     $request->set_body(wp_json_encode($setup_payload));
-    return pmir_route_prepare($request);
+    require_once '/tests/rest_route_helper.php';
+    return pmir_test_route_prepare($request);
 };
 pmir_check_same($setup_counts(), [0, 0, 0, 0], 'setup test starts clean');
 

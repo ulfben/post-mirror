@@ -143,7 +143,7 @@ function pmir_save_settings($input)
 function pmir_generate_token()
 {
     $token = wp_generate_password(48, false, false);
-    update_option('pmir_token_hash', hash('sha256', $token), false);
+    update_option('pmir_token_hash', wp_fast_hash($token), false);
     return $token;
 }
 

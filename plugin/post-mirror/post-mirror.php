@@ -69,6 +69,7 @@ add_action('pmir_worker', 'pmir_work');
 
 add_action('rest_api_init', 'pmir_register_routes');
 add_filter('rest_pre_dispatch', 'pmir_rest_pre_dispatch', 10, 3);
+add_filter('rest_request_after_callbacks', 'pmir_rest_validation_response', 10, 3);
 add_filter('site_status_tests', 'pmir_site_status_tests');
 add_filter('debug_information', 'pmir_debug_information');
 

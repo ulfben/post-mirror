@@ -24,91 +24,6 @@ const PMIR_IMAGE_URL_MIN_LIFETIME = 30;
 const PMIR_IMAGE_URL_MAX_LIFETIME = 365 * 24 * 60 * 60;
 const PMIR_IMAGE_URL_DEFAULT_LIFETIME = 600;
 
-/** A scalar as Python's str() prints it, or its repr() for a list or map. */
-function pmir_scalar_text($value)
-{
-    if (is_bool($value)) {
-        return $value ? 'True' : 'False';
-    }
-    if (is_float($value)) {
-        if (!is_finite($value)) {
-            return is_nan($value) ? 'nan' : ($value > 0 ? 'inf' : '-inf');
-        }
-        if (floor($value) === $value && abs($value) < 1e16) {
-            return sprintf('%.1f', $value);
-        }
-        return (string) $value;
-    }
-    if (is_int($value) || is_string($value)) {
-        return (string) $value;
-    }
-    if ($value instanceof stdClass || is_array($value)) {
-        return pmir_python_repr($value);
-    }
-    return '';
-}
-
-/** A decoded JSON value as Python's repr() prints it. */
-function pmir_python_repr($value)
-{
-    if ($value === null) {
-        return 'None';
-    }
-    if (is_bool($value)) {
-        return $value ? 'True' : 'False';
-    }
-    if (is_int($value)) {
-        return (string) $value;
-    }
-    if (is_float($value)) {
-        if (!is_finite($value)) {
-            return is_nan($value) ? 'nan' : ($value > 0 ? 'inf' : '-inf');
-        }
-        if (floor($value) === $value && abs($value) < 1e16) {
-            return sprintf('%.1f', $value);
-        }
-        return (string) $value;
-    }
-    if (is_string($value)) {
-        $escaped = str_replace(
-            ['\\', "'", "\n", "\r", "\t"],
-            ['\\\\', "\\'", '\\n', '\\r', '\\t'],
-            $value,
-        );
-        return "'" . $escaped . "'";
-    }
-    if ($value instanceof stdClass) {
-        $parts = [];
-        foreach (get_object_vars($value) as $key => $item) {
-            $parts[] = pmir_python_repr((string) $key) . ': ' . pmir_python_repr($item);
-        }
-        return '{' . implode(', ', $parts) . '}';
-    }
-    if (is_array($value)) {
-        if (array_is_list($value)) {
-            return '[' . implode(', ', array_map('pmir_python_repr', $value)) . ']';
-        }
-        $parts = [];
-        foreach ($value as $key => $item) {
-            $parts[] = pmir_python_repr((string) $key) . ': ' . pmir_python_repr($item);
-        }
-        return '{' . implode(', ', $parts) . '}';
-    }
-    return '';
-}
-
-/** A value as Python's str() prints it. */
-function pmir_python_str($value)
-{
-    if ($value === null) {
-        return 'None';
-    }
-    if ($value instanceof stdClass || is_array($value)) {
-        return pmir_python_repr($value);
-    }
-    return pmir_scalar_text($value);
-}
-
 /** The status as LinkedIn's reason text prints it. */
 function pmir_image_status_text($status)
 {
@@ -116,7 +31,7 @@ function pmir_image_status_text($status)
         || ($status instanceof stdClass && !get_object_vars($status))) {
         return 'UNKNOWN';
     }
-    $text = pmir_scalar_text($status);
+    $text = is_scalar($status) ? (string) $status : (string) wp_json_encode($status);
     return $text !== '' ? $text : 'UNKNOWN';
 }
 
@@ -127,7 +42,7 @@ function pmir_image_expiry($value, $now)
     if ($value === null) {
         return $now + PMIR_IMAGE_URL_DEFAULT_LIFETIME;
     }
-    if (is_bool($value) || (!is_int($value) && !is_float($value))) {
+    if (!is_int($value) && !is_float($value)) {
         return null;
     }
     if (is_float($value) && (!is_finite($value) || $value >= PHP_INT_MAX || $value <= PHP_INT_MIN)) {
@@ -146,22 +61,12 @@ function pmir_transient_image_status($status)
     if ($status === null) {
         return true;
     }
-    if (is_bool($status)) {
-        return false;
-    }
     if (is_int($status)) {
         $code = $status;
-    } elseif (is_float($status)) {
-        if (!is_finite($status)) {
-            return false;
-        }
+    } elseif (is_float($status) && is_finite($status)) {
         $code = (int) $status;
-    } elseif (is_string($status)) {
-        $trimmed = trim($status);
-        if (!preg_match('/^[+-]?\d(?:_?\d)*$/D', $trimmed)) {
-            return false;
-        }
-        $code = (int) str_replace('_', '', $trimmed);
+    } elseif (is_string($status) && is_numeric($status)) {
+        $code = (int) $status;
     } else {
         return false;
     }

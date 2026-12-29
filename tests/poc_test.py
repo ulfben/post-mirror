@@ -313,7 +313,28 @@ def contract():
     status, reply = call_raw("prepare", b" " * (4 * 1024 * 1024 + 1), "application/json; charset=utf-8")
     assert (status, reply) == (413, {"error": "Invalid request size"}), (status, reply)
     assert call_raw("images", b"{}", "text/plain")[0] == 415
-    assert call("prepare", {"nonsense": 1})[0] == 400
+    assert (call("prepare", {"nonsense": 1}), call_raw("prepare", b"{}", "application/json", token="wrong")) == (
+        (400, {"error": "Expected a LinkedIn batch posts response with results"}),
+        (401, {"error": "Unauthorized"}),
+    )
+    assert call_raw("prepare", b"{", "application/json") == (400, {"error": "Invalid JSON payload"})
+    assert call("prepare", {"requested_ids": []}) == (
+        400,
+        {"error": "Expected a LinkedIn batch posts response with results"},
+    )
+    assert call("prepare", {"response": {"results": {}}}) == (
+        400,
+        {"error": "Missing requested LinkedIn post IDs"},
+    )
+    assert call("prepare", {"results": {}, "statuses": "x"}) == (
+        400,
+        {"error": "Expected LinkedIn status and error maps"},
+    )
+    assert call("images", {}) == (400, {"error": "Expected a LinkedIn batch images response with results"})
+    assert call("images", {"results": {}, "errors": "x"}) == (
+        400,
+        {"error": "Expected a LinkedIn image error map"},
+    )
     assert call("prepare", {"results": {}})[0] == 200
     text = (
         "Hello \\#world and @[Uni \\[X\\]](urn:li:organization:99) by @[Ann](urn:li:person:abc)\nline two "

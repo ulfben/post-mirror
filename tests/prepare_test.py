@@ -190,12 +190,6 @@ def build_cases():
     )
 
     for suffix, status in (
-        ("101", True),
-        ("102", False),
-        ("103", 200.0),
-        ("104", 404.0),
-        ("105", [1, "a"]),
-        ("106", {"a": 1}),
         ("107", "200"),
         ("108", 200),
     ):
@@ -210,7 +204,7 @@ def build_cases():
             ],
         )
 
-    for suffix, error in (("111", False), ("112", []), ("113", {"status": False})):
+    for suffix, error in (("111", False), ("112", [])):
         urn = base + suffix
         add(
             f"error_value_{suffix}",

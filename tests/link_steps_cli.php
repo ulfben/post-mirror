@@ -89,7 +89,8 @@ $raw = [
 $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
 $request->set_header('content-type', 'application/json');
 $request->set_body(wp_json_encode(['results' => [$urn => $raw]]));
-$response = pmir_route_prepare($request);
+require_once '/tests/rest_route_helper.php';
+$response = pmir_test_route_prepare($request);
 pmir_check(is_array($response), 'prepare returns a response');
 pmir_check_same($response['accepted'], 1, 'prepare accepted the post');
 
@@ -181,7 +182,8 @@ $raw_budget = [
 $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
 $request->set_header('content-type', 'application/json');
 $request->set_body(wp_json_encode(['results' => [$urn_budget => $raw_budget]]));
-pmir_route_prepare($request);
+require_once '/tests/rest_route_helper.php';
+pmir_test_route_prepare($request);
 $wpdb->update($jobs, ['links_spent_ms' => 30000], ['urn' => $urn_budget]);
 $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_budget));
 pmir_step($job);

@@ -106,7 +106,8 @@ foreach ($cases as $case) {
         $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
         $request->set_header('content-type', 'application/json');
         $request->set_body($step['body']);
-        $response = pmir_route_prepare($request);
+        require_once '/tests/rest_route_helper.php';
+        $response = pmir_test_route_prepare($request);
         if ($response instanceof WP_REST_Response) {
             $responses[] = ['status' => $response->get_status(), 'data' => $response->get_data()];
         } else {

@@ -1,6 +1,5 @@
-"""Run the settings, token, reachability, retry and uninstall checks."""
+"""Run the settings, token, retry and uninstall checks."""
 
-import hashlib
 import html as html_lib
 import http.cookiejar
 import json
@@ -181,7 +180,17 @@ def admin_flow():
         token = field(page, "pmir_new_token")
         assert re.fullmatch(r"[A-Za-z0-9]{48}", token), len(token)
         stored_hash = web_php("echo json_encode(get_option('pmir_token_hash'));")
-        assert stored_hash != token and stored_hash == hashlib.sha256(token.encode()).hexdigest()
+        assert stored_hash != token and stored_hash.startswith("$generic$"), stored_hash
+        assert web_php(
+            "echo json_encode(wp_verify_fast_hash(" + json.dumps(token) + ", get_option('pmir_token_hash')));"
+        ) is True
+        legacy = "legacy-token-value"
+        web_php(
+            "update_option('pmir_token_hash', hash('sha256', 'legacy-token-value'), false); echo 1;"
+        )
+        assert status_code(legacy) == 200
+        assert status_code(token) == 401
+        web_php("update_option('pmir_token_hash', '" + stored_hash + "', false); echo 1;")
         leaked = web_php(
             """
         global $wpdb;

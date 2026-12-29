@@ -125,7 +125,8 @@ $post_b = [
 $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
 $request->set_header('content-type', 'application/json');
 $request->set_body(wp_json_encode(['results' => [$urn_a => $post_a, $urn_b => $post_b]]));
-$response = pmir_route_prepare($request);
+require_once '/tests/rest_route_helper.php';
+$response = pmir_test_route_prepare($request);
 $status = $response instanceof WP_REST_Response ? $response->get_status() : 200;
 $data = $response instanceof WP_REST_Response ? $response->get_data() : $response;
 pmir_check_same($status, 200, 'prepare accepts the refetched post and the second post');
