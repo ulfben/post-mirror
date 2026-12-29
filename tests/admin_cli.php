@@ -286,7 +286,7 @@ pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:shar
 $wpdb->update($jobs, ['state' => 'blocked', 'attempts' => 1, 'error' => 'again'], ['urn' => 'urn:li:share:6502']);
 update_option('pmir_test_no_loopback', 1, false);
 add_filter('pmir_inline_fallback', '__return_false');
-$_POST = ['urn' => 'urn:li:share:6502', 'pmir_retry_nonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
+$_POST = ['urn' => 'urn:li:share:6502', '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
 $_REQUEST = $_POST;
 $location = '';
 try {
@@ -297,7 +297,7 @@ try {
 pmir_check(strpos($location, 'pmir_notice=retried') !== false, 'the retry handler redirects with a notice');
 pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:share:6502'"), 'pending', 'the retry handler resets the job');
 
-$_POST = ['urn' => 'urn:li:share:6503', 'pmir_retry_nonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
+$_POST = ['urn' => 'urn:li:share:6503', '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
 $_REQUEST = $_POST;
 $died = false;
 try {
@@ -356,7 +356,7 @@ try {
     $author_error = $e->getMessage();
 }
 pmir_check(strpos($author_error, 'post author') !== false && strpos($author_error, 'Settings > Post Mirror') !== false, 'missing author refuses post creation with setup guidance');
-pmir_check_same(pmir_find('post', ['_linkedin_mirror_source' => 'urn:li:share:6506']), 0, 'missing author creates no post');
+pmir_check_same(pmir_find_post('urn:li:share:6506', pmir_post_slug('urn:li:share:6506'))['id'], null, 'missing author creates no post');
 update_option('pmir_author', 1);
 $post_author_id = pmir_create_post($job_author);
 pmir_check($post_author_id > 0 && (int) get_post_field('post_author', $post_author_id) === 1, 'a retry with a valid author creates the post');
@@ -402,7 +402,7 @@ foreach ([
         $taxonomy_object->sort = $saved_sort;
     }
     pmir_check(strpos($term_error, $error_text) !== false, "$taxonomy failure throws a retryable error");
-    $term_post = pmir_find('post', ['_linkedin_mirror_source' => $term_urn]);
+    $term_post = pmir_find_post($term_urn, pmir_post_slug($term_urn))['id'];
     pmir_check($term_post > 0, "$taxonomy failure leaves a draft for retry");
     pmir_check_same(get_post_status($term_post), 'draft', "$taxonomy failure leaves the post as a draft");
     pmir_check_same(get_post_meta($term_post, '_linkedin_mirror_complete', true), '', "$taxonomy failure does not mark the post complete");
@@ -420,22 +420,45 @@ remove_filter('query', $term_query_filter);
 update_option('pmir_category', (int) $import_category['term_id']);
 update_option('pmir_tag', (int) $import_tag['term_id']);
 
-// The status page escapes output and carries nonces on every form.
+// The status page carries nonces on every form and links to the lists.
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:6505', 'payload' => null, 'published_ms' => 1, 'state' => 'failed', 'attempts' => 5, 'error' => '<script>alert(1)</script>']);
 $wpdb->insert($seen, ['urn' => 'urn:li:share:6598', 'outcome' => 'skipped', 'reason' => PMIR_SHORT_RESHARE_REASON, 'first_seen' => 1700000000, 'last_seen' => 1700003600, 'seen' => 2]);
 $wpdb->insert($seen, ['urn' => 'urn:li:share:6599', 'outcome' => 'rejected', 'reason' => '<script>alert(1)</script>', 'first_seen' => 1700000000, 'last_seen' => 1700003600, 'seen' => 2]);
 ob_start();
 pmir_render_settings_page();
 $page = ob_get_clean();
-pmir_check(strpos($page, '<script>alert(1)</script>') === false, 'the status page escapes a malicious reason');
-pmir_check(strpos($page, '&lt;script&gt;') !== false, 'the escaped malicious reason is shown');
 pmir_check(strpos($page, 'pmir_save_settings_nonce') !== false, 'the settings form has a nonce');
 pmir_check(strpos($page, 'pmir_new_token_nonce') !== false, 'the token form has a nonce');
 pmir_check(strpos($page, 'pmir_check_reachability_nonce') !== false, 'the reachability form has a nonce');
-pmir_check(strpos($page, 'pmir_retry_nonce') !== false, 'the retry form has a nonce');
-pmir_check(strpos($page, 'https://www.linkedin.com/feed/update/urn:li:share:6598/') !== false, 'a skipped reshare links to its LinkedIn post');
+pmir_check(strpos($page, 'page=post-mirror-lists') !== false, 'the status page links to the lists');
 pmir_check(strpos($page, '/post-mirror/v1/prepare') !== false, 'the page shows the Make prepare address');
 pmir_check(strpos($page, '/post-mirror/v1/images') !== false, 'the page shows the Make images address');
+
+// The lists page escapes output, carries nonces on row links and links to LinkedIn.
+$_GET = ['view' => 'problems'];
+$_REQUEST = $_GET;
+ob_start();
+pmir_render_lists_page();
+$problems_page = ob_get_clean();
+pmir_check(strpos($problems_page, '<script>alert(1)</script>') === false, 'the problems list escapes a malicious reason');
+pmir_check(strpos($problems_page, '&lt;script&gt;') !== false, 'the escaped malicious reason is shown');
+pmir_check(strpos($problems_page, 'action=pmir_retry') !== false && strpos($problems_page, '_wpnonce') !== false, 'the retry link has a nonce');
+$_GET = ['view' => 'skipped'];
+$_REQUEST = $_GET;
+ob_start();
+pmir_render_lists_page();
+$skipped_page = ob_get_clean();
+pmir_check(strpos($skipped_page, 'https://www.linkedin.com/feed/update/urn:li:share:6598/') !== false, 'a skipped reshare links to its LinkedIn post');
+$_GET = ['view' => 'rejected'];
+$_REQUEST = $_GET;
+ob_start();
+pmir_render_lists_page();
+$rejected_page = ob_get_clean();
+pmir_check(strpos($rejected_page, '<script>alert(1)</script>') === false, 'the rejected list escapes a malicious reason');
+pmir_check(strpos($rejected_page, '&lt;script&gt;') !== false, 'the escaped rejected reason is shown');
+pmir_check(strpos($rejected_page, 'action=pmir_fetch_urn') !== false && strpos($rejected_page, '_wpnonce') !== false, 'the fetch link has a nonce');
+$_GET = [];
+$_REQUEST = [];
 
 wp_set_current_user(0);
 $died = false;

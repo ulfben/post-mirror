@@ -1,9 +1,8 @@
 # Post Mirror
 
 A WordPress plugin that takes LinkedIn post batches from Make and imports them
-as Pending Review posts, with no separate server. It speaks the same requests
-as `linkedin-wordpress-mirror` and imports complete posts in small saved steps:
-download one image, resolve one link, or create the post.
+as Pending Review posts, with no separate server. It imports complete posts in
+small saved steps: download one image, resolve one link, or create the post.
 
 ## Requirements
 
@@ -34,6 +33,8 @@ download one image, resolve one link, or create the post.
    `Authorization: Bearer <token>`. Some hosts drop the `Authorization` header
    before PHP sees it, so the same token is also accepted in
    `X-Post-Mirror-Token`.
+   The three Make scenarios are in [`make/`](make/) and
+   [docs/make.md](docs/make.md) explains how to import and connect them.
 5. Press **Check the site can reach itself**. The result says in plain words
    whether the site answered its own status address. A 401 is expected because
    the check sends no token.
@@ -52,15 +53,20 @@ health information.
   response. It stores eligible posts, their images and their link steps, and
   returns `accepted`, `duplicates`, `skipped`, `rejected`, `not_found`,
   `image_batches` and `post_batches`. Each image batch is a `List(...)` of
-  LinkedIn image IDs that Make should ask LinkedIn about.
+  LinkedIn image IDs that Make should ask LinkedIn about. Each post batch in
+  `post_batches` holds requested post IDs for the fetch scenario.
 - `POST /wp-json/post-mirror/v1/images` accepts the LinkedIn batch images
   response with download addresses. It returns `supplied_references`,
   `unavailable_images` and `rejected`.
 - `GET /wp-json/post-mirror/v1/status` returns queue `counts`,
-  `images_waiting`, `problems`, `last_run`, `last_asked`, `health`, `rejected`
-  and `skipped_reshares`.
+  `images_waiting`, `problems`, `last_run`, `last_asked`, `health`, `rejected`,
+  `skipped_reshares` and `requests`.
 - `POST /wp-json/post-mirror/v1/work` is for the plugin's own worker request
   and is not called by Make.
+
+Prepare and Images require `Content-Type: application/json` (415 otherwise),
+valid JSON (400 otherwise) and a body of at most 4 MB (413 otherwise). They
+refuse malformed request fields with a 400 and a plain explanation.
 
 Work runs in saved steps with a 15-second budget per worker request. Every step
 is committed before the next one starts, so a request killed at any point costs
@@ -79,11 +85,36 @@ one step and creates no duplicate.
 - **Self-reachability** checks the site's own status address and explains the
   result in plain words.
 - **Status** shows queue counts, the last worker run and the last time work was
-  asked for.
-- **Posts that failed or are blocked** shows each post, state, attempt count
-  and reason, with a **Retry** button that resets the job and starts a worker.
-- **Skipped reshares** and **Rejected posts** show their reasons and first and
-  last sightings; skipped reshares link to the post on LinkedIn.
+  asked for, with a link to the lists.
+- **Fetch post** takes a post's URN (`urn:li:share:...` or
+  `urn:li:ugcPost:...`) or its LinkedIn address and asks Make to collect it on
+  its next fetch run. An `activity` number is refused with a note saying where
+  to find the post URN. A **Fetch** link sits beside each skipped, rejected
+  and missing post.
+- **Post Mirror Lists** shows one list at a time, chosen with `WP_List_Table`
+  views that carry counts: **Failed and blocked**, **Skipped** and
+  **Rejected**. Each is a paged, sortable, searchable table with its reason
+  and first and last sightings. Failed and blocked posts have a **Retry**
+  link, a **Retry selected** bulk action and a **Retry all failed and blocked
+  posts** button; retrying resets attempts, errors and image unavailable
+  counts. Skipped posts have a **Fetch** link and bulk fetch action, and
+  skipped reshares also link to the post on LinkedIn. Lists show 20 rows per
+  page and page in SQL, so 2,000 posts do not slow the page down.
+- **Reconcile with WordPress** shows one of the four differences at a time,
+  chosen with views that carry counts, without changing anything: posts
+  missing from WordPress, in the trash, whose WordPress ID now belongs to
+  another source, and finished imports the queue does not know.
+- **Report** counts every post seen and shows one of three views at a time,
+  also chosen with views and counts: rejected reasons, skipped reasons and
+  skipped reshares.
+- **Site Health** (`Tools > Site Health`) adds Post Mirror tests for the
+  organisation, author, category, tag, Make token, uploads directory, queue
+  tables, cURL, self-reachability, WP-Cron and the last contact from Make. Its
+  debug information section shows the same facts without the token or its
+  hash.
+
+All pages and actions require `manage_options`, and every form and bulk action
+uses a nonce.
 
 ## What gets imported
 
@@ -100,8 +131,8 @@ next line, and are limited to 100 characters. Trailing paragraphs that only
 tag people are left out unless the setting says to keep them. Organisation
 mentions link to LinkedIn; personal mentions are rendered as plain names.
 Square brackets are escaped so imported text cannot become a WordPress
-shortcode. Link punctuation is handled the same way as the Python version, and
-standalone YouTube links become native embed blocks.
+shortcode. Link punctuation is cleaned up, and standalone YouTube links become
+native embed blocks.
 
 ### Links and page titles
 
@@ -110,9 +141,9 @@ Tracking parameters (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`, `mc_cid`,
 scheme. A `lnkd.in` link is expanded by following redirects and LinkedIn's
 interstitial pages one request at a time. The final page's first `<h1>`, then
 `og:title`, then `<title>` becomes the link text; error and access-gate titles
-fall back to the destination address. Pages are parsed like the Python
-version's HTML parser, including single-quoted and unquoted attributes, entity
-decoding, comments, raw `<script>`/`<style>` text and cut-off markup.
+fall back to the destination address. The page parser handles single-quoted and
+unquoted attributes, entity decoding, comments, raw `<script>`/`<style>` text
+and cut-off markup.
 
 Each link lookup is saved as its own worker step, so a slow page cannot use up
 a request. A lookup that fails keeps the shortened link and never fails the
@@ -151,11 +182,39 @@ the post is marked blocked. Signed query strings are redacted from stored error 
 Administrators can see the reason and retry a failed or blocked post from the
 settings page.
 
+### Get one post again
+
+On **Settings > Post Mirror**, enter a post's URN (`urn:li:share:...` or
+`urn:li:ugcPost:...`) or its LinkedIn address and press **Fetch post**. A
+**Fetch** link appears beside each skipped, rejected and missing post in the
+lists; failed and blocked posts have a **Retry** link instead. An activity
+number cannot be used; open the post
+on LinkedIn and copy its address or URN instead, or find the URN in the
+`Watch organization posts` output in Make.
+
+Fetching records a request that the next fetch scenario run collects from
+LinkedIn. A post that is already queued is refused, a failed or blocked post
+must be retried first, and an imported post is only requested again when its
+WordPress post is gone, in the trash, or no longer carries its source metadata.
+The result says which of these applies.
+
+### Posts already on the site
+
+Before creating a post, the plugin looks for an existing copy by source
+metadata, by the deterministic import slug, or by the "Originally posted on
+LinkedIn" paragraph at the end (or immediately before the images in older
+imports). A link to the post elsewhere in an article is not a match. If more
+than one post matches, the import stops with a clear error instead of picking
+one. Only a draft the importer can prove it started is changed; everything
+else is left alone. A finished post is recognised before any image or link is
+fetched, so importing it again creates no new attachments. A configured
+category or tag that no longer exists is reported as an error with a reason.
+
 ## Uninstall
 
 Deleting the plugin removes its options, scheduled event, short-lived admin
-transients and queue tables. Imported posts, attachments and their files are
-left in place.
+transients and queue tables, including the `requests` table. Imported posts,
+attachments and their files are left in place.
 
 ## Contributing
 

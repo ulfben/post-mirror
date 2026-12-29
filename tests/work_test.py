@@ -133,8 +133,8 @@ def make_only():
         assert state == "imported", state
         post = web_php(
             """
-        $id = pmir_find('post', ['_linkedin_mirror_source' => __URN__]);
-        $attachment = pmir_find('attachment', ['_linkedin_mirror_image_source' => __IMAGE__]);
+        $id = pmir_find_post(__URN__, pmir_post_slug(__URN__))['id'];
+        $attachment = pmir_find_media(__URN__, __IMAGE__)['id'] ?? null;
         echo json_encode([
             'id' => $id,
             'status' => $id ? get_post_status($id) : null,
@@ -231,6 +231,175 @@ def setup_gate():
             web_php(f"update_option('pmir_author', {int(saved['author'])}); echo 1;")
 
 
+def existing_post():
+    """A pending job whose post is already published must finish without downloading anything."""
+    urn = "urn:li:share:6452"
+    old_slug = "linkedin-share-6452"
+    script = (
+        """
+    global $wpdb;
+    $urn = __URN__;
+    $saved = [
+        'org' => get_option('pmir_organization', null),
+        'author' => get_option('pmir_author', null),
+        'log_http' => get_option('pmir_test_log_http', null),
+        'http_log' => get_option('pmir_test_http_log', null),
+        'hosts' => get_option('pmir_test_hosts', null),
+        'http' => get_option('pmir_test_http', null),
+        'no_loopback' => get_option('pmir_test_no_loopback', null),
+    ];
+    $paused = $wpdb->get_col("SELECT urn FROM " . pmir_table('jobs') . " WHERE state = 'pending'");
+    $post_id = 0;
+    try {
+        foreach (['jobs' => 'urn', 'images' => 'post_urn', 'links' => 'post_urn'] as $name => $column) {
+            $wpdb->delete(pmir_table($name), [$column => $urn]);
+        }
+        foreach (get_posts(['post_type' => 'post', 'post_status' => 'any', 'numberposts' => -1,
+            'meta_key' => '_linkedin_mirror_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
+            wp_delete_post($id, true);
+        }
+        foreach (get_posts(['post_type' => 'attachment', 'post_status' => 'inherit', 'numberposts' => -1,
+            'meta_key' => '_linkedin_mirror_post_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
+            wp_delete_attachment($id, true);
+        }
+        $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'test_paused' WHERE state = 'pending'");
+        update_option('pmir_organization', __ORG__);
+        update_option('pmir_author', 1);
+        update_option('pmir_test_log_http', 1);
+        delete_option('pmir_test_http_log');
+        update_option('pmir_test_hosts', ['lnkd.in' => ['93.184.216.34']], false);
+        update_option('pmir_test_http', [[
+            'https://lnkd.in/nofetch' => [
+                'code' => 200,
+                'headers' => ['content-type' => 'text/html'],
+                'body' => '<title>Should not be fetched</title>',
+            ],
+        ]][0], false);
+        $post_id = (int) wp_insert_post(wp_slash([
+            'post_type' => 'post',
+            'post_status' => 'publish',
+            'post_title' => 'Existing post found by its old slug',
+            'post_content' => 'Already on the site.',
+            'post_name' => __SLUG__,
+        ]), true);
+        $payload = [
+            'id' => $urn,
+            'author' => __ORG__,
+            'visibility' => 'PUBLIC',
+            'lifecycleState' => 'PUBLISHED',
+            'publishedAt' => 1600000064520,
+            'commentary' => "Existing post with two images\\n\\nBody https://lnkd.in/nofetch",
+            'content' => ['multiImage' => ['images' => [
+                ['id' => 'urn:li:image:E6452-1', 'altText' => 'First image'],
+                ['id' => 'urn:li:image:E6452-2', 'altText' => 'Second image'],
+            ]]],
+        ];
+        $wpdb->insert(pmir_table('jobs'), [
+            'urn' => $urn,
+            'payload' => wp_json_encode($payload),
+            'published_ms' => 1600000064520,
+            'state' => 'pending',
+            'links_ready' => 0,
+        ]);
+        foreach ([1, 2] as $position) {
+            $wpdb->insert(pmir_table('images'), [
+                'post_urn' => $urn,
+                'position' => $position,
+                'urn' => 'urn:li:image:E6452-' . $position,
+                'url' => 'https://fake.licdn.com/photo/E6452-' . $position . '?sig=secret',
+                'expires' => time() + 3600,
+                'alt' => 'Image ' . $position,
+            ]);
+        }
+        $wpdb->insert(pmir_table('links'), [
+            'post_urn' => $urn,
+            'position' => 1,
+            'url' => 'https://lnkd.in/nofetch',
+            'resolved' => 0,
+        ]);
+        for ($step = 0; $step < 6; $step++) {
+            $job = $wpdb->get_row($wpdb->prepare(
+                "SELECT * FROM " . pmir_table('jobs') . " WHERE urn = %s",
+                $urn,
+            ));
+            if (!$job || $job->state !== 'pending') {
+                break;
+            }
+            pmir_step($job);
+        }
+        $job = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM " . pmir_table('jobs') . " WHERE urn = %s",
+            $urn,
+        ));
+        $attachments = $wpdb->get_col($wpdb->prepare(
+            "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_linkedin_mirror_post_source' AND meta_value = %s",
+            $urn,
+        ));
+        $result = [
+            'post_id' => $post_id,
+            'wp_id' => $job ? (int) $job->wp_id : 0,
+            'state' => $job ? (string) $job->state : '',
+            'attempts' => $job ? (int) $job->attempts : -1,
+            'error' => $job ? $job->error : null,
+            'payload' => $job ? $job->payload : null,
+            'images' => (int) $wpdb->get_var($wpdb->prepare(
+                "SELECT COUNT(*) FROM " . pmir_table('images') . " WHERE post_urn = %s",
+                $urn,
+            )),
+            'links' => (int) $wpdb->get_var($wpdb->prepare(
+                "SELECT COUNT(*) FROM " . pmir_table('links') . " WHERE post_urn = %s",
+                $urn,
+            )),
+            'attachments' => array_map('intval', $attachments),
+            'http_log' => array_values((array) get_option('pmir_test_http_log', [])),
+        ];
+    } finally {
+        foreach ($paused as $paused_urn) {
+            $wpdb->update(pmir_table('jobs'), ['state' => 'pending'], ['urn' => $paused_urn, 'state' => 'test_paused']);
+        }
+        if ($post_id) {
+            wp_delete_post($post_id, true);
+        }
+        foreach (get_posts(['post_type' => 'attachment', 'post_status' => 'inherit', 'numberposts' => -1,
+            'meta_key' => '_linkedin_mirror_post_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
+            wp_delete_attachment($id, true);
+        }
+        foreach (['jobs' => 'urn', 'images' => 'post_urn', 'links' => 'post_urn'] as $name => $column) {
+            $wpdb->delete(pmir_table($name), [$column => $urn]);
+        }
+        foreach ([
+            'pmir_organization' => $saved['org'],
+            'pmir_author' => $saved['author'],
+            'pmir_test_log_http' => $saved['log_http'],
+            'pmir_test_http_log' => $saved['http_log'],
+            'pmir_test_hosts' => $saved['hosts'],
+            'pmir_test_http' => $saved['http'],
+            'pmir_test_no_loopback' => $saved['no_loopback'],
+        ] as $name => $value) {
+            if ($value === null) {
+                delete_option($name);
+            } else {
+                update_option($name, $value, false);
+            }
+        }
+    }
+    echo json_encode($result);
+    """.replace("__URN__", json.dumps(urn))
+        .replace("__ORG__", json.dumps(ORG))
+        .replace("__SLUG__", json.dumps(old_slug))
+    )
+    result = web_php(script)
+    assert result["post_id"] > 0, result
+    assert result["state"] == "imported", result
+    assert result["wp_id"] == result["post_id"], result
+    assert result["attempts"] == 0 and result["error"] is None and result["payload"] is None, result
+    assert result["images"] == 0, result
+    assert result["links"] == 0, result
+    assert result["attachments"] == [], result
+    assert result["http_log"] == [], result
+    print("PASS existing post (found first: no image or link fetched)")
+
+
 def main():
     result = subprocess.run(
         ["docker", "compose", "run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/work_cli.php"],
@@ -245,6 +414,7 @@ def main():
     assert summary.get("ok") is True, summary
     print(f"PASS work notices ({summary['checks']} checks)")
     setup_gate()
+    existing_post()
     make_only()
 
 

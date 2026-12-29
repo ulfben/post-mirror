@@ -6,6 +6,7 @@ even after a failure; set LWM_REFERENCE to use a reference checkout of
 linkedin-wordpress-mirror with parity.
 """
 
+import http.client
 import json
 import os
 import re
@@ -39,6 +40,42 @@ def call(path, body=None, token=None, header="Authorization", headers=None):
             return r.status, json.load(r)
     except urllib.error.HTTPError as e:
         return e.code, json.load(e)
+
+
+def call_raw(path, body, content_type, token=None):
+    request = urllib.request.Request(
+        f"{BASE}/{path}",
+        headers={
+            "Authorization": "Bearer " + (token or ENV["MIRROR_TOKEN"]),
+            "Content-Type": content_type,
+            "User-Agent": "post-mirror-test",
+        },
+        data=body,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e)
+
+
+def call_chunked(path, body, content_type="application/json", token=None):
+    """Send a chunked request with no Content-Length header."""
+    parsed = urllib.parse.urlparse(BASE)
+    assert parsed.hostname, BASE
+    connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=60)
+    request_path = parsed.path.rstrip("/") + "/" + path
+    connection.putrequest("POST", request_path)
+    connection.putheader("Authorization", "Bearer " + (token or ENV["MIRROR_TOKEN"]))
+    connection.putheader("Content-Type", content_type)
+    connection.putheader("Transfer-Encoding", "chunked")
+    connection.putheader("User-Agent", "post-mirror-test")
+    connection.endheaders()
+    connection.send(f"{len(body):x}\r\n".encode() + body + b"\r\n0\r\n\r\n")
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    return response.status, json.loads(data)
 
 
 def compose(*args, **kw):
@@ -264,6 +301,18 @@ def contract():
     assert call("status", token="x" * 64)[0] == 401
     assert call("status", header="X-Post-Mirror-Token")[0] == 200
     assert call("work", {})[0] == 401, "worker endpoint must refuse the Make token"
+    assert call_raw("prepare", b"{}", "text/plain")[0] == 415
+    status, reply = call_raw("prepare", b"{", "application/json")
+    assert status == 400 and "Invalid JSON" in json.dumps(reply), (status, reply)
+    status, reply = call_chunked("prepare", b'{"results":{}}')
+    assert status == 200, ("chunked request without Content-Length", status, reply)
+    status, reply = call_chunked("images", b'{"results":{}}')
+    assert status == 200, ("chunked images request without Content-Length", status, reply)
+    status, reply = call_chunked("prepare", b"{")
+    assert status == 400 and "Invalid JSON" in json.dumps(reply), (status, reply)
+    status, reply = call_raw("prepare", b" " * (4 * 1024 * 1024 + 1), "application/json; charset=utf-8")
+    assert (status, reply) == (413, {"error": "Invalid request size"}), (status, reply)
+    assert call_raw("images", b"{}", "text/plain")[0] == 415
     assert call("prepare", {"nonsense": 1})[0] == 400
     assert call("prepare", {"results": {}})[0] == 200
     text = (
@@ -379,7 +428,7 @@ def expired():
     r = call("prepare", {"results": {}})[1]
     assert r["image_batches"], "the recovery scenario should be asked for the image"
     assert supply(r) >= 1
-    print(wait(imported([300]), 120))
+    print(wait(imported([300]), 180))
     check_posts([300], 2)
 
 

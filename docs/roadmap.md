@@ -20,8 +20,8 @@ follow from that, and new work is measured against them:
   in WordPress, or make the site fetch internal addresses.
 - **There is no separate server.** The plugin uses WordPress, PHP and MariaDB,
   with no extra service or runtime dependency.
-- **It speaks the same requests as linkedin-wordpress-mirror.** The same Make
-  scenarios work with a new address.
+- **Make sends the batches to WordPress.** The plugin's three Make blueprints
+  work with any site address and keep the token out of the scenarios.
 
 ## How it is developed
 
@@ -37,12 +37,17 @@ AI models write most of the code. That makes these rules matter more:
 
 ## Done
 
-- [x] **Imports the same batches as the reference.** The Prepare, Images and
-      Status requests match linkedin-wordpress-mirror, so existing Make
-      scenarios work with a new address.
+- [x] **Imports batches through Make.** The Prepare, Images and Status requests
+      accept LinkedIn's batch shapes, refuse malformed and oversized input,
+      and return `post_batches` for requested posts. The three Make blueprints
+      cover acquisition, image refresh and fetches, and are checked by CI.
 - [x] **Complete posts wait for review.** Text, links, images, dates, featured
       images, alt text, YouTube embeds, reshares with 200 characters or more of
       their own text, and a LinkedIn attribution.
+- [x] **Existing posts are recognised.** Source metadata, the deterministic
+      import slug, and the "Originally posted on LinkedIn" paragraph all count;
+      ambiguity stops the import instead of guessing, and finished posts are
+      left alone.
 - [x] **Interrupted imports recover.** Work is saved in small steps, retries
       are bounded, a refused image download asks Make for a fresh address, and
       running an import again creates no duplicates or overwrites finished
@@ -50,6 +55,10 @@ AI models write most of the code. That makes these rules matter more:
 - [x] **One bad post can't stop the rest.** Failed, blocked, rejected and
       skipped posts are recorded with their reasons, and an administrator
       sees them on the settings page.
+- [x] **The commands live in wp-admin.** Fetch by URN or LinkedIn address, a
+      read-only reconcile page, a report page, retry-all, paged and sortable
+      lists with bulk actions, and Post Mirror checks in WordPress's own Site
+      Health.
 - [x] **Imported text can't act on the site or the server.** Text is escaped
       and shortcodes are encoded, images are fetched only from LinkedIn's
       HTTPS hosts up to 25 MB, and page titles are fetched only from public
@@ -66,6 +75,8 @@ AI models write most of the code. That makes these rules matter more:
       matrix imports into a real WordPress and MariaDB on PHP 8.1 and 8.6,
       WordPress 6.9 and the newest release, with the coming release weekly and
       nginx with PHP-FPM.
+- [x] **Make is documented.** `docs/make.md` covers the token, the three
+      blueprints, testing with a small batch, scheduling and confidential data.
 
 ## Before 1.0
 

@@ -41,7 +41,7 @@ foreach ($urns as $urn) {
     $wpdb->delete(pmir_table('images'), ['post_urn' => $urn]);
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($seen, ['urn' => $urn]);
-    $existing = pmir_find('post', ['_linkedin_mirror_source' => $urn]);
+    $existing = pmir_find_post($urn, pmir_post_slug($urn))['id'];
     if ($existing) {
         wp_delete_post($existing, true);
     }

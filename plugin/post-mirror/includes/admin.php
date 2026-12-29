@@ -9,6 +9,20 @@ if (!defined('ABSPATH')) {
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 
+/** Load WordPress's list table and the plugin's subclasses when an admin page needs them. */
+function pmir_require_list_tables()
+{
+    if (!class_exists('WP_List_Table')) {
+        require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
+    }
+    if (!function_exists('convert_to_screen')) {
+        require_once ABSPATH . 'wp-admin/includes/template.php';
+    }
+    if (!class_exists('Pmir_List_Table')) {
+        require_once __DIR__ . '/lists.php';
+    }
+}
+
 /** Register the page under Settings. */
 function pmir_admin_menu()
 {
@@ -245,8 +259,9 @@ function pmir_handle_retry()
     if (!current_user_can('manage_options')) {
         wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
     }
-    $urn = isset($_POST['urn']) ? sanitize_text_field(wp_unslash($_POST['urn'])) : '';
-    check_admin_referer('pmir_retry_' . $urn, 'pmir_retry_nonce');
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- check_admin_referer() below verifies the _wpnonce query argument.
+    $urn = isset($_REQUEST['urn']) ? sanitize_text_field(wp_unslash($_REQUEST['urn'])) : '';
+    check_admin_referer('pmir_retry_' . $urn);
     if (!preg_match(PMIR_POST_URN, $urn) || !pmir_retry_job($urn)) {
         pmir_admin_redirect('retry_missing');
     }
@@ -268,6 +283,7 @@ function pmir_render_settings_page($new_token = '')
         wp_die(esc_html('You are not allowed to view this page.'), '', ['response' => 403]);
     }
     nocache_headers();
+    pmir_require_list_tables();
     $status = pmir_route_status();
     $health = $status['health'];
     $user = get_current_user_id();
@@ -300,11 +316,14 @@ function pmir_render_settings_page($new_token = '')
         $tags = [];
     }
     $counts = (array) $status['counts'];
+    $list_counts = pmir_list_view_counts();
     $state_labels = [
         'pending' => 'Pending',
         'imported' => 'Imported',
         'failed' => 'Failed',
         'blocked' => 'Blocked',
+        'skipped' => 'Skipped',
+        'rejected' => 'Rejected',
     ];
     $rows = [];
     foreach ($state_labels as $state => $label) {
@@ -315,12 +334,8 @@ function pmir_render_settings_page($new_token = '')
             $rows[$state] = (int) $count;
         }
     }
-    $retryable = [];
-    foreach ($status['problems'] as $problem) {
-        if (in_array($problem->state, ['failed', 'blocked'], true)) {
-            $retryable[] = $problem;
-        }
-    }
+    $rows['skipped'] = (int) $list_counts['skipped'];
+    $rows['rejected'] = (int) $list_counts['rejected'];
     ?>
     <div class="wrap">
         <h1><?php echo esc_html('Post Mirror'); ?></h1>
@@ -354,6 +369,8 @@ function pmir_render_settings_page($new_token = '')
         <?php elseif ($notice === 'retry_missing') : ?>
             <div class="notice notice-error"><p><?php echo esc_html('That post is no longer failed or blocked.'); ?></p></div>
         <?php endif; ?>
+
+        <?php pmir_render_fetch_result(); ?>
 
         <?php if ($new_token !== '') : ?>
             <div class="notice notice-success">
@@ -471,6 +488,16 @@ function pmir_render_settings_page($new_token = '')
             </tr>
         </table>
 
+        <h2><?php echo esc_html('Commands'); ?></h2>
+        <p>
+            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-reconcile')); ?>"><?php esc_html_e('Reconcile with WordPress', 'post-mirror'); ?></a>
+            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-report')); ?>"><?php esc_html_e('Report', 'post-mirror'); ?></a>
+            <a class="button" href="<?php echo esc_url(admin_url('site-health.php')); ?>"><?php esc_html_e('Site Health', 'post-mirror'); ?></a>
+        </p>
+        <p><?php esc_html_e('Reconcile lists posts that are missing from WordPress, in the trash, reassigned to another source, or unknown to the queue. Report counts every post seen and groups the reasons for skipped and rejected posts.', 'post-mirror'); ?></p>
+        <h3><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h3>
+        <?php pmir_render_fetch_form(); ?>
+
         <h2><?php echo esc_html('Self-reachability'); ?></h2>
         <p><?php echo esc_html('The plugin starts work by calling its own status address. If the site cannot reach itself, the next request from Make does the work instead.'); ?></p>
         <?php if (is_array($reachability) && isset($reachability['message'])) : ?>
@@ -525,95 +552,9 @@ function pmir_render_settings_page($new_token = '')
                 </tr>
             </tbody>
         </table>
-
-        <h2><?php echo esc_html('Posts that failed or are blocked'); ?></h2>
-        <?php if (!$retryable) : ?>
-            <p><?php echo esc_html('No failed or blocked posts.'); ?></p>
-        <?php else : ?>
-            <table class="widefat striped">
-                <thead>
-                    <tr>
-                        <th><?php echo esc_html('Post'); ?></th>
-                        <th><?php echo esc_html('State'); ?></th>
-                        <th><?php echo esc_html('Attempts'); ?></th>
-                        <th><?php echo esc_html('Reason'); ?></th>
-                        <th><?php echo esc_html('Action'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($retryable as $problem) : ?>
-                        <tr>
-                            <td><code><?php echo esc_html((string) $problem->urn); ?></code></td>
-                            <td><?php echo esc_html((string) $problem->state); ?></td>
-                            <td><?php echo esc_html((string) (int) $problem->attempts); ?></td>
-                            <td><?php echo esc_html((string) $problem->error); ?></td>
-                            <td>
-                                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                                    <input type="hidden" name="action" value="pmir_retry" />
-                                    <input type="hidden" name="urn" value="<?php echo esc_attr((string) $problem->urn); ?>" />
-                                    <?php wp_nonce_field('pmir_retry_' . $problem->urn, 'pmir_retry_nonce'); ?>
-                                    <button type="submit" class="button button-small"><?php echo esc_html('Retry'); ?></button>
-                                </form>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        <?php endif; ?>
-
-        <h2><?php echo esc_html('Skipped reshares'); ?></h2>
-        <?php if (!$status['skipped_reshares']) : ?>
-            <p><?php echo esc_html('No skipped reshares.'); ?></p>
-        <?php else : ?>
-            <table class="widefat striped">
-                <thead>
-                    <tr>
-                        <th><?php echo esc_html('Post'); ?></th>
-                        <th><?php echo esc_html('Reason'); ?></th>
-                        <th><?php echo esc_html('First seen'); ?></th>
-                        <th><?php echo esc_html('Last seen'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($status['skipped_reshares'] as $row) : ?>
-                        <tr>
-                            <td><a href="<?php echo esc_url('https://www.linkedin.com/feed/update/' . $row['urn'] . '/'); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html((string) $row['urn']); ?></a></td>
-                            <td><?php echo esc_html((string) $row['reason']); ?></td>
-                            <td><?php echo esc_html(pmir_admin_time((string) $row['first_seen'])); ?></td>
-                            <td><?php echo esc_html(pmir_admin_time((string) $row['last_seen'])); ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        <?php endif; ?>
-
-        <h2><?php echo esc_html('Rejected posts'); ?></h2>
-        <?php if (!$status['rejected']) : ?>
-            <p><?php echo esc_html('No rejected posts.'); ?></p>
-        <?php else : ?>
-            <table class="widefat striped">
-                <thead>
-                    <tr>
-                        <th><?php echo esc_html('Post'); ?></th>
-                        <th><?php echo esc_html('Reason'); ?></th>
-                        <th><?php echo esc_html('First seen'); ?></th>
-                        <th><?php echo esc_html('Last seen'); ?></th>
-                        <th><?php echo esc_html('Seen'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($status['rejected'] as $row) : ?>
-                        <tr>
-                            <td><code><?php echo esc_html((string) $row['urn']); ?></code></td>
-                            <td><?php echo esc_html((string) $row['reason']); ?></td>
-                            <td><?php echo esc_html(pmir_admin_time((string) $row['first_seen'])); ?></td>
-                            <td><?php echo esc_html(pmir_admin_time((string) $row['last_seen'])); ?></td>
-                            <td><?php echo esc_html((string) (int) $row['seen']); ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        <?php endif; ?>
+        <p>
+            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-lists')); ?>"><?php esc_html_e('Open the failed, skipped and rejected lists', 'post-mirror'); ?></a>
+        </p>
     </div>
     <?php
 }

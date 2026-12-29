@@ -51,258 +51,576 @@ function pmir_bad_request($message)
     return new WP_REST_Response(['error' => $message], 400);
 }
 
+/** Convert a decoded JSON object tree to associative arrays, keeping maps. */
+function pmir_json_assoc($value)
+{
+    if ($value instanceof stdClass) {
+        $result = [];
+        foreach (get_object_vars($value) as $key => $item) {
+            $result[$key] = pmir_json_assoc($item);
+        }
+        return $result;
+    }
+    if (is_array($value)) {
+        $result = [];
+        foreach ($value as $key => $item) {
+            $result[$key] = pmir_json_assoc($item);
+        }
+        return $result;
+    }
+    return $value;
+}
+
+/** Python's str() for the scalar values LinkedIn status maps carry. */
+function pmir_status_text($value)
+{
+    return pmir_python_str($value);
+}
+
+/** The status field of an errors map entry, whether decoded as an object or array. */
+function pmir_error_status($error)
+{
+    if ($error instanceof stdClass) {
+        return property_exists($error, 'status') ? $error->status : null;
+    }
+    if (is_array($error)) {
+        return array_key_exists('status', $error) ? $error['status'] : null;
+    }
+    return null;
+}
+
+/** Read Python's optional map fields: falsy values mean an empty map. */
+function pmir_optional_json_map($object, $name)
+{
+    if (!property_exists($object, $name)) {
+        return [[] , true];
+    }
+    $value = $object->{$name};
+    if ($value === null || $value === false || $value === 0 || $value === 0.0 || $value === '' || $value === []) {
+        return [[], true];
+    }
+    if ($value instanceof stdClass) {
+        $result = [];
+        foreach (get_object_vars($value) as $key => $item) {
+            $result[$key] = $item;
+        }
+        return [$result, true];
+    }
+    return [[], false];
+}
+
+/** Python's str(status) used to compare a status with 200 or 404. */
+function pmir_status_code_text($status)
+{
+    if ($status === null) {
+        return 'None';
+    }
+    return pmir_status_text($status);
+}
+
+function pmir_busy_or_internal($wpdb)
+{
+    $error = (string) $wpdb->last_error;
+    if ($error !== '' && preg_match('/deadlock|lock wait timeout|locked|busy/i', $error)) {
+        return new WP_REST_Response(['error' => 'The queue is busy. Try again.'], 503);
+    }
+    return new WP_REST_Response(['error' => 'Internal server error'], 500);
+}
+
+function pmir_request_batches($urns)
+{
+    $batches = [];
+    foreach (array_chunk(array_values(array_map('strval', $urns)), 20) as $ids) {
+        $batches[] = [
+            'ids_query' => 'List(' . implode(',', array_map('rawurlencode', $ids)) . ')',
+            'ids' => $ids,
+        ];
+    }
+    return $batches;
+}
+
+function pmir_image_batches($urns)
+{
+    $batches = [];
+    foreach (array_chunk(array_values(array_map('strval', $urns)), 20) as $ids) {
+        $batches[] = [
+            'ids_query' => 'List(' . implode(',', array_map('rawurlencode', $ids)) . ')',
+        ];
+    }
+    return $batches;
+}
+
+/** Validate the request body the way Python's receiver does. */
+function pmir_rest_pre_dispatch($result, $server, $request)
+{
+    $route = (string) $request->get_route();
+    if (!in_array($route, ['/post-mirror/v1/prepare', '/post-mirror/v1/images'], true)
+        || $request->get_method() !== 'POST') {
+        return $result;
+    }
+    if (pmir_authorized($request) !== true) {
+        return new WP_REST_Response(['error' => 'Unauthorized'], 401);
+    }
+    update_option('pmir_last_make_contact', time(), false);
+    $content_type = (string) $request->get_header('content_type');
+    $type = strtolower(trim(explode(';', $content_type, 2)[0]));
+    if ($type !== 'application/json') {
+        return new WP_REST_Response(['error' => 'Expected application/json'], 415);
+    }
+    if (strlen((string) $request->get_body()) > 4 * 1024 * 1024) {
+        return new WP_REST_Response(['error' => 'Invalid request size'], 413);
+    }
+    return $result;
+}
+
+function pmir_decode_prepare_body($request)
+{
+    $raw = (string) $request->get_body();
+    $assoc = json_decode($raw, true);
+    $object = json_decode($raw, false);
+    if (json_last_error() !== JSON_ERROR_NONE) {
+        return [null, null, pmir_bad_request('Invalid JSON payload')];
+    }
+    return [$assoc, $object, null];
+}
+
 function pmir_route_prepare($request)
+{
+    global $wpdb;
+    try {
+        return pmir_prepare_request($request);
+    } catch (Throwable $e) {
+        return pmir_busy_or_internal($wpdb);
+    }
+}
+
+function pmir_prepare_request($request)
 {
     global $wpdb;
     $setup = pmir_setup_message();
     if ($setup !== '') {
         return new WP_REST_Response(['error' => $setup], 503);
     }
+    [$assoc, $object, $error] = pmir_decode_prepare_body($request);
+    if ($error) {
+        return $error;
+    }
+    $requested = null;
+    $inner_object = $object;
+    $inner = $assoc;
+    if (is_object($object) && property_exists($object, 'response')) {
+        $requested_raw = property_exists($object, 'requested_ids') ? $object->requested_ids : null;
+        $valid_ids = is_array($requested_raw) && array_is_list($requested_raw);
+        if ($valid_ids) {
+            foreach ($requested_raw as $item) {
+                if (!is_string($item)) {
+                    $valid_ids = false;
+                    break;
+                }
+            }
+        }
+        if (!$valid_ids) {
+            return pmir_bad_request('Missing requested LinkedIn post IDs');
+        }
+        /** @var list<string> $requested */
+        $requested = $requested_raw;
+        $inner_object = $object->response;
+        $inner = is_array($assoc) && array_key_exists('response', $assoc) ? $assoc['response'] : null;
+    }
+    if (!is_object($inner_object) || !property_exists($inner_object, 'results') || !($inner_object->results instanceof stdClass)) {
+        return pmir_bad_request('Expected a LinkedIn batch posts response with results');
+    }
+    [$statuses, $statuses_ok] = pmir_optional_json_map($inner_object, 'statuses');
+    [$errors, $errors_ok] = pmir_optional_json_map($inner_object, 'errors');
+    if (!$statuses_ok || !$errors_ok) {
+        return pmir_bad_request('Expected LinkedIn status and error maps');
+    }
+    if (!is_array($inner) || !array_key_exists('results', $inner) || !is_array($inner['results'])) {
+        return pmir_bad_request('Expected a LinkedIn batch posts response with results');
+    }
+    $results = $inner['results'];
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
     $links = pmir_table('links');
-    $body = $request->get_json_params();
-    $requested = null;
-    if (is_array($body) && array_key_exists('response', $body)) {
-        $requested = $body['requested_ids'] ?? null;
-        if (!is_array($requested)) {
-            return pmir_bad_request('Missing requested LinkedIn post IDs');
-        }
-        $body = $body['response'];
-    }
-    if (!is_array($body) || !is_array($body['results'] ?? null)) {
-        return pmir_bad_request('Expected a LinkedIn batch posts response with results');
-    }
-    $errors = is_array($body['errors'] ?? null) ? $body['errors'] : [];
-    $statuses = is_array($body['statuses'] ?? null) ? $body['statuses'] : [];
+    $requests = pmir_table('requests');
     $organization = (string) get_option('pmir_organization');
     $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
-    $accepted = $duplicates = $skipped = 0;
-    $rejected = $not_found = $seen_skipped = $seen_rejected = [];
     $now = time();
-    $ids = array_unique(array_merge(array_keys($body['results']), $requested ?? [], array_keys($errors)));
-    foreach ($ids as $urn) {
+
+    $posts = [];
+    $skipped = [];
+    $rejected = [];
+    $not_found = [];
+    $rejected_ids = [];
+    foreach ($results as $urn => $raw) {
         $urn = (string) $urn;
-        $status = $statuses[$urn] ?? $errors[$urn]['status'] ?? null;
-        $has_result = array_key_exists($urn, $body['results']);
-        $raw = $has_result ? $body['results'][$urn] : null;
-        $parsed = null;
-        $reason = null;
-        $skip = false;
-        if ($has_result && $requested !== null && !in_array($urn, $requested, true)) {
-            $reason = 'LinkedIn returned an unrequested post';
-        } elseif (isset($errors[$urn]) || ($status !== null && (string) $status !== '200')) {
-            $reason = $status !== null ? "LinkedIn reported status $status" : 'LinkedIn lookup failed';
-            if ((string) $status === '404') {
+        if ($requested !== null && !in_array($urn, $requested, true)) {
+            $rejected[] = ['id' => $urn, 'reason' => 'LinkedIn returned an unrequested post'];
+            $rejected_ids[$urn] = true;
+            continue;
+        }
+        $lookup_error = array_key_exists($urn, $errors) ? $errors[$urn] : null;
+        $error_status = pmir_error_status($lookup_error);
+        $status = array_key_exists($urn, $statuses) ? $statuses[$urn] : $error_status;
+        if ($lookup_error !== null || ($status !== null && pmir_status_code_text($status) !== '200')) {
+            $reason = $status !== null ? 'LinkedIn reported status ' . pmir_status_text($status) : 'LinkedIn lookup failed';
+            $rejected[] = ['id' => $urn, 'reason' => $reason];
+            $rejected_ids[$urn] = true;
+            if (pmir_status_code_text($status) === '404') {
                 $not_found[] = $urn;
             }
-        } elseif (!$has_result) {
-            $reason = $status !== null ? "LinkedIn reported status $status" : 'LinkedIn did not return this post';
-        } else {
-            try {
-                $parsed = pmir_parse_post($raw, $organization);
-                if ($parsed === null) {
-                    $reason = pmir_skip_reason($raw, $organization);
-                    $skip = true;
-                } elseif (!empty($parsed['is_reshare'])
-                    && mb_strlen(pmir_visible_text($parsed['commentary']), 'UTF-8') < PMIR_RESHARE_MIN_CHARS
-                    && !$wpdb->get_var($wpdb->prepare("SELECT 1 FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s", $urn))) {
-                    $reason = PMIR_SHORT_RESHARE_REASON;
-                    $skip = true;
-                }
-            } catch (InvalidArgumentException $e) {
-                $reason = $e->getMessage();
-            }
-        }
-        if ($skip) {
-            $skipped++;
-            $seen_skipped[] = ['id' => $urn, 'reason' => $reason];
             continue;
         }
-        if ($reason !== null) {
-            $rejected[] = ['id' => $urn, 'reason' => $reason];
-            if (!in_array($urn, $not_found, true)) {
-                $seen_rejected[] = ['id' => $urn, 'reason' => $reason];
-            }
+        if (!is_array($raw) || ($raw !== [] && array_is_list($raw)) || ($raw['id'] ?? null) !== $urn) {
+            $rejected[] = ['id' => $urn, 'reason' => 'LinkedIn result key does not match post ID'];
+            $rejected_ids[$urn] = true;
             continue;
         }
-        // The job, its images and its saved link steps are stored together or not at all.
-        $wpdb->query('START TRANSACTION');
-        $inserted = $wpdb->query($wpdb->prepare(
-            "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready) VALUES (%s, %s, %d, 0)",
-            $urn,
-            wp_json_encode($raw),
-            (int) $parsed['published_ms'],
-        ));
-        $saved = $inserted !== false;
-        if ($inserted) {
-            $accepted++;
-            foreach ($parsed['images'] as $i => $image) {
-                $saved = $saved && $wpdb->insert($images, [
-                    'post_urn' => $urn, 'position' => $i + 1, 'urn' => $image['urn'], 'alt' => $image['alt'],
-                ]);
-            }
-            $pending = 0;
-            foreach (pmir_extract_links($parsed['commentary'], $omit_trailing_people) as $i => $url) {
-                $short = pmir_is_shortened_link($url);
-                if ($short) {
-                    $pending++;
-                }
-                $saved = $saved && $wpdb->insert($links, [
-                    'post_urn' => $urn,
-                    'position' => $i + 1,
-                    'url' => $url,
-                    'destination' => $short ? null : pmir_clean_url($url),
-                    'label' => $short ? null : $url,
-                    'resolved' => $short ? 0 : 1,
-                ]);
-            }
-            if ($saved && $pending === 0) {
-                $saved = $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $urn]) !== false;
-            }
-            if ($saved) {
-                $saved = pmir_mark_ready_if_done($urn);
-            }
-        } else {
-            $duplicates++;
+        try {
+            $parsed = pmir_parse_post($raw, $organization);
+        } catch (InvalidArgumentException $e) {
+            $rejected[] = ['id' => $urn, 'reason' => $e->getMessage()];
+            $rejected_ids[$urn] = true;
+            continue;
         }
-        $saved = $saved && $wpdb->delete(pmir_table('seen_posts'), ['urn' => $urn]) !== false;
-        if ($saved) {
-            $wpdb->query('COMMIT');
+        if ($parsed === null) {
+            $skipped[] = ['id' => $urn, 'reason' => pmir_skip_reason($raw, $organization)];
         } else {
-            $wpdb->query('ROLLBACK');
-        }
-        if (!$saved) {
-            return new WP_REST_Response(['error' => 'Could not save the queue'], 500);
+            $posts[] = ['urn' => $urn, 'raw' => $raw, 'parsed' => $parsed];
         }
     }
-    pmir_record_seen('rejected', $seen_rejected, $now);
-    pmir_record_seen('skipped', $seen_skipped, $now);
-    $missing = $wpdb->get_col($wpdb->prepare(
+    if ($requested !== null) {
+        foreach ($requested as $urn) {
+            if (array_key_exists($urn, $results) || isset($rejected_ids[$urn])) {
+                continue;
+            }
+            $lookup_error = array_key_exists($urn, $errors) ? $errors[$urn] : null;
+            $error_status = pmir_error_status($lookup_error);
+            $status = array_key_exists($urn, $statuses) ? $statuses[$urn] : $error_status;
+            $reason = 'LinkedIn did not return this post';
+            if ($status !== null) {
+                $reason = 'LinkedIn reported status ' . pmir_status_text($status);
+            }
+            $rejected[] = ['id' => $urn, 'reason' => $reason];
+            $rejected_ids[$urn] = true;
+            if (pmir_status_code_text($status) === '404') {
+                $not_found[] = $urn;
+            }
+        }
+    }
+    foreach ($errors as $urn => $lookup_error) {
+        $urn = (string) $urn;
+        if (array_key_exists($urn, $results) || isset($rejected_ids[$urn])) {
+            continue;
+        }
+        $status = pmir_error_status($lookup_error);
+        $reason = $status !== null ? 'LinkedIn reported status ' . pmir_status_text($status) : 'LinkedIn lookup failed';
+        $rejected[] = ['id' => $urn, 'reason' => $reason];
+        if (pmir_status_code_text($status) === '404') {
+            $not_found[] = $urn;
+        }
+    }
+
+    $operator_requested = [];
+    foreach ($wpdb->get_col("SELECT urn FROM {$wpdb->prefix}pmir_requests") as $urn) {
+        $operator_requested[(string) $urn] = true;
+    }
+    $not_found_set = array_fill_keys($not_found, true);
+
+    $wpdb->query('START TRANSACTION');
+    try {
+        $inserted = 0;
+        $short_reshares = [];
+        foreach ($posts as $entry) {
+            $urn = $entry['urn'];
+            $raw = $entry['raw'];
+            $parsed = $entry['parsed'];
+            $old_state = $wpdb->get_var($wpdb->prepare("SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s", $urn));
+            if (!empty($parsed['is_reshare'])
+                && mb_strlen(pmir_visible_text($parsed['commentary']), 'UTF-8') < PMIR_RESHARE_MIN_CHARS
+                && !isset($operator_requested[$urn])
+                && $old_state === null) {
+                $short_reshares[] = ['id' => $urn, 'reason' => PMIR_SHORT_RESHARE_REASON];
+                continue;
+            }
+            if (isset($operator_requested[$urn]) && $old_state === 'imported') {
+                // A requested URN is being fetched again. Replace the old imported
+                // job, its image manifest and its link rows as one unit.
+                if ($wpdb->delete($images, ['post_urn' => $urn]) === false
+                    || $wpdb->delete($links, ['post_urn' => $urn]) === false
+                    || $wpdb->delete($jobs, ['urn' => $urn]) === false) {
+                    $wpdb->query('ROLLBACK');
+                    return pmir_busy_or_internal($wpdb);
+                }
+            }
+            $inserted_now = $wpdb->query($wpdb->prepare(
+                "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready) VALUES (%s, %s, %d, 0)",
+                $urn,
+                wp_json_encode($raw),
+                (int) $parsed['published_ms'],
+            ));
+            if ($inserted_now === false) {
+                $wpdb->query('ROLLBACK');
+                return pmir_busy_or_internal($wpdb);
+            }
+            if ($inserted_now) {
+                $inserted++;
+                foreach ($parsed['images'] as $i => $image) {
+                    if ($wpdb->insert($images, [
+                        'post_urn' => $urn, 'position' => $i + 1, 'urn' => $image['urn'], 'alt' => $image['alt'],
+                    ]) === false) {
+                        $wpdb->query('ROLLBACK');
+                        return pmir_busy_or_internal($wpdb);
+                    }
+                }
+                $pending = 0;
+                foreach (pmir_extract_links($parsed['commentary'], $omit_trailing_people) as $i => $url) {
+                    $short = pmir_is_shortened_link($url);
+                    if ($short) {
+                        $pending++;
+                    }
+                    if ($wpdb->insert($links, [
+                        'post_urn' => $urn,
+                        'position' => $i + 1,
+                        'url' => $url,
+                        'destination' => $short ? null : pmir_clean_url($url),
+                        'label' => $short ? null : $url,
+                        'resolved' => $short ? 0 : 1,
+                    ]) === false) {
+                        $wpdb->query('ROLLBACK');
+                        return pmir_busy_or_internal($wpdb);
+                    }
+                }
+                if ($pending === 0 && $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $urn]) === false) {
+                    $wpdb->query('ROLLBACK');
+                    return pmir_busy_or_internal($wpdb);
+                }
+            }
+            $wpdb->delete(pmir_table('seen_posts'), ['urn' => $urn]);
+            if (isset($operator_requested[$urn])) {
+                $wpdb->delete($requests, ['urn' => $urn]);
+            }
+        }
+        $duplicates = count($posts) - $inserted - count($short_reshares);
+
+        $seen_rejected_requested = [];
+        $seen_rejected = [];
+        foreach ($rejected as $row) {
+            $id = (string) $row['id'];
+            if (isset($not_found_set[$id]) && isset($operator_requested[$id])) {
+                $seen_rejected_requested[] = ['id' => $id, 'reason' => 'LinkedIn reports the requested post no longer exists'];
+            } elseif (!isset($not_found_set[$id])) {
+                $seen_rejected[] = $row;
+            }
+        }
+        $all_skipped = array_merge($skipped, $short_reshares);
+        pmir_record_seen('rejected', $seen_rejected_requested, $now);
+        pmir_record_seen('rejected', $seen_rejected, $now);
+        pmir_record_seen('skipped', $all_skipped, $now);
+        foreach ($not_found as $urn) {
+            if (isset($operator_requested[$urn])) {
+                $wpdb->delete($requests, ['urn' => $urn]);
+            }
+        }
+        foreach ($all_skipped as $entry) {
+            if (isset($operator_requested[(string) $entry['id']])) {
+                $wpdb->delete($requests, ['urn' => (string) $entry['id']]);
+            }
+        }
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->prefix}pmir_images SET url = NULL, expires = NULL
+         WHERE expires <= %d OR attachment_id IS NOT NULL",
+            $now + 30,
+        ));
+        $wpdb->query('COMMIT');
+    } catch (Throwable $e) {
+        $wpdb->query('ROLLBACK');
+        throw $e;
+    }
+
+    foreach ($posts as $entry) {
+        pmir_mark_ready_if_done($entry['urn']);
+    }
+    $missing = $wpdb->get_col(
         "SELECT DISTINCT i.urn FROM {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
-         WHERE j.state = 'pending' AND i.attachment_id IS NULL AND (i.url IS NULL OR i.expires <= %d)
+         WHERE j.state = 'pending' AND i.attachment_id IS NULL AND i.url IS NULL
          ORDER BY i.urn LIMIT 200",
-        time() + 30,
-    ));
+    );
+    $request_rows = $wpdb->get_col(
+        "SELECT urn FROM {$wpdb->prefix}pmir_requests ORDER BY requested_at, urn LIMIT 200",
+    );
     pmir_kick(true);
     return [
-        'accepted' => $accepted,
+        'accepted' => $inserted,
         'duplicates' => $duplicates,
-        'skipped' => $skipped,
+        'skipped' => count($all_skipped),
         'rejected' => $rejected,
         'not_found' => $not_found,
-        'image_batches' => array_map(
-            fn($batch) => ['ids_query' => 'List(' . implode(',', array_map('rawurlencode', $batch)) . ')'],
-            array_chunk($missing, 20),
-        ),
-        'post_batches' => [],
+        'image_batches' => pmir_image_batches($missing),
+        'post_batches' => pmir_request_batches($request_rows),
     ];
+}
+
+/** Count one unavailable image answer and block posts after three strikes. */
+function pmir_count_unavailable_image($urn, $status)
+{
+    global $wpdb;
+    $wpdb->query($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
+         WHERE urn = %s AND attachment_id IS NULL
+           AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('pending', 'ready'))",
+        (string) $urn,
+    ));
+    $posts = $wpdb->get_col($wpdb->prepare(
+        "SELECT DISTINCT post_urn FROM {$wpdb->prefix}pmir_images WHERE urn = %s AND unavailable >= 3",
+        (string) $urn,
+    ));
+    $reason = 'block image: ' . $urn . ' is unavailable (LinkedIn status ' . pmir_image_status_text($status) . ')';
+    foreach ($posts as $post_urn) {
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->prefix}pmir_jobs SET state = 'blocked', error = %s, retry_at = 0
+             WHERE urn = %s AND state IN ('pending', 'ready')",
+            $reason,
+            (string) $post_urn,
+        ));
+    }
 }
 
 function pmir_route_images($request)
 {
     global $wpdb;
-    $body = $request->get_json_params();
-    if (!is_array($body) || !is_array($body['results'] ?? null)
-        || ($body['results'] !== [] && array_is_list($body['results']))) {
+    try {
+        return pmir_supply_images_request($request);
+    } catch (Throwable $e) {
+        return pmir_busy_or_internal($wpdb);
+    }
+}
+
+function pmir_supply_images_request($request)
+{
+    global $wpdb;
+    [$assoc, $object, $error] = pmir_decode_prepare_body($request);
+    if ($error) {
+        return $error;
+    }
+    if (!is_object($object) || !property_exists($object, 'results') || !($object->results instanceof stdClass)) {
         return pmir_bad_request('Expected a LinkedIn batch images response with results');
     }
-    $errors = $body['errors'] ?? [];
-    if (!is_array($errors) || ($errors !== [] && array_is_list($errors))) {
+    if (!is_array($assoc) || !is_array($assoc['results'] ?? null)) {
+        return pmir_bad_request('Expected a LinkedIn batch images response with results');
+    }
+    [$errors, $errors_ok] = pmir_optional_json_map($object, 'errors');
+    if (!$errors_ok) {
         return pmir_bad_request('Expected a LinkedIn image error map');
     }
-    $supplied = $unavailable = 0;
-    $rejected = [];
-    $answered = [];
+    $results = $assoc['results'];
     $now = time();
-    foreach ($body['results'] as $urn => $image) {
+    $updates = [];
+    $unavailable = [];
+    $transient = [];
+    $rejected = [];
+    $unavailable_count = 0;
+    $answered = [];
+    foreach ($results as $urn => $image) {
         $urn = (string) $urn;
         $answered[$urn] = true;
-        if (!preg_match(PMIR_IMAGE_URN, $urn) || !is_array($image) || ($image['id'] ?? null) !== $urn) {
+        if (!preg_match(PMIR_IMAGE_URN, $urn)
+            || !is_array($image)
+            || ($image !== [] && array_is_list($image))
+            || ($image['id'] ?? null) !== $urn) {
             $rejected[] = ['id' => $urn, 'reason' => 'Image result is invalid'];
             continue;
         }
         $status = array_key_exists('status', $image) ? $image['status'] : null;
         if ($status !== 'AVAILABLE') {
-            $unavailable++;
+            $unavailable_count++;
             $rejected[] = ['id' => $urn, 'reason' => 'LinkedIn reported status ' . pmir_image_status_text($status)];
             if (pmir_transient_image_status($status)) {
-                pmir_defer_transient_image($urn, $status, $now);
-                continue;
+                $transient[] = [$urn, $status];
+            } else {
+                $unavailable[] = [$urn, $status];
             }
-            $wpdb->query($wpdb->prepare(
-                "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
-                 WHERE urn = %s AND attachment_id IS NULL
-                   AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
-                $urn,
-            ));
             continue;
         }
         $url = $image['downloadUrl'] ?? null;
         $expires = pmir_image_expiry($image['downloadUrlExpiresAt'] ?? null, $now);
         if (!is_string($url) || !pmir_valid_download_url($url) || $expires === null) {
-            $unavailable++;
+            $unavailable_count++;
             $rejected[] = ['id' => $urn, 'reason' => 'Image download URL is invalid or expired'];
-            $wpdb->query($wpdb->prepare(
-                "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
-                 WHERE urn = %s AND attachment_id IS NULL
-                   AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
-                $urn,
-            ));
-        } else {
-            // The description in the post wins, as in the Python version.
-            $alt = is_string($image['altText'] ?? null) ? $image['altText'] : '';
-            $changed = (int) $wpdb->query($wpdb->prepare(
-                "UPDATE {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
-                 SET i.url = %s, i.expires = %d, i.alt = IF(i.alt IS NULL OR i.alt = '', %s, i.alt), i.unavailable = 0
-                 WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state = 'pending'",
-                $url,
-                $expires,
-                $alt,
-                $urn,
-            ));
-            $supplied += $changed;
-            if ($changed > 0) {
-                $wpdb->query($wpdb->prepare(
-                    "UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
-                     SET j.retry_at = 0, j.error = NULL
-                     WHERE i.urn = %s AND j.state = 'pending'",
-                    $urn,
-                ));
-            }
+            $unavailable[] = [$urn, null];
+            continue;
         }
+        $alt = $image['altText'] ?? null;
+        $updates[] = [
+            'urn' => $urn,
+            'url' => $url,
+            'expires' => $expires,
+            'alt' => is_string($alt) ? $alt : null,
+        ];
     }
     foreach ($errors as $urn => $error) {
         $urn = (string) $urn;
         if (isset($answered[$urn])) {
             continue;
         }
-        $status = is_array($error) && array_key_exists('status', $error) ? $error['status'] : null;
+        $status = pmir_error_status($error);
         $reason = $status !== null
-            ? 'LinkedIn reported status ' . pmir_scalar_text($status)
+            ? 'LinkedIn reported status ' . pmir_status_text($status)
             : 'LinkedIn image lookup failed';
         $rejected[] = ['id' => $urn, 'reason' => $reason];
-        if (!preg_match(PMIR_IMAGE_URN, $urn)) {
-            continue;
+        if (preg_match(PMIR_IMAGE_URN, $urn)) {
+            if (pmir_transient_image_status($status)) {
+                $transient[] = [$urn, $status];
+            } else {
+                $unavailable[] = [$urn, $status];
+            }
         }
-        if (pmir_transient_image_status($status)) {
+    }
+
+    $supplied = 0;
+    $wpdb->query('START TRANSACTION');
+    try {
+        foreach ($updates as $update) {
+            $changed = (int) $wpdb->query($wpdb->prepare(
+                "UPDATE {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
+                 SET i.url = %s, i.expires = %d,
+                     i.alt = IF(i.alt IS NULL OR i.alt = '', %s, i.alt), i.unavailable = 0
+                 WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state IN ('pending', 'ready')",
+                $update['url'],
+                (int) $update['expires'],
+                $update['alt'] === null ? '' : $update['alt'],
+                $update['urn'],
+            ));
+            $supplied += $changed;
+        }
+        foreach ($unavailable as [$urn, $status]) {
+            pmir_count_unavailable_image($urn, $status);
+        }
+        foreach ($transient as [$urn, $status]) {
             pmir_defer_transient_image($urn, $status, $now);
-            continue;
         }
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
-             WHERE urn = %s AND attachment_id IS NULL
-               AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
-            $urn,
+            "UPDATE {$wpdb->prefix}pmir_images SET url = NULL, expires = NULL
+             WHERE expires <= %d OR attachment_id IS NOT NULL",
+            $now + 30,
         ));
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->prefix}pmir_jobs SET error = NULL, retry_at = 0
+             WHERE state = 'pending' AND error LIKE %s AND NOT EXISTS (
+                SELECT 1 FROM {$wpdb->prefix}pmir_images i
+                WHERE i.post_urn = {$wpdb->prefix}pmir_jobs.urn AND i.attachment_id IS NULL AND i.url IS NULL
+             )",
+            'image: % is temporarily unavailable (LinkedIn status %',
+        ));
+        $wpdb->query('COMMIT');
+    } catch (Throwable $e) {
+        $wpdb->query('ROLLBACK');
+        throw $e;
     }
-    $wpdb->query("UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
-        SET j.state = 'blocked', j.error = 'LinkedIn keeps reporting an image as unavailable'
-        WHERE j.state = 'pending' AND i.unavailable >= 3");
     pmir_kick(true);
     return [
         'supplied_references' => $supplied,
-        'unavailable_images' => $unavailable + count($errors),
+        'unavailable_images' => $unavailable_count + count($errors),
         'rejected' => $rejected,
     ];
 }
@@ -343,6 +661,15 @@ function pmir_route_status()
             'last_seen' => pmir_iso_time($row->last_seen),
         ];
     }
+    $requests = [];
+    foreach ($wpdb->get_results(
+        "SELECT urn, requested_at FROM {$wpdb->prefix}pmir_requests ORDER BY requested_at, urn",
+    ) as $row) {
+        $requests[] = [
+            'urn' => $row->urn,
+            'requested_at' => pmir_iso_time($row->requested_at),
+        ];
+    }
     return [
         'counts' => (object) $counts,
         'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE attachment_id IS NULL"),
@@ -352,5 +679,6 @@ function pmir_route_status()
         'health' => pmir_health(),
         'rejected' => $rejected,
         'skipped_reshares' => $skipped_reshares,
+        'requests' => $requests,
     ];
 }

@@ -22,8 +22,9 @@ the HTTP modules, and delete the old connection.
 - The plugin runs inside WordPress with the site's existing PHP user and
   database access. It does not run as root and needs no separate server or
   account.
-- Only administrators with `manage_options` can open **Settings > Post Mirror**
-  or change its settings. Every form has a nonce, and all output is escaped.
+- Only administrators with `manage_options` can open **Settings > Post Mirror**,
+  its Reconcile and Report pages, or change its settings. Every form, fetch
+  button and bulk action has a nonce, and all output is escaped.
 - The plugin has its own queue tables. It does not read or change other
   plugins' data.
 - The plugin's worker request uses a separate per-site key, not the Make
