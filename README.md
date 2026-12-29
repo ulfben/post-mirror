@@ -147,8 +147,9 @@ interstitial pages one request at a time: the short-link steps stop at each
 `Location` header, and only the destination page follows redirects for its
 title. The final page's first `<h1>`, then `og:title`, then `<title>` becomes
 the link text; error and access-gate titles fall back to the destination
-address. The page parser handles single-quoted and unquoted attributes, entity
-decoding, comments, raw `<script>`/`<style>` text and cut-off markup.
+address. The page parser uses WordPress's `WP_HTML_Tag_Processor`, skips inline
+`<svg>` subtrees, and handles entity decoding, comments, raw
+`<script>`/`<style>` text and cut-off markup.
 
 Each link lookup is saved as its own worker step, so a slow page cannot use up
 a request. A lookup that fails to resolve keeps the shortened link; when the

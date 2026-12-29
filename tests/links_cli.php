@@ -73,6 +73,26 @@ pmir_check_same(pmir_page_headline('<title>A<script><h1>X</h1></title>'), 'A<scr
 pmir_check_same(pmir_page_headline('<!-- <h1>Fake</h1> --><title>Real</title>'), 'Real', 'comment is ignored');
 pmir_check_same(pmir_page_headline('<textarea><h1>Fake</h1></textarea><title>Real</title>'), 'Real', 'h1 inside textarea is not markup');
 pmir_check_same(pmir_page_headline('<h1>1 &lt; 2 &amp;amp; 3</h1>'), '1 < 2 &amp; 3', 'entities decode once');
+pmir_check_same(
+    pmir_page_headline('<title>Real title</title><body><svg><title>Menu icon</title></svg><p>Body</p></body>'),
+    'Real title',
+    'an svg title does not replace the document title',
+);
+pmir_check_same(
+    pmir_page_headline('<h1><svg><title>Menu icon</title></svg> Real heading</h1>'),
+    'Real heading',
+    'an svg title inside h1 is skipped',
+);
+pmir_check_same(
+    pmir_page_headline('<title>Document</title><table>text<h1>Heading</h1></table>'),
+    'Heading',
+    'h1 is read after text straight inside a table',
+);
+pmir_check_same(
+    pmir_page_headline('<title>Document</title><b><p>x</b>y</p><h1>Heading</h1>'),
+    'Heading',
+    'h1 is read after misnested tags',
+);
 pmir_check_same(pmir_interstitial_target('<a href="https://example.test/go?utm_source=x" data-tracking-control-name="external_url_click">Continue</a>'), 'https://example.test/go?utm_source=x', 'interstitial anchor');
 pmir_check_same(pmir_interstitial_target('<a data-tracking-control-name=external_url_click href=https://example.test/unquoted>Go</a>'), 'https://example.test/unquoted', 'unquoted interstitial anchor');
 pmir_check_same(pmir_interstitial_target('<a data-tracking-control-name="external_url_click" href="https://example.test/a?x=1&amp;y=2">Go</a>'), 'https://example.test/a?x=1&y=2', 'interstitial anchor entities decoded');
@@ -82,6 +102,16 @@ pmir_check_same(pmir_interstitial_target('<script>var s = \'<a data-tracking-con
 pmir_check_same(pmir_interstitial_target('<!-- <a data-tracking-control-name="external_url_click" href="https://evil.example/"> --><meta http-equiv="refresh" content="0;url=https://real.example/">'), 'https://real.example/', 'comment is ignored in interstitial');
 pmir_check_same(pmir_interstitial_target('<a data-tracking-control-name="external_url_click" href=""><meta http-equiv="refresh" content="0;url=https://fallback.example/">'), 'https://fallback.example/', 'empty anchor falls back to refresh');
 pmir_check_same(pmir_interstitial_target('<A DATA-TRACKING-CONTROL-NAME="external_url_click" HREF="https://example.test/upper">'), 'https://example.test/upper', 'uppercase anchor attributes');
+pmir_check_same(
+    pmir_interstitial_target('<table>text<a data-tracking-control-name="external_url_click" href="https://example.test/after">Go</a></table>'),
+    'https://example.test/after',
+    'interstitial anchor is read after text straight inside a table',
+);
+pmir_check_same(
+    pmir_interstitial_target('<b><p>x</b>y</p><meta http-equiv="refresh" content="0;url=https://example.test/after">'),
+    'https://example.test/after',
+    'interstitial refresh is read after misnested tags',
+);
 pmir_check_same(pmir_interstitial_js_target("<script>window.location.replace('https://example.test/js');</script>"), 'https://example.test/js', 'js location.replace');
 pmir_check_same(pmir_interstitial_js_target('<script>location.href = "https://example.test/js2";</script>'), 'https://example.test/js2', 'js location.href');
 

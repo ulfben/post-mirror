@@ -82,14 +82,35 @@ function pmir_page_headline($html)
     $social_title = '';
     $heading = '';
     $document_title = '';
+    $title_seen = false;
     $in_h1 = false;
     $h1_text = '';
-    $processor = WP_HTML_Processor::create_full_parser((string) $html);
-    if (!$processor) {
-        return '';
-    }
+    $svg_depth = 0;
+    $processor = new WP_HTML_Tag_Processor((string) $html);
     while ($processor->next_token()) {
+        if ($svg_depth > 0) {
+            if ($processor->get_tag() === 'SVG') {
+                if ($processor->is_tag_closer()) {
+                    $svg_depth--;
+                } elseif (!$processor->has_self_closing_flag()) {
+                    $svg_depth++;
+                }
+            }
+            continue;
+        }
         $tag = $processor->get_tag();
+        if ($tag === 'SVG') {
+            if (!$processor->is_tag_closer() && !$processor->has_self_closing_flag()) {
+                $svg_depth = 1;
+            }
+            continue;
+        }
+        if ($processor->get_token_type() === '#text') {
+            if ($in_h1) {
+                $h1_text .= (string) $processor->get_modifiable_text();
+            }
+            continue;
+        }
         if ($tag === 'H1') {
             if ($processor->is_tag_closer()) {
                 if ($in_h1) {
@@ -118,10 +139,9 @@ function pmir_page_headline($html)
                     $social_title = $content;
                 }
             }
-        } elseif ($tag === 'TITLE' && !$processor->is_tag_closer()) {
+        } elseif ($tag === 'TITLE' && !$processor->is_tag_closer() && !$title_seen) {
+            $title_seen = true;
             $document_title = (string) $processor->get_modifiable_text();
-        } elseif ($in_h1 && $processor->get_token_type() === '#text') {
-            $h1_text .= (string) $processor->get_modifiable_text();
         }
     }
     foreach ([$heading, $social_title, $document_title] as $value) {
@@ -138,12 +158,29 @@ function pmir_interstitial_target($html)
 {
     $destination = null;
     $refresh = null;
-    $processor = WP_HTML_Processor::create_full_parser((string) $html);
-    if (!$processor) {
-        return null;
-    }
+    $svg_depth = 0;
+    $processor = new WP_HTML_Tag_Processor((string) $html);
     while ($processor->next_token()) {
+        if ($svg_depth > 0) {
+            if ($processor->get_tag() === 'SVG') {
+                if ($processor->is_tag_closer()) {
+                    $svg_depth--;
+                } elseif (!$processor->has_self_closing_flag()) {
+                    $svg_depth++;
+                }
+            }
+            continue;
+        }
         $tag = $processor->get_tag();
+        if ($tag === 'SVG') {
+            if (!$processor->is_tag_closer() && !$processor->has_self_closing_flag()) {
+                $svg_depth = 1;
+            }
+            continue;
+        }
+        if ($processor->get_token_type() !== '#tag') {
+            continue;
+        }
         if ($tag === 'A' && !$processor->is_tag_closer()) {
             if ($processor->get_attribute('data-tracking-control-name') === 'external_url_click') {
                 $href = $processor->get_attribute('href');
