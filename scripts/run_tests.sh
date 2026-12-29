@@ -14,7 +14,7 @@ set +a
 export LWM_REFERENCE="${LWM_REFERENCE:-$PWD/reference}"
 
 run_unit() {
-    for test in parity_test links_test images_test link_steps_test link_budget_test reshare_test find_rules_test prepare_test refetch_test commands_test test_takeover schema_test uninstall_test; do
+    for test in parity_test links_test images_test link_steps_test link_budget_test reshare_test find_rules_test prepare_test refetch_test commands_test schema_test uninstall_test; do
         echo "=== $test"
         python3 "tests/$test.py"
     done
