@@ -133,8 +133,8 @@ def make_only():
         assert state == "imported", state
         post = web_php(
             """
-        $id = pmir_find('post', ['_linkedin_mirror_source' => __URN__]);
-        $attachment = pmir_find('attachment', ['_linkedin_mirror_image_source' => __IMAGE__]);
+        $id = pmir_find_post(__URN__, pmir_post_slug(__URN__))['id'];
+        $attachment = pmir_find_media(__URN__, __IMAGE__)['id'] ?? null;
         echo json_encode([
             'id' => $id,
             'status' => $id ? get_post_status($id) : null,
@@ -235,7 +235,8 @@ def existing_post():
     """A pending job whose post is already published must finish without downloading anything."""
     urn = "urn:li:share:6452"
     old_slug = "linkedin-share-6452"
-    script = """
+    script = (
+        """
     global $wpdb;
     $urn = __URN__;
     $saved = [
@@ -383,8 +384,9 @@ def existing_post():
         }
     }
     echo json_encode($result);
-    """.replace("__URN__", json.dumps(urn)).replace("__ORG__", json.dumps(ORG)).replace(
-        "__SLUG__", json.dumps(old_slug)
+    """.replace("__URN__", json.dumps(urn))
+        .replace("__ORG__", json.dumps(ORG))
+        .replace("__SLUG__", json.dumps(old_slug))
     )
     result = web_php(script)
     assert result["post_id"] > 0, result

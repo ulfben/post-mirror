@@ -189,34 +189,6 @@ function pmir_defer_transient_image($urn, $status, $now)
     ));
 }
 
-function pmir_find($type, $meta)
-{
-    $query = [];
-    foreach ($meta as $key => $value) {
-        $query[] = ['key' => $key, 'value' => $value];
-    }
-    $ids = get_posts([
-        'post_type' => $type, 'post_status' => $type === 'attachment' ? 'inherit' : ['publish', 'pending', 'draft', 'future', 'private'],
-        // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Lookup is by the plugin's own source URN on a small set of posts.
-        'meta_query' => $query,
-        'fields' => 'ids',
-        'numberposts' => 5,
-        'orderby' => 'ID',
-        'order' => 'ASC',
-        // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- The importer must find the posts and attachments it created even when other plugins filter queries.
-        'suppress_filters' => true,
-    ]);
-    foreach ($ids as $id) {
-        foreach ($meta as $key => $value) {
-            if (get_post_meta($id, $key, true) !== $value) {
-                continue 2;
-            }
-        }
-        return (int) $id;
-    }
-    return 0;
-}
-
 /** The deterministic slug older imports used for a LinkedIn post. */
 function pmir_post_slug($urn)
 {

@@ -118,6 +118,7 @@ $leftovers = $wpdb->get_col(
 foreach ($leftovers as $id) {
     wp_delete_post($id, true);
 }
+pmir_check(!function_exists('pmir_find'), 'the plugin does not expose the test-only pmir_find() helper');
 
 // Parse fetch input: URNs, addresses and the activity error.
 $u = pmir_test_urn(1);

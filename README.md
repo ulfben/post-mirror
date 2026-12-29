@@ -185,9 +185,10 @@ settings page.
 ### Get one post again
 
 On **Settings > Post Mirror**, enter a post's URN (`urn:li:share:...` or
-`urn:li:ugcPost:...`) or its LinkedIn address and press **Fetch post**. The
-same **Fetch** button appears beside each skipped, rejected, failed, blocked
-or missing post in the lists. An activity number cannot be used; open the post
+`urn:li:ugcPost:...`) or its LinkedIn address and press **Fetch post**. A
+**Fetch** link appears beside each skipped, rejected and missing post in the
+lists; failed and blocked posts have a **Retry** link instead. An activity
+number cannot be used; open the post
 on LinkedIn and copy its address or URN instead, or find the URN in the
 `Watch organization posts` output in Make.
 

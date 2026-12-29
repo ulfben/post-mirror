@@ -43,6 +43,10 @@ def main():
     # A real system cron usually sets DISABLE_WP_CRON. The event is healthy
     # when scheduled; only an overdue event needs attention.
     try:
+        php_json(
+            'require "/var/www/html/wp-load.php"; wp_clear_scheduled_hook("pmir_tick"); '
+            'wp_schedule_event(time() + 60, "pmir_minute", "pmir_tick"); echo json_encode(true);'
+        )
         disabled_cron = php_json(
             'define("DISABLE_WP_CRON", true); require "/var/www/html/wp-load.php"; '
             "echo json_encode(pmir_site_health_cron());"
