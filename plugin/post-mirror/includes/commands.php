@@ -54,6 +54,10 @@ function pmir_parse_fetch_input($value)
     if (preg_match('~/feed/update/(urn:li:(?:share|ugcPost):[0-9]+)(?:[/?#]|$)~', $decoded, $match)) {
         return ['urn' => $match[1], 'error' => ''];
     }
+    if (preg_match('~linkedin\.com/posts/[^/?#]+-(share|ugcPost)-([0-9]+)(?:[-/?#]|$)~i', $decoded, $match)) {
+        $type = strtolower($match[1]) === 'share' ? 'share' : 'ugcPost';
+        return ['urn' => 'urn:li:' . $type . ':' . $match[2], 'error' => ''];
+    }
     if (stripos($decoded, 'urn:li:activity:') !== false
         || preg_match('~activity-[0-9]+~i', $decoded)) {
         return ['urn' => null, 'error' => $activity_error];

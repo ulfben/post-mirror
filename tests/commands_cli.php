@@ -136,6 +136,16 @@ pmir_check_same(
     'an encoded LinkedIn feed address with query text is accepted',
 );
 pmir_check_same(
+    pmir_parse_fetch_input('https://www.linkedin.com/posts/name_words-share-7123456789012345678-AbCd'),
+    ['urn' => 'urn:li:share:7123456789012345678', 'error' => ''],
+    'a LinkedIn /posts/ share address is accepted',
+);
+pmir_check_same(
+    pmir_parse_fetch_input('https://www.linkedin.com/posts/name_words-ugcPost-7123456789012345679-AbCd?utm_source=copy'),
+    ['urn' => 'urn:li:ugcPost:7123456789012345679', 'error' => ''],
+    'a LinkedIn /posts/ ugcPost address with query text is accepted',
+);
+pmir_check_same(
     pmir_parse_fetch_input('  ' . $u . '  '),
     ['urn' => $u, 'error' => ''],
     'whitespace around a URN is trimmed',

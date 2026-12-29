@@ -1,7 +1,7 @@
 """Exercise the fetch, reconcile, report, retry-all and bulk commands through wp-admin."""
 
-import http.cookiejar
 import html as html_lib
+import http.cookiejar
 import json
 import os
 import re
@@ -10,8 +10,8 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from html.parser import HTMLParser
+from pathlib import Path
 
 LAB = Path(__file__).resolve().parent.parent / "lab"
 ENV = dict(line.split("=", 1) for line in (LAB / ".env").read_text().split())
@@ -340,9 +340,9 @@ echo json_encode(['ok' => true]);
         lists_page = opener.open(lists_url, timeout=20).read().decode()
         assert_no_nested_forms(lists_page, "lists page")
         assert lists_page.count('class="wp-list-table') == 1, "one list table per page"
-        assert "Failed and blocked <span class=\"count\">(2)</span>" in lists_page
-        assert "Skipped <span class=\"count\">(4)</span>" in lists_page
-        assert "Rejected <span class=\"count\">(2)</span>" in lists_page
+        assert 'Failed and blocked <span class="count">(2)</span>' in lists_page
+        assert 'Skipped <span class="count">(4)</span>' in lists_page
+        assert 'Rejected <span class="count">(2)</span>' in lists_page
         assert 'type="search"' in lists_page and 'name="s"' in lists_page
         assert "Retry all failed and blocked posts" in lists_page
         assert urn(1) in lists_page and urn(2) in lists_page
@@ -437,7 +437,7 @@ echo json_encode(['ok' => true]);
                 {
                     "action": "pmir_fetch_input",
                     "pmir_fetch_input_nonce": fetch_nonce,
-                    "pmir_fetch": f"https://www.linkedin.com/feed/update/{urn(6)}/",
+                    "pmir_fetch": "https://www.linkedin.com/posts/name_words-share-772000006-AbCd",
                 },
             )
             .read()
@@ -474,9 +474,9 @@ echo json_encode(['ok' => true]);
             "Finished imports the queue does not know",
         ):
             assert label in reconcile
-        assert "Missing from WordPress <span class=\"count\">(1)</span>" in reconcile
-        assert "In the WordPress trash <span class=\"count\">(1)</span>" in reconcile
-        assert "WordPress ID now belongs to another source <span class=\"count\">(1)</span>" in reconcile
+        assert 'Missing from WordPress <span class="count">(1)</span>' in reconcile
+        assert 'In the WordPress trash <span class="count">(1)</span>' in reconcile
+        assert 'WordPress ID now belongs to another source <span class="count">(1)</span>' in reconcile
         assert re.search(r'Finished imports the queue does not know <span class="count">\(\d+\)</span>', reconcile)
         assert urn(8) in reconcile
         assert urn(9) not in reconcile and urn(10) not in reconcile and urn(12) not in reconcile
