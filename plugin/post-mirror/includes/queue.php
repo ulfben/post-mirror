@@ -251,6 +251,7 @@ function pmir_step($job)
     global $wpdb;
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
+    $links = pmir_table('links');
     $attempt = (int) $job->attempts + 1;
     // Count the attempt first: if the host kills this request there is nothing
     // left to report it, and the same step must not be tried forever.
@@ -263,6 +264,20 @@ function pmir_step($job)
     ], ['urn' => $job->urn]);
     $image = null;
     try {
+        $found = pmir_find_post((string) $job->urn, pmir_post_slug((string) $job->urn));
+        if ($found['id'] && $found['complete']) {
+            $wpdb->delete($images, ['post_urn' => $job->urn]);
+            $wpdb->delete($links, ['post_urn' => $job->urn]);
+            $wpdb->update($jobs, [
+                'state' => 'imported',
+                'wp_id' => (int) $found['id'],
+                'payload' => null,
+                'attempts' => 0,
+                'retry_at' => 0,
+                'error' => null,
+            ], ['urn' => $job->urn]);
+            return;
+        }
         $image = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL ORDER BY position LIMIT 1",
             $job->urn,

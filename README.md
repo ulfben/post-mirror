@@ -204,8 +204,9 @@ LinkedIn" paragraph at the end (or immediately before the images in older
 imports). A link to the post elsewhere in an article is not a match. If more
 than one post matches, the import stops with a clear error instead of picking
 one. Only a draft the importer can prove it started is changed; everything
-else is left alone. A configured category or tag that no longer exists is
-reported as an error with a reason.
+else is left alone. A finished post is recognised before any image or link is
+fetched, so importing it again creates no new attachments. A configured
+category or tag that no longer exists is reported as an error with a reason.
 
 ## Uninstall
 
