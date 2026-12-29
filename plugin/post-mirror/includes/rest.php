@@ -98,7 +98,7 @@ function pmir_authorized($request)
         }
     }
     if (!$valid) {
-        return new WP_Error('pmir_unauthorized', 'Unauthorized', ['status' => 401]);
+        return new WP_Error('pmir_unauthorized', __('Unauthorized', 'post-mirror'), ['status' => 401]);
     }
     return true;
 }
@@ -112,7 +112,7 @@ function pmir_decode_json_body($request)
 {
     $object = json_decode((string) $request->get_body(), false);
     if (json_last_error() !== JSON_ERROR_NONE) {
-        return pmir_bad_request('Invalid JSON payload');
+        return pmir_bad_request(__('Invalid JSON payload', 'post-mirror'));
     }
     return $object;
 }
@@ -136,7 +136,7 @@ function pmir_validate_prepare_route($request)
         return $object;
     }
     if (!is_object($object)) {
-        return pmir_bad_request('Expected a LinkedIn batch posts response with results');
+        return pmir_bad_request(__('Expected a LinkedIn batch posts response with results', 'post-mirror'));
     }
     $inner = $object;
     if (property_exists($object, 'response')) {
@@ -151,15 +151,15 @@ function pmir_validate_prepare_route($request)
             }
         }
         if (!$valid_ids) {
-            return pmir_bad_request('Missing requested LinkedIn post IDs');
+            return pmir_bad_request(__('Missing requested LinkedIn post IDs', 'post-mirror'));
         }
         $inner = $object->response;
     }
     if (!is_object($inner) || !property_exists($inner, 'results') || !($inner->results instanceof stdClass)) {
-        return pmir_bad_request('Expected a LinkedIn batch posts response with results');
+        return pmir_bad_request(__('Expected a LinkedIn batch posts response with results', 'post-mirror'));
     }
     if (!pmir_valid_optional_json_map($inner, 'statuses') || !pmir_valid_optional_json_map($inner, 'errors')) {
-        return pmir_bad_request('Expected LinkedIn status and error maps');
+        return pmir_bad_request(__('Expected LinkedIn status and error maps', 'post-mirror'));
     }
     return true;
 }
@@ -171,13 +171,13 @@ function pmir_validate_images_route($request)
         return $object;
     }
     if (!is_object($object)) {
-        return pmir_bad_request('Expected a LinkedIn batch images response with results');
+        return pmir_bad_request(__('Expected a LinkedIn batch images response with results', 'post-mirror'));
     }
     if (!property_exists($object, 'results') || !($object->results instanceof stdClass)) {
-        return pmir_bad_request('Expected a LinkedIn batch images response with results');
+        return pmir_bad_request(__('Expected a LinkedIn batch images response with results', 'post-mirror'));
     }
     if (!pmir_valid_optional_json_map($object, 'errors')) {
-        return pmir_bad_request('Expected a LinkedIn image error map');
+        return pmir_bad_request(__('Expected a LinkedIn image error map', 'post-mirror'));
     }
     return true;
 }
@@ -199,11 +199,11 @@ function pmir_rest_validation_response($response, $handler, $request)
     $status = is_array($data) && isset($data['status']) ? (int) $data['status'] : 400;
     $message = '';
     if ($code === 'rest_invalid_json') {
-        $message = 'Invalid JSON payload';
+        $message = __('Invalid JSON payload', 'post-mirror');
     } elseif ($code === 'rest_missing_callback_param') {
         $message = $posts
-            ? 'Expected a LinkedIn batch posts response with results'
-            : 'Expected a LinkedIn batch images response with results';
+            ? __('Expected a LinkedIn batch posts response with results', 'post-mirror')
+            : __('Expected a LinkedIn batch images response with results', 'post-mirror');
     } elseif ($code === 'pmir_bad_request') {
         $message = $response->get_error_message();
     } elseif ($code === 'rest_invalid_param') {
@@ -263,9 +263,9 @@ function pmir_busy_or_internal($wpdb)
 {
     $error = (string) $wpdb->last_error;
     if ($error !== '' && preg_match('/deadlock|lock wait timeout|locked|busy/i', $error)) {
-        return new WP_REST_Response(['error' => 'The queue is busy. Try again.'], 503);
+        return new WP_REST_Response(['error' => __('The queue is busy. Try again.', 'post-mirror')], 503);
     }
-    return new WP_REST_Response(['error' => 'Internal server error'], 500);
+    return new WP_REST_Response(['error' => __('Internal server error', 'post-mirror')], 500);
 }
 
 function pmir_request_batches($urns)
@@ -300,16 +300,16 @@ function pmir_rest_pre_dispatch($result, $server, $request)
         return $result;
     }
     if (pmir_authorized($request) !== true) {
-        return new WP_REST_Response(['error' => 'Unauthorized'], 401);
+        return new WP_REST_Response(['error' => __('Unauthorized', 'post-mirror')], 401);
     }
     update_option('pmir_last_make_contact', time(), false);
     $content_type = (string) $request->get_header('content_type');
     $type = strtolower(trim(explode(';', $content_type, 2)[0]));
     if ($type !== 'application/json') {
-        return new WP_REST_Response(['error' => 'Expected application/json'], 415);
+        return new WP_REST_Response(['error' => __('Expected application/json', 'post-mirror')], 415);
     }
     if (strlen((string) $request->get_body()) > 4 * 1024 * 1024) {
-        return new WP_REST_Response(['error' => 'Invalid request size'], 413);
+        return new WP_REST_Response(['error' => __('Invalid request size', 'post-mirror')], 413);
     }
     if ($route === '/post-mirror/v1/prepare') {
         $setup = pmir_setup_message();
@@ -364,7 +364,7 @@ function pmir_prepare_request($request)
     foreach ($results as $urn => $raw) {
         $urn = (string) $urn;
         if ($requested !== null && !in_array($urn, $requested, true)) {
-            $rejected[] = ['id' => $urn, 'reason' => 'LinkedIn returned an unrequested post'];
+            $rejected[] = ['id' => $urn, 'reason' => __('LinkedIn returned an unrequested post', 'post-mirror')];
             $rejected_ids[$urn] = true;
             continue;
         }
@@ -372,7 +372,13 @@ function pmir_prepare_request($request)
         $error_status = pmir_error_status($lookup_error);
         $status = array_key_exists($urn, $statuses) ? $statuses[$urn] : $error_status;
         if ($lookup_error !== null || ($status !== null && pmir_status_code_text($status) !== '200')) {
-            $reason = $status !== null ? 'LinkedIn reported status ' . pmir_status_text($status) : 'LinkedIn lookup failed';
+            $reason = $status !== null
+                ? sprintf(
+                    /* translators: %s: LinkedIn status or error text. */
+                    __('LinkedIn reported status %s', 'post-mirror'),
+                    pmir_status_text($status),
+                )
+                : __('LinkedIn lookup failed', 'post-mirror');
             $rejected[] = ['id' => $urn, 'reason' => $reason];
             $rejected_ids[$urn] = true;
             if (pmir_status_code_text($status) === '404') {
@@ -381,7 +387,7 @@ function pmir_prepare_request($request)
             continue;
         }
         if (!is_array($raw) || ($raw !== [] && array_is_list($raw)) || ($raw['id'] ?? null) !== $urn) {
-            $rejected[] = ['id' => $urn, 'reason' => 'LinkedIn result key does not match post ID'];
+            $rejected[] = ['id' => $urn, 'reason' => __('LinkedIn result key does not match post ID', 'post-mirror')];
             $rejected_ids[$urn] = true;
             continue;
         }
@@ -406,9 +412,13 @@ function pmir_prepare_request($request)
             $lookup_error = array_key_exists($urn, $errors) ? $errors[$urn] : null;
             $error_status = pmir_error_status($lookup_error);
             $status = array_key_exists($urn, $statuses) ? $statuses[$urn] : $error_status;
-            $reason = 'LinkedIn did not return this post';
+            $reason = __('LinkedIn did not return this post', 'post-mirror');
             if ($status !== null) {
-                $reason = 'LinkedIn reported status ' . pmir_status_text($status);
+                $reason = sprintf(
+                    /* translators: %s: LinkedIn status or error text. */
+                    __('LinkedIn reported status %s', 'post-mirror'),
+                    pmir_status_text($status),
+                );
             }
             $rejected[] = ['id' => $urn, 'reason' => $reason];
             $rejected_ids[$urn] = true;
@@ -423,7 +433,13 @@ function pmir_prepare_request($request)
             continue;
         }
         $status = pmir_error_status($lookup_error);
-        $reason = $status !== null ? 'LinkedIn reported status ' . pmir_status_text($status) : 'LinkedIn lookup failed';
+        $reason = $status !== null
+            ? sprintf(
+                /* translators: %s: LinkedIn status or error text. */
+                __('LinkedIn reported status %s', 'post-mirror'),
+                pmir_status_text($status),
+            )
+            : __('LinkedIn lookup failed', 'post-mirror');
         $rejected[] = ['id' => $urn, 'reason' => $reason];
         if (pmir_status_code_text($status) === '404') {
             $not_found[] = $urn;
@@ -517,7 +533,7 @@ function pmir_prepare_request($request)
         foreach ($rejected as $row) {
             $id = (string) $row['id'];
             if (isset($not_found_set[$id]) && isset($operator_requested[$id])) {
-                $seen_rejected_requested[] = ['id' => $id, 'reason' => 'LinkedIn reports the requested post no longer exists'];
+                $seen_rejected_requested[] = ['id' => $id, 'reason' => __('LinkedIn reports the requested post no longer exists', 'post-mirror')];
             } elseif (!isset($not_found_set[$id])) {
                 $seen_rejected[] = $row;
             }
@@ -585,7 +601,12 @@ function pmir_count_unavailable_image($urn, $status)
         "SELECT DISTINCT post_urn FROM {$wpdb->prefix}pmir_images WHERE urn = %s AND unavailable >= 3",
         (string) $urn,
     ));
-    $reason = 'block image: ' . $urn . ' is unavailable (LinkedIn status ' . pmir_image_status_text($status) . ')';
+    $reason = sprintf(
+        /* translators: 1: LinkedIn image URN, 2: LinkedIn status or error text. */
+        __('block image: %1$s is unavailable (LinkedIn status %2$s)', 'post-mirror'),
+        $urn,
+        pmir_image_status_text($status),
+    );
     foreach ($posts as $post_urn) {
         $wpdb->query($wpdb->prepare(
             "UPDATE {$wpdb->prefix}pmir_jobs SET state = 'blocked', error = %s, retry_at = 0
@@ -626,13 +647,17 @@ function pmir_supply_images_request($request)
             || !is_array($image)
             || ($image !== [] && array_is_list($image))
             || ($image['id'] ?? null) !== $urn) {
-            $rejected[] = ['id' => $urn, 'reason' => 'Image result is invalid'];
+            $rejected[] = ['id' => $urn, 'reason' => __('Image result is invalid', 'post-mirror')];
             continue;
         }
         $status = array_key_exists('status', $image) ? $image['status'] : null;
         if ($status !== 'AVAILABLE') {
             $unavailable_count++;
-            $rejected[] = ['id' => $urn, 'reason' => 'LinkedIn reported status ' . pmir_image_status_text($status)];
+            $rejected[] = ['id' => $urn, 'reason' => sprintf(
+                /* translators: %s: LinkedIn status or error text. */
+                __('LinkedIn reported status %s', 'post-mirror'),
+                pmir_image_status_text($status),
+            )];
             if (pmir_transient_image_status($status)) {
                 $transient[] = [$urn, $status];
             } else {
@@ -644,7 +669,7 @@ function pmir_supply_images_request($request)
         $expires = pmir_image_expiry($image['downloadUrlExpiresAt'] ?? null, $now);
         if (!is_string($url) || !pmir_valid_download_url($url) || $expires === null) {
             $unavailable_count++;
-            $rejected[] = ['id' => $urn, 'reason' => 'Image download URL is invalid or expired'];
+            $rejected[] = ['id' => $urn, 'reason' => __('Image download URL is invalid or expired', 'post-mirror')];
             $unavailable[] = [$urn, null];
             continue;
         }
@@ -663,8 +688,12 @@ function pmir_supply_images_request($request)
         }
         $status = pmir_error_status($error);
         $reason = $status !== null
-            ? 'LinkedIn reported status ' . pmir_status_text($status)
-            : 'LinkedIn image lookup failed';
+            ? sprintf(
+                /* translators: %s: LinkedIn status or error text. */
+                __('LinkedIn reported status %s', 'post-mirror'),
+                pmir_status_text($status),
+            )
+            : __('LinkedIn image lookup failed', 'post-mirror');
         $rejected[] = ['id' => $urn, 'reason' => $reason];
         if (preg_match(PMIR_IMAGE_URN, $urn)) {
             if (pmir_transient_image_status($status)) {

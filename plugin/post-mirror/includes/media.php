@@ -9,6 +9,7 @@ if (!defined('ABSPATH')) {
 }
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
 function pmir_valid_download_url($url)
 {
@@ -112,10 +113,10 @@ function pmir_pending_slug($urn)
 function pmir_media_title($post_urn, $image_urn, $position)
 {
     if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+        throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if (!is_string($image_urn) || !preg_match(PMIR_IMAGE_URN, $image_urn) || (int) $position < 1) {
-        throw new InvalidArgumentException('Invalid LinkedIn image identity');
+        throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
     return 'linkedin-' . str_replace(':', '-', $post_urn) . '-' . (int) $position . '-'
         . substr(hash('sha256', $image_urn), 0, 12);
@@ -128,10 +129,10 @@ function pmir_media_title($post_urn, $image_urn, $position)
 function pmir_find_media($post_urn, $image_urn)
 {
     if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+        throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if (!is_string($image_urn) || !preg_match(PMIR_IMAGE_URN, $image_urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn image identity');
+        throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
     $ids = get_posts([
         'post_type' => 'attachment',
@@ -150,7 +151,7 @@ function pmir_find_media($post_urn, $image_urn)
     ]);
     $ids = array_values(array_unique(array_map('intval', $ids)));
     if (count($ids) > 1) {
-        throw new InvalidArgumentException('Multiple WordPress attachments match this LinkedIn image');
+        throw new InvalidArgumentException(__('Multiple WordPress attachments match this LinkedIn image', 'post-mirror'));
     }
     if (!$ids) {
         return ['id' => null];
@@ -158,7 +159,7 @@ function pmir_find_media($post_urn, $image_urn)
     $id = (int) $ids[0];
     $file = get_attached_file($id);
     if (!$file || !is_readable($file) || !wp_attachment_is_image($id)) {
-        throw new InvalidArgumentException('Existing LinkedIn attachment does not have a readable local image');
+        throw new InvalidArgumentException(__('Existing LinkedIn attachment does not have a readable local image', 'post-mirror'));
     }
     return ['id' => $id, 'url' => (string) wp_get_attachment_url($id)];
 }
@@ -177,7 +178,7 @@ function pmir_import_image($image)
         return $id;
     }
     if (!pmir_valid_download_url($image->url)) {
-        throw new RuntimeException('Image URL is outside the permitted LinkedIn hosts');
+        throw new RuntimeException(__('Image URL is outside the permitted LinkedIn hosts', 'post-mirror'));
     }
     $path = wp_tempnam('pmir');
     try {
@@ -186,26 +187,38 @@ function pmir_import_image($image)
             'limit_response_size' => PMIR_IMAGE_LIMIT + 1,
         ]);
         if (is_wp_error($response)) {
-            throw new RuntimeException('Image download failed: ' . $response->get_error_message());
+            throw new RuntimeException(sprintf(
+                /* translators: %s: HTTP error message. */
+                __('Image download failed: %s', 'post-mirror'),
+                $response->get_error_message(),
+            ));
         }
         if (wp_remote_retrieve_response_code($response) !== 200) {
-            throw new RuntimeException('Image download returned status ' . wp_remote_retrieve_response_code($response));
+            throw new RuntimeException(sprintf(
+                /* translators: %d: HTTP status code. */
+                __('Image download returned status %d', 'post-mirror'),
+                wp_remote_retrieve_response_code($response),
+            ));
         }
         clearstatcache(true, $path);
         if (filesize($path) > PMIR_IMAGE_LIMIT) {
-            throw new RuntimeException('Image is larger than the download limit');
+            throw new RuntimeException(__('Image is larger than the download limit', 'post-mirror'));
         }
         $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp', 'image/avif' => 'avif'];
         $extension = $extensions[(string) wp_get_image_mime($path)] ?? null;
         if (!$extension) {
-            throw new RuntimeException('Unsupported image format');
+            throw new RuntimeException(__('Unsupported image format', 'post-mirror'));
         }
         $title = pmir_media_title((string) $image->post_urn, (string) $image->urn, (int) $image->position);
         $id = media_handle_sideload(['name' => "$title.$extension", 'tmp_name' => $path], 0, null, [
             'post_title' => $title, 'meta_input' => $source,
         ]);
         if (is_wp_error($id)) {
-            throw new RuntimeException('Media upload failed: ' . $id->get_error_message());
+            throw new RuntimeException(sprintf(
+                /* translators: %s: WordPress media error message. */
+                __('Media upload failed: %s', 'post-mirror'),
+                $id->get_error_message(),
+            ));
         }
         update_post_meta($id, '_wp_attachment_image_alt', wp_slash((string) $image->alt));
         return (int) $id;

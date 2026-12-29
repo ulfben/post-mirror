@@ -39,11 +39,9 @@ function pmir_parse_fetch_input($value)
 {
     $value = trim((string) $value);
     if ($value === '') {
-        return ['urn' => null, 'error' => 'Enter a LinkedIn post URN or address.'];
+        return ['urn' => null, 'error' => __('Enter a LinkedIn post URN or address.', 'post-mirror')];
     }
-    $activity_error = 'A LinkedIn activity number cannot be used to fetch a post. '
-        . 'Use the post\'s URN (urn:li:share:... or urn:li:ugcPost:...). You can find it in '
-        . 'the post\'s address on LinkedIn, or in the Watch organization posts output in Make.';
+    $activity_error = __('A LinkedIn activity number cannot be used to fetch a post. Use the post\'s URN (urn:li:share:... or urn:li:ugcPost:...). You can find it in the post\'s address on LinkedIn, or in the Watch organization posts output in Make.', 'post-mirror');
     if (preg_match(PMIR_POST_URN, $value)) {
         return ['urn' => $value, 'error' => ''];
     }
@@ -62,7 +60,7 @@ function pmir_parse_fetch_input($value)
         || preg_match('~activity-[0-9]+~i', $decoded)) {
         return ['urn' => null, 'error' => $activity_error];
     }
-    return ['urn' => null, 'error' => 'Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)'];
+    return ['urn' => null, 'error' => __('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')];
 }
 
 /**
@@ -74,10 +72,14 @@ function pmir_fetch_post($urn)
     global $wpdb;
     $urn = (string) $urn;
     if (!preg_match(PMIR_POST_URN, $urn)) {
-        return ['ok' => false, 'message' => 'Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)'];
+        return ['ok' => false, 'message' => __('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')];
     }
     if (pmir_is_requested($urn)) {
-        return ['ok' => true, 'message' => "$urn is already requested; nothing changed."];
+        return ['ok' => true, 'message' => sprintf(
+            /* translators: %s: LinkedIn post URN. */
+            __('%s is already requested; nothing changed.', 'post-mirror'),
+            $urn,
+        )];
     }
     $job = $wpdb->get_row($wpdb->prepare(
         "SELECT urn, state, wp_id FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s",
@@ -86,12 +88,22 @@ function pmir_fetch_post($urn)
     if ($job) {
         $state = (string) $job->state;
         if (in_array($state, ['pending', 'ready', 'processing'], true)) {
-            return ['ok' => false, 'message' => "Cannot fetch $urn: it is already queued ($state)."];
+            return ['ok' => false, 'message' => sprintf(
+                /* translators: 1: LinkedIn post URN, 2: queue state. */
+                __('Cannot fetch %1$s: it is already queued (%2$s).', 'post-mirror'),
+                $urn,
+                $state,
+            )];
         }
         if (in_array($state, ['failed', 'blocked'], true)) {
             return [
                 'ok' => false,
-                'message' => "Cannot fetch $urn: its job is $state; retry it first from Settings > Post Mirror.",
+                'message' => sprintf(
+                    /* translators: 1: LinkedIn post URN, 2: queue state. */
+                    __('Cannot fetch %1$s: its job is %2$s; retry it first from Settings > Post Mirror.', 'post-mirror'),
+                    $urn,
+                    $state,
+                ),
             ];
         }
         if ($state === 'imported') {
@@ -131,28 +143,55 @@ function pmir_fetch_post($urn)
             }
             if ($post === null) {
                 pmir_request_post($urn);
-                return ['ok' => true, 'message' => "Requested $urn; its WordPress post is gone."];
+                return ['ok' => true, 'message' => sprintf(
+                    /* translators: %s: LinkedIn post URN. */
+                    __('Requested %s; its WordPress post is gone.', 'post-mirror'),
+                    $urn,
+                )];
             }
             if ($post['source'] !== '' && $post['source'] !== $urn) {
                 pmir_request_post($urn);
                 return [
                     'ok' => true,
-                    'message' => "Requested $urn; its WordPress ID now belongs to another LinkedIn post.",
+                    'message' => sprintf(
+                        /* translators: %s: LinkedIn post URN. */
+                        __('Requested %s; its WordPress ID now belongs to another LinkedIn post.', 'post-mirror'),
+                        $urn,
+                    ),
                 ];
             }
             if ($post['status'] === 'trash') {
                 pmir_request_post($urn);
-                return ['ok' => true, 'message' => "Requested $urn; its WordPress post is in the trash."];
+                return ['ok' => true, 'message' => sprintf(
+                    /* translators: %s: LinkedIn post URN. */
+                    __('Requested %s; its WordPress post is in the trash.', 'post-mirror'),
+                    $urn,
+                )];
             }
             return [
                 'ok' => false,
-                'message' => "Cannot fetch $urn: it is already imported as WordPress post {$post['id']} ({$post['status']}).",
+                'message' => sprintf(
+                    /* translators: 1: LinkedIn post URN, 2: WordPress post ID, 3: WordPress post status. */
+                    __('Cannot fetch %1$s: it is already imported as WordPress post %2$d (%3$s).', 'post-mirror'),
+                    $urn,
+                    (int) $post['id'],
+                    (string) $post['status'],
+                ),
             ];
         }
-        return ['ok' => false, 'message' => "Unknown queue state $state for $urn."];
+        return ['ok' => false, 'message' => sprintf(
+            /* translators: 1: queue state, 2: LinkedIn post URN. */
+            __('Unknown queue state %1$s for %2$s.', 'post-mirror'),
+            $state,
+            $urn,
+        )];
     }
     pmir_request_post($urn);
-    return ['ok' => true, 'message' => "Requested $urn; the next fetch scenario run will collect it."];
+    return ['ok' => true, 'message' => sprintf(
+        /* translators: %s: LinkedIn post URN. */
+        __('Requested %s; the next fetch scenario run will collect it.', 'post-mirror'),
+        $urn,
+    )];
 }
 
 /** Compare the import queue with WordPress without changing either side. */

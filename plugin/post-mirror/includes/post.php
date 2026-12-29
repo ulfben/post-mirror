@@ -9,6 +9,7 @@ if (!defined('ABSPATH')) {
 }
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
 /**
  * Find the WordPress post that already holds a LinkedIn source, by metadata,
@@ -19,7 +20,7 @@ function pmir_find_post($urn, $slug)
 {
     global $wpdb;
     if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+        throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     $url = 'https://www.linkedin.com/feed/update/';
     $candidates = $wpdb->get_col($wpdb->prepare(
@@ -75,7 +76,7 @@ function pmir_find_post($urn, $slug)
         }
     }
     if (count($ids) > 1) {
-        throw new InvalidArgumentException('Multiple WordPress posts match this LinkedIn source');
+        throw new InvalidArgumentException(__('Multiple WordPress posts match this LinkedIn source', 'post-mirror'));
     }
     if (!$ids) {
         return ['id' => null, 'complete' => false];
@@ -104,7 +105,7 @@ function pmir_find_post($urn, $slug)
 function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $category, $tag)
 {
     if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+        throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     $found = pmir_find_post($urn, pmir_post_slug($urn));
     $existing = $found['id'];
@@ -116,18 +117,26 @@ function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $
     $tag = (int) $tag;
     $featured = (int) $featured;
     if (!$author || !get_userdata($author)) {
-        throw new RuntimeException('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.');
+        throw new RuntimeException(__('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.', 'post-mirror'));
     }
     if ($category && !term_exists($category, 'category')) {
         // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain-text exception message; not printed as HTML.
-        throw new RuntimeException('The configured category no longer exists (term ' . $category . ')');
+        throw new RuntimeException(sprintf(
+            /* translators: %d: category term ID. */
+            __('The configured category no longer exists (term %d)', 'post-mirror'),
+            $category,
+        ));
     }
     if ($tag && !term_exists($tag, 'post_tag')) {
         // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain-text exception message; not printed as HTML.
-        throw new RuntimeException('The configured tag no longer exists (term ' . $tag . ')');
+        throw new RuntimeException(sprintf(
+            /* translators: %d: tag term ID. */
+            __('The configured tag no longer exists (term %d)', 'post-mirror'),
+            $tag,
+        ));
     }
     if ($featured && !wp_attachment_is_image($featured)) {
-        throw new RuntimeException('Invalid featured media ID');
+        throw new RuntimeException(__('Invalid featured media ID', 'post-mirror'));
     }
     $data = [
         'post_type' => 'post', 'post_status' => 'draft', 'post_author' => $author,
@@ -159,18 +168,30 @@ function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $
         remove_filter('wp_insert_post_data', $stamp_modified);
     }
     if (is_wp_error($id)) {
-        throw new RuntimeException('Post creation failed: ' . $id->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+        throw new RuntimeException(sprintf(
+            /* translators: %s: WordPress error message. */
+            __('Post creation failed: %s', 'post-mirror'),
+            $id->get_error_message(),
+        )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     if ($category) {
         $set = wp_set_post_terms($id, [$category], 'category');
         if (is_wp_error($set)) {
-            throw new RuntimeException('Could not set the post category: ' . $set->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+            throw new RuntimeException(sprintf(
+                /* translators: %s: WordPress error message. */
+                __('Could not set the post category: %s', 'post-mirror'),
+                $set->get_error_message(),
+            )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
         }
     }
     if ($tag) {
         $set = wp_set_post_terms($id, [$tag], 'post_tag');
         if (is_wp_error($set)) {
-            throw new RuntimeException('Could not set the post tag: ' . $set->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+            throw new RuntimeException(sprintf(
+                /* translators: %s: WordPress error message. */
+                __('Could not set the post tag: %s', 'post-mirror'),
+                $set->get_error_message(),
+            )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
         }
     }
     if ($featured) {
@@ -179,7 +200,7 @@ function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $
         delete_post_thumbnail($id);
     }
     if ((int) get_post_thumbnail_id($id) !== $featured) {
-        throw new RuntimeException('Could not set the post featured image');
+        throw new RuntimeException(__('Could not set the post featured image', 'post-mirror'));
     }
     // Clear the placeholder, mark the import finished and move it to Pending
     // Review in the same update. An empty slug lets WordPress generate the
@@ -191,7 +212,7 @@ function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $
         'meta_input' => ['_linkedin_mirror_complete' => '1'],
     ]), true);
     if (is_wp_error($done) || get_post_meta($id, '_linkedin_mirror_complete', true) !== '1') {
-        throw new RuntimeException('Could not mark the LinkedIn draft complete');
+        throw new RuntimeException(__('Could not mark the LinkedIn draft complete', 'post-mirror'));
     }
     return (int) $id;
 }
@@ -206,10 +227,14 @@ function pmir_create_post($job)
     }
     $raw = json_decode((string) $job->payload, true);
     if (json_last_error() !== JSON_ERROR_NONE) {
-        throw new PmirPermanentImportException('stored payload is not valid JSON: ' . json_last_error_msg()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+        throw new PmirPermanentImportException(sprintf(
+            /* translators: %s: JSON error message. */
+            __('stored payload is not valid JSON: %s', 'post-mirror'),
+            json_last_error_msg(),
+        )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     if ($raw === null) {
-        throw new PmirPermanentImportException('stored LinkedIn post payload is empty');
+        throw new PmirPermanentImportException(__('stored LinkedIn post payload is empty', 'post-mirror'));
     }
     $organization = (string) get_option('pmir_organization');
     try {
@@ -225,18 +250,22 @@ function pmir_create_post($job)
         $urn,
     ));
     if (count($post['images']) !== count($rows)) {
-        throw new RuntimeException('Imported images are incomplete or out of order');
+        throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
     }
     $images = [];
     $attachments = [];
     foreach ($rows as $index => $row) {
         $url = wp_get_attachment_url((int) $row->attachment_id);
         if (!$url) {
-            throw new RuntimeException("Attachment {$row->attachment_id} is missing"); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+            throw new RuntimeException(sprintf(
+                /* translators: %d: attachment ID. */
+                __('Attachment %d is missing', 'post-mirror'),
+                (int) $row->attachment_id,
+            )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
         }
         $ref = $post['images'][$index];
         if ($ref['urn'] !== (string) $row->urn) {
-            throw new RuntimeException('Imported images are incomplete or out of order');
+            throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
         }
         $alt = $ref['alt'] !== '' ? $ref['alt'] : (string) $row->alt;
         $images[] = ['urn' => $ref['urn'], 'alt' => $alt];
@@ -262,15 +291,23 @@ function pmir_create_post($job)
     $date = gmdate('Y-m-d H:i:s', intdiv((int) $job->published_ms, 1000));
     $author = (int) get_option('pmir_author', 0);
     if ($author <= 0 || !get_userdata($author)) {
-        throw new RuntimeException('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+        throw new RuntimeException(__('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.', 'post-mirror')); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     $category = (int) get_option('pmir_category', 0);
     if ($category > 0 && !term_exists($category, 'category')) {
-        throw new RuntimeException('The configured category no longer exists (term ' . $category . ')'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+        throw new RuntimeException(sprintf(
+            /* translators: %d: category term ID. */
+            __('The configured category no longer exists (term %d)', 'post-mirror'),
+            $category,
+        )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     $tag = (int) get_option('pmir_tag', 0);
     if ($tag > 0 && !term_exists($tag, 'post_tag')) {
-        throw new RuntimeException('The configured tag no longer exists (term ' . $tag . ')'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
+        throw new RuntimeException(sprintf(
+            /* translators: %d: tag term ID. */
+            __('The configured tag no longer exists (term %d)', 'post-mirror'),
+            $tag,
+        )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     return pmir_save_post($urn, $title, $content, $date, (int) $featured, $author, $category, $tag);
 }

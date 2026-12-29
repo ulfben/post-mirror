@@ -89,14 +89,26 @@ function pmir_health()
         $messages[] = $setup;
     }
     if ($failed > 0) {
-        $messages[] = $failed . ' post(s) failed to import. Open Settings > Post Mirror to see the reason and retry.';
+        $messages[] = sprintf(
+            /* translators: %d: number of posts. */
+            __('%d post(s) failed to import. Open Settings > Post Mirror to see the reason and retry.', 'post-mirror'),
+            $failed,
+        );
     }
     if ($blocked > 0) {
-        $messages[] = $blocked . ' post(s) are blocked because LinkedIn keeps reporting an image as unavailable. Open Settings > Post Mirror to retry.';
+        $messages[] = sprintf(
+            /* translators: %d: number of posts. */
+            __('%d post(s) are blocked because LinkedIn keeps reporting an image as unavailable. Open Settings > Post Mirror to retry.', 'post-mirror'),
+            $blocked,
+        );
     }
     if ($stalled > 0) {
-        $messages[] = $stalled . ' post(s) have been ready to import for more than 15 minutes, and the worker has not run since '
-            . pmir_iso_time($oldest_ready) . '. Check WP-Cron and the loopback test under Tools > Site Health.';
+        $messages[] = sprintf(
+            /* translators: 1: number of posts, 2: date and time. */
+            __('%1$d post(s) have been ready to import for more than 15 minutes, and the worker has not run since %2$s. Check WP-Cron and the loopback test under Tools > Site Health.', 'post-mirror'),
+            $stalled,
+            pmir_iso_time($oldest_ready),
+        );
     }
     return [
         'ok' => !$messages,
@@ -255,7 +267,7 @@ function pmir_step($job)
         'attempts' => $attempt,
         'retry_at' => $last ? 0 : time() + min(60 * 2 ** ($attempt - 1), 3600),
         'state' => $last ? 'failed' : 'pending',
-        'error' => 'The request was stopped before this step finished',
+        'error' => __('The request was stopped before this step finished', 'post-mirror'),
     ], ['urn' => $job->urn]);
     $image = null;
     try {
@@ -298,7 +310,11 @@ function pmir_step($job)
             'attempts' => PMIR_MAX_ATTEMPTS,
             'retry_at' => 0,
             'state' => 'failed',
-            'error' => 'parse stored post: ' . mb_substr($message, 0, 300),
+            'error' => sprintf(
+                /* translators: %s: error message. */
+                __('parse stored post: %s', 'post-mirror'),
+                mb_substr($message, 0, 300),
+            ),
         ], ['urn' => $job->urn]);
     } catch (Throwable $e) {
         if ($image) {

@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
+
 function pmir_linkedin_post_url($urn)
 {
     return 'https://www.linkedin.com/feed/update/' . $urn . '/';
@@ -179,7 +181,7 @@ function pmir_image_block($attachment, $alt)
     $id = (int) ($attachment['id'] ?? 0);
     $raw_url = (string) ($attachment['url'] ?? '');
     if ($id <= 0 || !preg_match('~^https?://[^\s]+\z~iu', $raw_url)) {
-        throw new RuntimeException('Invalid WordPress media response');
+        throw new RuntimeException(__('Invalid WordPress media response', 'post-mirror'));
     }
     $url = pmir_html_url($raw_url);
     $inner = '<figure class="wp-block-image size-full"><a href="' . $url . '"><img src="' . $url . '" '
@@ -355,7 +357,7 @@ function pmir_render_post($post, $attachments, $resolver = null, $omit_trailing_
     $image_urns = array_map(static fn($image) => $image['urn'], $post['images']);
     $attachment_urns = array_map(static fn($attachment) => $attachment['urn'], $attachments);
     if ($image_urns !== $attachment_urns) {
-        throw new RuntimeException('Imported images are incomplete or out of order');
+        throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
     }
     [$paragraphs, $token_paragraphs] = pmir_split_commentary($post['commentary'], $omit_trailing_people);
     if ($resolver === null) {

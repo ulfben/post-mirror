@@ -59,7 +59,7 @@ register_deactivation_hook(__FILE__, function () {
 });
 
 add_filter('cron_schedules', function ($schedules) {
-    $schedules['pmir_minute'] = ['interval' => 60, 'display' => 'Every minute (Post Mirror)'];
+    $schedules['pmir_minute'] = ['interval' => 60, 'display' => __('Every minute (Post Mirror)', 'post-mirror')];
     return $schedules;
 });
 

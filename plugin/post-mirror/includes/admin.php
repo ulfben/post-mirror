@@ -26,7 +26,7 @@ function pmir_require_list_tables()
 /** Register the page under Settings. */
 function pmir_admin_menu()
 {
-    add_options_page('Post Mirror', 'Post Mirror', 'manage_options', 'post-mirror', 'pmir_render_settings_page');
+    add_options_page(__('Post Mirror', 'post-mirror'), __('Post Mirror', 'post-mirror'), 'manage_options', 'post-mirror', 'pmir_render_settings_page');
 }
 
 /** The settings page address, optionally with query arguments. */
@@ -47,10 +47,10 @@ function pmir_admin_notice()
         return;
     }
     $url = pmir_admin_url();
-    echo '<div class="notice notice-error"><p><strong>' . esc_html('Post Mirror') . '</strong></p>';
+    echo '<div class="notice notice-error"><p><strong>' . esc_html__('Post Mirror', 'post-mirror') . '</strong></p>';
     foreach ($health['messages'] as $message) {
         echo '<p>' . esc_html($message) . ' <a href="' . esc_url($url) . '">'
-            . esc_html('Open Post Mirror settings') . '</a></p>';
+            . esc_html__('Open Post Mirror settings', 'post-mirror') . '</a></p>';
     }
     echo '</div>';
 }
@@ -70,16 +70,28 @@ function pmir_setup_message()
 {
     $missing = [];
     if (pmir_normalize_organization(get_option('pmir_organization')) === null) {
-        $missing[] = 'the LinkedIn organisation';
+        $missing[] = __('the LinkedIn organisation', 'post-mirror');
     }
     $author = (int) get_option('pmir_author', 0);
     if ($author <= 0 || !get_userdata($author)) {
-        $missing[] = 'an existing post author';
+        $missing[] = __('an existing post author', 'post-mirror');
     }
     if (!$missing) {
         return '';
     }
-    return 'Post Mirror is not set up: set ' . implode(' and ', $missing) . ' in Settings > Post Mirror before importing.';
+    $missing_text = count($missing) === 2
+        ? sprintf(
+            /* translators: 1: missing setting, 2: missing setting. */
+            __('%1$s and %2$s', 'post-mirror'),
+            $missing[0],
+            $missing[1],
+        )
+        : (string) reset($missing);
+    return sprintf(
+        /* translators: %s: missing settings. */
+        __('Post Mirror is not set up: set %s in Settings > Post Mirror before importing.', 'post-mirror'),
+        $missing_text,
+    );
 }
 
 /** Register the settings, section and fields with WordPress. */
@@ -101,18 +113,18 @@ function pmir_register_settings()
         'sanitize_callback' => 'pmir_sanitize_omit_trailing_people',
     ]);
     add_settings_section('pmir_settings', '', '__return_false', 'post-mirror');
-    add_settings_field('pmir_organization', esc_html('Organisation'), 'pmir_render_organization_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_organization']);
-    add_settings_field('pmir_author', esc_html('Author'), 'pmir_render_author_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_author']);
-    add_settings_field('pmir_category', esc_html('Category'), 'pmir_render_category_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_category']);
-    add_settings_field('pmir_tag', esc_html('Tag'), 'pmir_render_tag_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_tag']);
-    add_settings_field('pmir_omit_trailing_people', esc_html('Trailing people'), 'pmir_render_omit_trailing_people_field', 'post-mirror', 'pmir_settings');
+    add_settings_field('pmir_organization', esc_html__('Organisation', 'post-mirror'), 'pmir_render_organization_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_organization']);
+    add_settings_field('pmir_author', esc_html__('Author', 'post-mirror'), 'pmir_render_author_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_author']);
+    add_settings_field('pmir_category', esc_html__('Category', 'post-mirror'), 'pmir_render_category_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_category']);
+    add_settings_field('pmir_tag', esc_html__('Tag', 'post-mirror'), 'pmir_render_tag_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_tag']);
+    add_settings_field('pmir_omit_trailing_people', esc_html__('Trailing people', 'post-mirror'), 'pmir_render_omit_trailing_people_field', 'post-mirror', 'pmir_settings');
 }
 
 function pmir_sanitize_organization($value)
 {
     $organization = pmir_normalize_organization($value);
     if ($organization === null) {
-        add_settings_error('post-mirror', 'pmir_organization', 'Organisation must be a number or a full urn:li:organization:<number> URN.');
+        add_settings_error('post-mirror', 'pmir_organization', __('Organisation must be a number or a full urn:li:organization:<number> URN.', 'post-mirror'));
         return (string) get_option('pmir_organization', '');
     }
     return $organization;
@@ -122,7 +134,7 @@ function pmir_sanitize_author($value)
 {
     $author = absint($value);
     if ($author <= 0 || !get_userdata($author)) {
-        add_settings_error('post-mirror', 'pmir_author', 'Choose an author who exists on this site.');
+        add_settings_error('post-mirror', 'pmir_author', esc_html__('Choose an author who exists on this site.', 'post-mirror'));
         return (int) get_option('pmir_author', 0);
     }
     return $author;
@@ -132,7 +144,7 @@ function pmir_sanitize_category($value)
 {
     $category = absint($value);
     if ($category > 0 && !term_exists($category, 'category')) {
-        add_settings_error('post-mirror', 'pmir_category', 'The chosen category does not exist.');
+        add_settings_error('post-mirror', 'pmir_category', esc_html__('The chosen category does not exist.', 'post-mirror'));
         return (int) get_option('pmir_category', 0);
     }
     return $category;
@@ -142,7 +154,7 @@ function pmir_sanitize_tag($value)
 {
     $tag = absint($value);
     if ($tag > 0 && !term_exists($tag, 'post_tag')) {
-        add_settings_error('post-mirror', 'pmir_tag', 'The chosen tag does not exist.');
+        add_settings_error('post-mirror', 'pmir_tag', esc_html__('The chosen tag does not exist.', 'post-mirror'));
         return (int) get_option('pmir_tag', 0);
     }
     return $tag;
@@ -158,7 +170,7 @@ function pmir_render_organization_field()
     ?>
     <input type="text" id="pmir_organization" name="pmir_organization" class="regular-text"
         value="<?php echo esc_attr((string) get_option('pmir_organization', '')); ?>" />
-    <p class="description"><?php echo esc_html('The LinkedIn organisation number, or the full urn:li:organization:<number> URN.'); ?></p>
+    <p class="description"><?php echo esc_html__('The LinkedIn organisation number, or the full urn:li:organization:<number> URN.', 'post-mirror'); ?></p>
     <?php
 }
 
@@ -168,7 +180,7 @@ function pmir_render_author_field()
     $users = get_users(['capability' => 'edit_posts', 'orderby' => 'display_name']);
     ?>
     <select id="pmir_author" name="pmir_author">
-        <option value="0"><?php echo esc_html('Select an author'); ?></option>
+        <option value="0"><?php echo esc_html__('Select an author', 'post-mirror'); ?></option>
         <?php foreach ($users as $user_row) : ?>
             <option value="<?php echo esc_attr((string) $user_row->ID); ?>"<?php
             if ($author === (int) $user_row->ID) {
@@ -177,7 +189,7 @@ function pmir_render_author_field()
             ?>><?php echo esc_html($user_row->display_name); ?></option>
         <?php endforeach; ?>
     </select>
-    <p class="description"><?php echo esc_html('Imported posts are saved as drafts and then left Pending Review under this author.'); ?></p>
+    <p class="description"><?php echo esc_html__('Imported posts are saved as drafts and then left Pending Review under this author.', 'post-mirror'); ?></p>
     <?php
 }
 
@@ -190,7 +202,7 @@ function pmir_render_category_field()
     }
     ?>
     <select id="pmir_category" name="pmir_category">
-        <option value="0"><?php echo esc_html('None'); ?></option>
+        <option value="0"><?php echo esc_html__('None', 'post-mirror'); ?></option>
         <?php foreach ($categories as $term) : ?>
             <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
             if ($category === (int) $term->term_id) {
@@ -199,7 +211,7 @@ function pmir_render_category_field()
             ?>><?php echo esc_html($term->name); ?></option>
         <?php endforeach; ?>
     </select>
-    <p class="description"><?php echo esc_html('Optional. Applied to every imported post.'); ?></p>
+    <p class="description"><?php echo esc_html__('Optional. Applied to every imported post.', 'post-mirror'); ?></p>
     <?php
 }
 
@@ -212,7 +224,7 @@ function pmir_render_tag_field()
     }
     ?>
     <select id="pmir_tag" name="pmir_tag">
-        <option value="0"><?php echo esc_html('None'); ?></option>
+        <option value="0"><?php echo esc_html__('None', 'post-mirror'); ?></option>
         <?php foreach ($tags as $term) : ?>
             <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
             if ($tag === (int) $term->term_id) {
@@ -221,7 +233,7 @@ function pmir_render_tag_field()
             ?>><?php echo esc_html($term->name); ?></option>
         <?php endforeach; ?>
     </select>
-    <p class="description"><?php echo esc_html('Optional. Applied to every imported post.'); ?></p>
+    <p class="description"><?php echo esc_html__('Optional. Applied to every imported post.', 'post-mirror'); ?></p>
     <?php
 }
 
@@ -236,9 +248,9 @@ function pmir_render_omit_trailing_people_field()
             echo ' checked="checked"';
         }
     ?> />
-        <?php echo esc_html('Keep trailing paragraphs that only tag people'); ?>
+        <?php echo esc_html__('Keep trailing paragraphs that only tag people', 'post-mirror'); ?>
     </label>
-    <p class="description"><?php echo esc_html('When unchecked (the default), a trailing paragraph that only tags people is left out of imported posts.'); ?></p>
+    <p class="description"><?php echo esc_html__('When unchecked (the default), a trailing paragraph that only tags people is left out of imported posts.', 'post-mirror'); ?></p>
     <?php
 }
 
@@ -282,7 +294,7 @@ function pmir_retry_job($urn)
 function pmir_handle_new_token()
 {
     if (!current_user_can('manage_options')) {
-        wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
+        wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
     }
     check_admin_referer('pmir_new_token', 'pmir_new_token_nonce');
     $token = pmir_generate_token();
@@ -295,7 +307,7 @@ function pmir_handle_new_token()
 function pmir_handle_retry()
 {
     if (!current_user_can('manage_options')) {
-        wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
+        wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
     }
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- check_admin_referer() below verifies the _wpnonce query argument.
     $urn = isset($_REQUEST['urn']) ? sanitize_text_field(wp_unslash($_REQUEST['urn'])) : '';
@@ -321,7 +333,7 @@ function pmir_admin_time($value)
 function pmir_render_settings_page($new_token = '')
 {
     if (!current_user_can('manage_options')) {
-        wp_die(esc_html('You are not allowed to view this page.'), '', ['response' => 403]);
+        wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
     }
     nocache_headers();
     pmir_require_list_tables();
@@ -336,12 +348,12 @@ function pmir_render_settings_page($new_token = '')
     $counts = (array) $status['counts'];
     $list_counts = pmir_list_view_counts();
     $state_labels = [
-        'pending' => 'Pending',
-        'imported' => 'Imported',
-        'failed' => 'Failed',
-        'blocked' => 'Blocked',
-        'skipped' => 'Skipped',
-        'rejected' => 'Rejected',
+        'pending' => __('Pending', 'post-mirror'),
+        'imported' => __('Imported', 'post-mirror'),
+        'failed' => __('Failed', 'post-mirror'),
+        'blocked' => __('Blocked', 'post-mirror'),
+        'skipped' => __('Skipped', 'post-mirror'),
+        'rejected' => __('Rejected', 'post-mirror'),
     ];
     $rows = [];
     foreach ($state_labels as $state => $label) {
@@ -356,11 +368,11 @@ function pmir_render_settings_page($new_token = '')
     $rows['rejected'] = (int) $list_counts['rejected'];
     ?>
     <div class="wrap">
-        <h1><?php echo esc_html('Post Mirror'); ?></h1>
+        <h1><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></h1>
 
         <?php if ($health['messages']) : ?>
             <div class="notice notice-error">
-                <p><strong><?php echo esc_html('Post Mirror needs attention'); ?></strong></p>
+                <p><strong><?php echo esc_html__('Post Mirror needs attention', 'post-mirror'); ?></strong></p>
                 <ul>
                     <?php foreach ($health['messages'] as $message) : ?>
                         <li><?php echo esc_html($message); ?></li>
@@ -375,49 +387,49 @@ function pmir_render_settings_page($new_token = '')
 
         <?php if ($new_token !== '') : ?>
             <div class="notice notice-success">
-                <p><strong><?php echo esc_html('New Make token'); ?></strong></p>
-                <p><?php echo esc_html('Copy this token now. It is shown once, only its hash is stored, and the old token no longer works.'); ?></p>
-                <p><label for="pmir_new_token"><?php echo esc_html('Token'); ?></label>
+                <p><strong><?php echo esc_html__('New Make token', 'post-mirror'); ?></strong></p>
+                <p><?php echo esc_html__('Copy this token now. It is shown once, only its hash is stored, and the old token no longer works.', 'post-mirror'); ?></p>
+                <p><label for="pmir_new_token"><?php echo esc_html__('Token', 'post-mirror'); ?></label>
                 <input type="text" id="pmir_new_token" name="pmir_new_token" readonly="readonly" class="large-text code" value="<?php echo esc_attr($new_token); ?>" /></p>
             </div>
         <?php endif; ?>
 
-        <h2><?php echo esc_html('Settings'); ?></h2>
+        <h2><?php echo esc_html__('Settings', 'post-mirror'); ?></h2>
         <form method="post" action="options.php">
             <?php settings_fields('post-mirror'); ?>
             <?php do_settings_sections('post-mirror'); ?>
             <?php submit_button(); ?>
         </form>
 
-        <h2><?php echo esc_html('Make token'); ?></h2>
+        <h2><?php echo esc_html__('Make token', 'post-mirror'); ?></h2>
         <p><?php echo $token_set
-            ? esc_html('A Make token is set.')
-            : esc_html('No Make token is set yet. Create one and paste it into Make.'); ?></p>
-        <p><?php echo esc_html('Creating a new token immediately stops the old token from working. The new token is shown once.'); ?></p>
+            ? esc_html__('A Make token is set.', 'post-mirror')
+            : esc_html__('No Make token is set yet. Create one and paste it into Make.', 'post-mirror'); ?></p>
+        <p><?php echo esc_html__('Creating a new token immediately stops the old token from working. The new token is shown once.', 'post-mirror'); ?></p>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
             <input type="hidden" name="action" value="pmir_new_token" />
             <?php wp_nonce_field('pmir_new_token', 'pmir_new_token_nonce'); ?>
-            <button type="submit" class="button"><?php echo esc_html('Create a new token'); ?></button>
+            <button type="submit" class="button"><?php echo esc_html__('Create a new token', 'post-mirror'); ?></button>
         </form>
 
-        <h2><?php echo esc_html('Addresses for Make'); ?></h2>
-        <p><?php echo esc_html('Paste these two addresses into Make. The status address is for checking the connection.'); ?></p>
+        <h2><?php echo esc_html__('Addresses for Make', 'post-mirror'); ?></h2>
+        <p><?php echo esc_html__('Paste these two addresses into Make. The status address is for checking the connection.', 'post-mirror'); ?></p>
         <table class="form-table" role="presentation">
             <tr>
-                <th scope="row"><label for="pmir_prepare_url"><?php echo esc_html('Prepare'); ?></label></th>
+                <th scope="row"><label for="pmir_prepare_url"><?php echo esc_html__('Prepare', 'post-mirror'); ?></label></th>
                 <td><input type="text" readonly="readonly" id="pmir_prepare_url" class="large-text code" value="<?php echo esc_attr($prepare_url); ?>" /></td>
             </tr>
             <tr>
-                <th scope="row"><label for="pmir_images_url"><?php echo esc_html('Images'); ?></label></th>
+                <th scope="row"><label for="pmir_images_url"><?php echo esc_html__('Images', 'post-mirror'); ?></label></th>
                 <td><input type="text" readonly="readonly" id="pmir_images_url" class="large-text code" value="<?php echo esc_attr($images_url); ?>" /></td>
             </tr>
             <tr>
-                <th scope="row"><label for="pmir_status_url"><?php echo esc_html('Status'); ?></label></th>
+                <th scope="row"><label for="pmir_status_url"><?php echo esc_html__('Status', 'post-mirror'); ?></label></th>
                 <td><input type="text" readonly="readonly" id="pmir_status_url" class="large-text code" value="<?php echo esc_attr($status_url); ?>" /></td>
             </tr>
         </table>
 
-        <h2><?php echo esc_html('Commands'); ?></h2>
+        <h2><?php echo esc_html__('Commands', 'post-mirror'); ?></h2>
         <p>
             <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-reconcile')); ?>"><?php esc_html_e('Reconcile with WordPress', 'post-mirror'); ?></a>
             <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-report')); ?>"><?php esc_html_e('Report', 'post-mirror'); ?></a>
@@ -427,16 +439,20 @@ function pmir_render_settings_page($new_token = '')
         <h3><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h3>
         <?php pmir_render_fetch_form(); ?>
 
-        <h2><?php echo esc_html('Status'); ?></h2>
+        <h2><?php echo esc_html__('Status', 'post-mirror'); ?></h2>
         <p>
             <?php
             $last_run = $status['last_run'];
     if (is_array($last_run) && !empty($last_run['at'])) {
-        echo esc_html('Last worker run: ' . pmir_admin_time((int) $last_run['at'])
-            . ' (' . (int) ($last_run['steps'] ?? 0) . ' steps, '
-            . (float) ($last_run['seconds'] ?? 0) . 's).');
+        echo esc_html(sprintf(
+            /* translators: 1: date and time, 2: number of steps, 3: seconds taken. */
+            __('Last worker run: %1$s (%2$d steps, %3$ss).', 'post-mirror'),
+            pmir_admin_time((int) $last_run['at']),
+            (int) ($last_run['steps'] ?? 0),
+            (float) ($last_run['seconds'] ?? 0),
+        ));
     } else {
-        echo esc_html('Last worker run: never.');
+        echo esc_html__('Last worker run: never.', 'post-mirror');
     }
     ?>
         </p>
@@ -444,12 +460,16 @@ function pmir_render_settings_page($new_token = '')
             <?php
     $last_asked = $status['last_asked'];
     echo $last_asked
-        ? esc_html('Work last asked for: ' . pmir_admin_time((string) $last_asked) . '.')
-        : esc_html('Work has not been asked for yet.');
+        ? esc_html(sprintf(
+            /* translators: %s: date and time. */
+            __('Work last asked for: %s.', 'post-mirror'),
+            pmir_admin_time((string) $last_asked),
+        ))
+        : esc_html__('Work has not been asked for yet.', 'post-mirror');
     ?>
         </p>
         <table class="widefat striped" style="max-width: 30em">
-            <thead><tr><th><?php echo esc_html('Queue'); ?></th><th><?php echo esc_html('Count'); ?></th></tr></thead>
+            <thead><tr><th><?php echo esc_html__('Queue', 'post-mirror'); ?></th><th><?php echo esc_html__('Count', 'post-mirror'); ?></th></tr></thead>
             <tbody>
                 <?php foreach ($rows as $state => $count) : ?>
                     <tr>
@@ -458,7 +478,7 @@ function pmir_render_settings_page($new_token = '')
                     </tr>
                 <?php endforeach; ?>
                 <tr>
-                    <td><?php echo esc_html('Images waiting'); ?></td>
+                    <td><?php echo esc_html__('Images waiting', 'post-mirror'); ?></td>
                     <td><?php echo esc_html((string) (int) $status['images_waiting']); ?></td>
                 </tr>
             </tbody>

@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, kept for the caller or caught and discarded.
+
 const PMIR_TRACKING_PATTERN = '^(?:utm_.*|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid)$';
 const PMIR_LINK_TIMEOUT = 5.0;
 const PMIR_POST_LINK_BUDGET = 30.0;
@@ -216,7 +218,7 @@ function pmir_response_url($response, $fallback)
 function pmir_http_get_public($url, $timeout, $limit, $accept_html = false, $redirection = 0)
 {
     if (!pmir_valid_fetch_url($url)) {
-        throw new InvalidArgumentException('Invalid page URL');
+        throw new InvalidArgumentException(__('Invalid page URL', 'post-mirror'));
     }
     $response = wp_safe_remote_get($url, [
         'timeout' => max(0.001, min(PMIR_LINK_TIMEOUT, (float) $timeout)),
@@ -226,7 +228,11 @@ function pmir_http_get_public($url, $timeout, $limit, $accept_html = false, $red
         'headers' => ['Accept' => $accept_html ? 'text/html,application/xhtml+xml' : '*/*'],
     ]);
     if (is_wp_error($response)) {
-        throw new RuntimeException('Page request failed: ' . $response->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; the caller keeps the short link and stores no message.
+        throw new RuntimeException(sprintf(
+            /* translators: %s: HTTP error message. */
+            __('Page request failed: %s', 'post-mirror'),
+            $response->get_error_message(),
+        )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; the caller keeps the short link and stores no message.
     }
     return $response;
 }
@@ -272,7 +278,11 @@ function pmir_redirect_fetch($url, $timeout)
         return [$final, ''];
     }
     if ($status < 200 || $status >= 300) {
-        throw new RuntimeException('Redirect request returned status ' . $status); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; the caller keeps the short link and stores no message.
+        throw new RuntimeException(sprintf(
+            /* translators: %d: HTTP status code. */
+            __('Redirect request returned status %d', 'post-mirror'),
+            $status,
+        )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; the caller keeps the short link and stores no message.
     }
     return [$final, pmir_decode_body(wp_remote_retrieve_body($response))];
 }
