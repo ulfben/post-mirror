@@ -42,14 +42,6 @@ function pmir_site_status_tests($tests)
         'label' => __('Post Mirror: queue tables', 'post-mirror'),
         'test' => 'pmir_site_health_tables',
     ];
-    $tests['direct']['pmir_curl'] = [
-        'label' => __('Post Mirror: cURL available', 'post-mirror'),
-        'test' => 'pmir_site_health_curl',
-    ];
-    $tests['direct']['pmir_reachability'] = [
-        'label' => __('Post Mirror: the site can reach itself', 'post-mirror'),
-        'test' => 'pmir_site_health_reachability',
-    ];
     $tests['direct']['pmir_cron'] = [
         'label' => __('Post Mirror: WP-Cron running', 'post-mirror'),
         'test' => 'pmir_site_health_cron',
@@ -302,52 +294,6 @@ function pmir_site_health_tables()
     );
 }
 
-function pmir_site_health_curl()
-{
-    if (!function_exists('curl_init') || !function_exists('curl_version')) {
-        return pmir_site_health_result(
-            __('cURL is not available', 'post-mirror'),
-            'critical',
-            __('Shortened LinkedIn links cannot be resolved without cURL, and will stay shortened.', 'post-mirror'),
-            [],
-            'pmir_curl',
-        );
-    }
-    $version = curl_version();
-    return pmir_site_health_result(
-        __('cURL is available', 'post-mirror'),
-        'good',
-        sprintf(
-            /* translators: %s: cURL version. */
-            __('Shortened LinkedIn links can be resolved through cURL %s.', 'post-mirror'),
-            is_array($version) ? (string) ($version['version'] ?? '') : '',
-        ),
-        [],
-        'pmir_curl',
-    );
-}
-
-function pmir_site_health_reachability()
-{
-    $reachability = pmir_check_reachability();
-    if (empty($reachability['ok'])) {
-        return pmir_site_health_result(
-            __('The site cannot reach itself', 'post-mirror'),
-            'critical',
-            (string) ($reachability['message'] ?? __('The site could not call its own status address.', 'post-mirror')),
-            [pmir_site_health_settings_action()],
-            'pmir_reachability',
-        );
-    }
-    return pmir_site_health_result(
-        __('The site can reach itself', 'post-mirror'),
-        'good',
-        (string) ($reachability['message'] ?? __('The site answered its own status address.', 'post-mirror')),
-        [],
-        'pmir_reachability',
-    );
-}
-
 function pmir_site_health_cron()
 {
     $next = wp_next_scheduled('pmir_tick');
@@ -423,7 +369,6 @@ function pmir_debug_information($info)
     $tag = (int) get_option('pmir_tag', 0);
     $tag_term = $tag > 0 ? get_term($tag, 'post_tag') : null;
     $uploads = wp_get_upload_dir();
-    $curl = function_exists('curl_version') ? curl_version() : [];
     $last_run = get_option('pmir_last_run', null);
     $counts = [];
     foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
@@ -462,10 +407,6 @@ function pmir_debug_information($info)
         'queue' => [
             'label' => __('Queue counts', 'post-mirror'),
             'value' => $counts ? (string) wp_json_encode($counts) : __('Empty', 'post-mirror'),
-        ],
-        'curl' => [
-            'label' => __('cURL', 'post-mirror'),
-            'value' => is_array($curl) && !empty($curl['version']) ? (string) $curl['version'] : __('Not available', 'post-mirror'),
         ],
         'cron' => [
             'label' => __('WP-Cron event', 'post-mirror'),

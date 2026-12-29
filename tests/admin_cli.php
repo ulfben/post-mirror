@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Settings, token, reachability, retry and status page checks.
+ * Settings, token, retry and status page checks.
  * Run with `wp eval-file /tests/admin_cli.php`.
  */
 
@@ -64,10 +64,9 @@ foreach ($test_urns as $urn) {
     pmir_test_delete_imported($urn);
 }
 $saved = [];
-foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_omit_trailing_people', 'pmir_token_hash', 'pmir_test_http'] as $name) {
+foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_omit_trailing_people', 'pmir_token_hash'] as $name) {
     $saved[$name] = get_option($name, null);
 }
-delete_transient('pmir_reachability_' . $user_id);
 register_shutdown_function(function () use ($saved, $test_urns, $user_id) {
     global $wpdb;
     foreach ($test_urns as $urn) {
@@ -75,7 +74,6 @@ register_shutdown_function(function () use ($saved, $test_urns, $user_id) {
         $wpdb->delete(pmir_table('images'), ['post_urn' => $urn]);
         $wpdb->delete(pmir_table('seen_posts'), ['urn' => $urn]);
     }
-    delete_transient('pmir_reachability_' . $user_id);
     delete_option('pmir_test_no_loopback');
     foreach ($saved as $name => $value) {
         if ($value === null) {
@@ -200,17 +198,6 @@ try {
 pmir_check($died, 'new-token handler refuses a request without a nonce');
 pmir_check_same(get_option('pmir_token_hash'), $hash_before, 'a nonce failure does not change the token');
 
-$_POST = [];
-$_REQUEST = [];
-$died = false;
-try {
-    pmir_handle_check_reachability();
-} catch (RuntimeException $e) {
-    $died = true;
-}
-pmir_check($died, 'reachability handler refuses a request without a nonce');
-pmir_check(get_transient('pmir_reachability_' . $user_id) === false, 'a nonce failure does not store a reachability result');
-
 wp_set_current_user(0);
 $_POST = ['pmir_new_token_nonce' => wp_create_nonce('pmir_new_token')];
 $_REQUEST = $_POST;
@@ -222,41 +209,6 @@ try {
 }
 pmir_check($died, 'a handler refuses a user without manage_options');
 wp_set_current_user($user_id);
-
-// Reachability: 200 and 401 are reachable; errors and 5xx are not.
-$status_url = set_url_scheme(rest_url('post-mirror/v1/status'), wp_parse_url(get_option('home'), PHP_URL_SCHEME));
-update_option('pmir_test_http', [$status_url => ['code' => 401, 'body' => '']], false);
-$result = pmir_check_reachability();
-pmir_check($result['ok'] === true && $result['code'] === 401, 'a 401 answer means the site can reach itself');
-pmir_check(strpos($result['message'], 'Reachable') !== false && strpos($result['message'], 'no token') !== false, '401 is explained in plain words');
-update_option('pmir_test_http', [$status_url => ['code' => 200, 'body' => '{}']], false);
-$result = pmir_check_reachability();
-pmir_check($result['ok'] === true && $result['code'] === 200, 'a 200 answer means the site can reach itself');
-update_option('pmir_test_http', [$status_url => ['code' => 500, 'body' => '']], false);
-$result = pmir_check_reachability();
-pmir_check($result['ok'] === false && $result['code'] === 500, 'a 500 answer is reported as not reachable');
-update_option('pmir_test_http', [$status_url => ['error' => 'connection refused']], false);
-$result = pmir_check_reachability();
-pmir_check($result['ok'] === false && strpos($result['message'], 'Not reachable') !== false, 'a transport error is reported as not reachable');
-
-$_POST = ['pmir_check_reachability_nonce' => wp_create_nonce('pmir_check_reachability')];
-$_REQUEST = $_POST;
-$location = '';
-try {
-    pmir_handle_check_reachability();
-} catch (RuntimeException $e) {
-    $location = $e->getMessage();
-}
-pmir_check(strpos($location, 'pmir_notice=reachability') !== false, 'the reachability handler redirects back to settings');
-$stored_reachability = get_transient('pmir_reachability_' . $user_id);
-pmir_check(is_array($stored_reachability) && isset($stored_reachability['ok']), 'the reachability handler stores its result');
-delete_transient('pmir_reachability_' . $user_id);
-
-if ($saved['pmir_test_http'] === null) {
-    delete_option('pmir_test_http');
-} else {
-    update_option('pmir_test_http', $saved['pmir_test_http'], false);
-}
 
 // Retry resets a failed or blocked job, not an imported one.
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:6501', 'payload' => null, 'published_ms' => 1, 'state' => 'failed', 'attempts' => 5, 'error' => 'boom', 'retry_at' => 123]);
@@ -459,7 +411,6 @@ pmir_check(strpos($page, "name='option_page' value='post-mirror'") !== false, 't
 pmir_check(strpos($page, 'name="_wpnonce"') !== false, 'the settings form has a nonce');
 pmir_check(strpos($page, 'name="pmir_organization"') !== false && strpos($page, 'name="pmir_omit_trailing_people"') !== false, 'the settings form renders its fields');
 pmir_check(strpos($page, 'pmir_new_token_nonce') !== false, 'the token form has a nonce');
-pmir_check(strpos($page, 'pmir_check_reachability_nonce') !== false, 'the reachability form has a nonce');
 pmir_check(strpos($page, 'page=post-mirror-lists') !== false, 'the status page links to the lists');
 pmir_check(strpos($page, '/post-mirror/v1/prepare') !== false, 'the page shows the Make prepare address');
 pmir_check(strpos($page, '/post-mirror/v1/images') !== false, 'the page shows the Make images address');
@@ -511,7 +462,6 @@ wp_delete_term($category_id, 'category');
 wp_delete_term($tag_id, 'post_tag');
 wp_delete_term((int) $import_category['term_id'], 'category');
 wp_delete_term((int) $import_tag['term_id'], 'post_tag');
-delete_transient('pmir_reachability_' . $user_id);
 foreach ($saved as $name => $value) {
     if ($value === null) {
         delete_option($name);

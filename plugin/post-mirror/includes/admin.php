@@ -36,17 +36,6 @@ function pmir_admin_url($args = [])
     return $args ? add_query_arg($args, $url) : $url;
 }
 
-/** Redirect after a form post, keeping validation errors short-lived for this user. */
-function pmir_admin_redirect($notice, $errors = [])
-{
-    $user = get_current_user_id();
-    if ($errors) {
-        set_transient('pmir_admin_errors_' . $user, array_values($errors), 60);
-    }
-    wp_safe_redirect(pmir_admin_url(['pmir_notice' => $notice]));
-    exit;
-}
-
 /** Tell administrators in wp-admin when work is stuck. */
 function pmir_admin_notice()
 {
@@ -261,46 +250,6 @@ function pmir_generate_token()
     return $token;
 }
 
-/** Check whether the site can call its own status endpoint, without a token or worker. */
-function pmir_check_reachability()
-{
-    $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
-    $response = wp_remote_get(set_url_scheme(rest_url('post-mirror/v1/status'), $scheme), [
-        'timeout' => 3,
-        'redirection' => 0,
-        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
-        'sslverify' => apply_filters('https_local_ssl_verify', false),
-        'headers' => ['User-Agent' => 'Post Mirror self-check'],
-    ]);
-    $checked_at = time();
-    if (is_wp_error($response)) {
-        return [
-            'ok' => false,
-            'code' => null,
-            'message' => 'Not reachable: the site could not call its own status address ('
-                . $response->get_error_message() . '). Check the site address and that the site can reach itself.',
-            'checked_at' => $checked_at,
-        ];
-    }
-    $code = (int) wp_remote_retrieve_response_code($response);
-    if ($code === 200 || $code === 401) {
-        return [
-            'ok' => true,
-            'code' => $code,
-            'message' => 'Reachable: the site answered its own status address (HTTP ' . $code . ').'
-                . ($code === 401 ? ' A 401 is expected because this check sends no token.' : ''),
-            'checked_at' => $checked_at,
-        ];
-    }
-    return [
-        'ok' => false,
-        'code' => $code,
-        'message' => 'Not reachable: the status address answered HTTP ' . $code
-            . ' instead of 200 or 401. Check the site address, redirects and security plugins.',
-        'checked_at' => $checked_at,
-    ];
-}
-
 /** Reset one failed or blocked job so the worker tries it again. */
 function pmir_retry_job($urn)
 {
@@ -342,17 +291,6 @@ function pmir_handle_new_token()
     exit;
 }
 
-/** Run the self-reachability check and keep the result briefly for this user. */
-function pmir_handle_check_reachability()
-{
-    if (!current_user_can('manage_options')) {
-        wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
-    }
-    check_admin_referer('pmir_check_reachability', 'pmir_check_reachability_nonce');
-    set_transient('pmir_reachability_' . get_current_user_id(), pmir_check_reachability(), 5 * 60);
-    pmir_admin_redirect('reachability');
-}
-
 /** Retry one failed or blocked post and start a worker. */
 function pmir_handle_retry()
 {
@@ -389,9 +327,7 @@ function pmir_render_settings_page($new_token = '')
     pmir_require_list_tables();
     $status = pmir_route_status();
     $health = $status['health'];
-    $user = get_current_user_id();
     $new_token = is_string($new_token) ? $new_token : '';
-    $reachability = get_transient('pmir_reachability_' . $user);
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
     $prepare_url = set_url_scheme(rest_url('post-mirror/v1/prepare'), $scheme);
     $images_url = set_url_scheme(rest_url('post-mirror/v1/images'), $scheme);
@@ -490,24 +426,6 @@ function pmir_render_settings_page($new_token = '')
         <p><?php esc_html_e('Reconcile lists posts that are missing from WordPress, in the trash, reassigned to another source, or unknown to the queue. Report counts every post seen and groups the reasons for skipped and rejected posts.', 'post-mirror'); ?></p>
         <h3><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h3>
         <?php pmir_render_fetch_form(); ?>
-
-        <h2><?php echo esc_html('Self-reachability'); ?></h2>
-        <p><?php echo esc_html('The plugin starts work by calling its own status address. If the site cannot reach itself, the next request from Make does the work instead.'); ?></p>
-        <?php if (is_array($reachability) && isset($reachability['message'])) : ?>
-            <?php if (!empty($reachability['ok'])) : ?>
-                <div class="notice notice-success inline"><p><?php echo esc_html($reachability['message']); ?></p></div>
-            <?php else : ?>
-                <div class="notice notice-error inline"><p><?php echo esc_html($reachability['message']); ?></p></div>
-            <?php endif; ?>
-            <p class="description"><?php echo esc_html('Checked ' . pmir_admin_time((int) ($reachability['checked_at'] ?? 0)) . '.'); ?></p>
-        <?php else : ?>
-            <p><?php echo esc_html('Not checked yet.'); ?></p>
-        <?php endif; ?>
-        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-            <input type="hidden" name="action" value="pmir_check_reachability" />
-            <?php wp_nonce_field('pmir_check_reachability', 'pmir_check_reachability_nonce'); ?>
-            <button type="submit" class="button"><?php echo esc_html('Check the site can reach itself'); ?></button>
-        </form>
 
         <h2><?php echo esc_html('Status'); ?></h2>
         <p>

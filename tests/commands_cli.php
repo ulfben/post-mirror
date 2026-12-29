@@ -560,24 +560,21 @@ $expected_tests = [
     'pmir_token' => 'pmir_site_health_token',
     'pmir_uploads' => 'pmir_site_health_uploads',
     'pmir_tables' => 'pmir_site_health_tables',
-    'pmir_curl' => 'pmir_site_health_curl',
-    'pmir_reachability' => 'pmir_site_health_reachability',
     'pmir_cron' => 'pmir_site_health_cron',
     'pmir_last_contact' => 'pmir_site_health_last_contact',
 ];
-pmir_check_same(count($tests['direct']), 11, 'Site Health registers eleven Post Mirror tests');
+pmir_check_same(count($tests['direct']), 9, 'Site Health registers nine Post Mirror tests');
 foreach ($expected_tests as $key => $callback) {
     pmir_check(isset($tests['direct'][$key]['test']) && $tests['direct'][$key]['test'] === $callback, "Site Health registers $key");
     pmir_check($tests['direct'][$key]['label'] !== '', "Site Health labels $key");
 }
 
 $saved_options = [];
-foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_token_hash', 'pmir_schema_version', 'pmir_test_http', 'pmir_last_asked', 'pmir_last_make_contact', 'pmir_last_run'] as $name) {
+foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_token_hash', 'pmir_schema_version', 'pmir_last_asked', 'pmir_last_make_contact', 'pmir_last_run'] as $name) {
     $saved_options[$name] = get_option($name, null);
 }
 $saved_cron = _get_cron_array();
-$saved_no_loopback = get_option('pmir_test_no_loopback', null);
-$restore_options = function () use ($saved_options, $saved_cron, $saved_no_loopback) {
+$restore_options = function () use ($saved_options, $saved_cron) {
     foreach ($saved_options as $name => $value) {
         if ($value === null) {
             delete_option($name);
@@ -587,11 +584,6 @@ $restore_options = function () use ($saved_options, $saved_cron, $saved_no_loopb
     }
     if ($saved_cron !== false) {
         _set_cron_array($saved_cron);
-    }
-    if ($saved_no_loopback === null) {
-        delete_option('pmir_test_no_loopback');
-    } else {
-        update_option('pmir_test_no_loopback', $saved_no_loopback, false);
     }
 };
 register_shutdown_function($restore_options);
@@ -678,21 +670,6 @@ try {
     $wpdb->query('RENAME TABLE ' . $tmp_table . ' TO ' . pmir_table('requests'));
 }
 
-pmir_check_same(pmir_test_health_status('pmir_site_health_curl')['status'], 'good', 'cURL is good when available');
-
-update_option('pmir_test_no_loopback', 1, false);
-$status_url = set_url_scheme(rest_url('post-mirror/v1/status'), wp_parse_url(get_option('home'), PHP_URL_SCHEME));
-update_option('pmir_test_http', [$status_url => ['code' => 200, 'body' => '{}']], false);
-pmir_check_same(pmir_test_health_status('pmir_site_health_reachability')['status'], 'good', 'reachability is good on HTTP 200');
-update_option('pmir_test_http', [$status_url => ['code' => 401, 'body' => '']], false);
-pmir_check_same(pmir_test_health_status('pmir_site_health_reachability')['status'], 'good', 'reachability accepts HTTP 401 without a token');
-update_option('pmir_test_http', [$status_url => ['code' => 500, 'body' => '']], false);
-pmir_check_same(pmir_test_health_status('pmir_site_health_reachability')['status'], 'critical', 'reachability is critical on HTTP 500');
-update_option('pmir_test_http', [$status_url => ['error' => 'connection refused']], false);
-$unreachable = pmir_test_health_status('pmir_site_health_reachability');
-pmir_check_same($unreachable['status'], 'critical', 'reachability is critical on a connection error');
-pmir_check(strpos($unreachable['description'], 'connection refused') !== false, 'reachability explains the connection error');
-
 wp_clear_scheduled_hook('pmir_tick');
 wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
 pmir_check_same(pmir_test_health_status('pmir_site_health_cron')['status'], 'good', 'WP-Cron is good when scheduled');
@@ -747,7 +724,7 @@ update_option('pmir_last_make_contact', 1700000000, false);
 update_option('pmir_last_run', ['at' => 1700000000, 'steps' => 2, 'seconds' => 0.3], false);
 $debug = pmir_debug_information([])['post-mirror'] ?? null;
 pmir_check(is_array($debug) && $debug['label'] === 'Post Mirror' && $debug['show_count'] === false, 'debug information adds a Post Mirror section');
-foreach (['organisation', 'author', 'category', 'tag', 'token', 'uploads', 'schema', 'queue', 'curl', 'cron', 'last_make', 'last_run'] as $key) {
+foreach (['organisation', 'author', 'category', 'tag', 'token', 'uploads', 'schema', 'queue', 'cron', 'last_make', 'last_run'] as $key) {
     pmir_check(isset($debug['fields'][$key]['label'], $debug['fields'][$key]['value']), "debug information includes $key");
 }
 pmir_check_same($debug['fields']['organisation']['value'], 'urn:li:organization:880001', 'debug information shows the organisation');
@@ -762,5 +739,4 @@ $empty_debug = pmir_debug_information([])['post-mirror'];
 pmir_check_same($empty_debug['fields']['last_run']['value'], 'Never', 'debug information says when the worker never ran');
 
 $restore_options();
-pmir_check(site_url('', 'rest') !== '' && $status_url !== '', 'Site Health setup complete');
 echo json_encode(['ok' => true, 'checks' => $GLOBALS['pmir_checks']]), "\n";
