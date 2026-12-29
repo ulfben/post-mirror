@@ -93,50 +93,164 @@ function pmir_setup_message()
     return 'Post Mirror is not set up: set ' . implode(' and ', $missing) . ' in Settings > Post Mirror before importing.';
 }
 
-/**
- * Validate settings input. Returns [options to save, validation errors].
- * Nothing is saved when any field is invalid.
- */
-function pmir_validate_settings($input)
+/** Register the settings, section and fields with WordPress. */
+function pmir_register_settings()
 {
-    $errors = [];
-    $organization = pmir_normalize_organization($input['pmir_organization'] ?? '');
-    if ($organization === null) {
-        $errors[] = 'Organisation must be a number or a full urn:li:organization:<number> URN.';
-    }
-    $author = absint($input['pmir_author'] ?? 0);
-    if ($author <= 0 || !get_userdata($author)) {
-        $errors[] = 'Choose an author who exists on this site.';
-    }
-    $category = absint($input['pmir_category'] ?? 0);
-    if ($category > 0 && !term_exists($category, 'category')) {
-        $errors[] = 'The chosen category does not exist.';
-    }
-    $tag = absint($input['pmir_tag'] ?? 0);
-    if ($tag > 0 && !term_exists($tag, 'post_tag')) {
-        $errors[] = 'The chosen tag does not exist.';
-    }
-    $keep_trailing_people = !empty($input['pmir_keep_trailing_people']);
-    return [[
-        'pmir_organization' => (string) $organization,
-        'pmir_author' => $author,
-        'pmir_category' => $category,
-        'pmir_tag' => $tag,
-        'pmir_omit_trailing_people' => $keep_trailing_people ? '0' : '1',
-    ], $errors];
+    register_setting('post-mirror', 'pmir_organization', [
+        'sanitize_callback' => 'pmir_sanitize_organization',
+    ]);
+    register_setting('post-mirror', 'pmir_author', [
+        'sanitize_callback' => 'pmir_sanitize_author',
+    ]);
+    register_setting('post-mirror', 'pmir_category', [
+        'sanitize_callback' => 'pmir_sanitize_category',
+    ]);
+    register_setting('post-mirror', 'pmir_tag', [
+        'sanitize_callback' => 'pmir_sanitize_tag',
+    ]);
+    register_setting('post-mirror', 'pmir_omit_trailing_people', [
+        'sanitize_callback' => 'pmir_sanitize_omit_trailing_people',
+    ]);
+    add_settings_section('pmir_settings', '', '__return_false', 'post-mirror');
+    add_settings_field('pmir_organization', esc_html('Organisation'), 'pmir_render_organization_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_organization']);
+    add_settings_field('pmir_author', esc_html('Author'), 'pmir_render_author_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_author']);
+    add_settings_field('pmir_category', esc_html('Category'), 'pmir_render_category_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_category']);
+    add_settings_field('pmir_tag', esc_html('Tag'), 'pmir_render_tag_field', 'post-mirror', 'pmir_settings', ['label_for' => 'pmir_tag']);
+    add_settings_field('pmir_omit_trailing_people', esc_html('Trailing people'), 'pmir_render_omit_trailing_people_field', 'post-mirror', 'pmir_settings');
 }
 
-/** Save validated settings. Returns a list of validation errors, empty on success. */
-function pmir_save_settings($input)
+function pmir_sanitize_organization($value)
 {
-    [$options, $errors] = pmir_validate_settings($input);
-    if ($errors) {
-        return $errors;
+    $organization = pmir_normalize_organization($value);
+    if ($organization === null) {
+        add_settings_error('post-mirror', 'pmir_organization', 'Organisation must be a number or a full urn:li:organization:<number> URN.');
+        return (string) get_option('pmir_organization', '');
     }
-    foreach ($options as $name => $value) {
-        update_option($name, $value);
+    return $organization;
+}
+
+function pmir_sanitize_author($value)
+{
+    $author = absint($value);
+    if ($author <= 0 || !get_userdata($author)) {
+        add_settings_error('post-mirror', 'pmir_author', 'Choose an author who exists on this site.');
+        return (int) get_option('pmir_author', 0);
     }
-    return [];
+    return $author;
+}
+
+function pmir_sanitize_category($value)
+{
+    $category = absint($value);
+    if ($category > 0 && !term_exists($category, 'category')) {
+        add_settings_error('post-mirror', 'pmir_category', 'The chosen category does not exist.');
+        return (int) get_option('pmir_category', 0);
+    }
+    return $category;
+}
+
+function pmir_sanitize_tag($value)
+{
+    $tag = absint($value);
+    if ($tag > 0 && !term_exists($tag, 'post_tag')) {
+        add_settings_error('post-mirror', 'pmir_tag', 'The chosen tag does not exist.');
+        return (int) get_option('pmir_tag', 0);
+    }
+    return $tag;
+}
+
+function pmir_sanitize_omit_trailing_people($value)
+{
+    return (string) $value === '0' ? '0' : '1';
+}
+
+function pmir_render_organization_field()
+{
+    ?>
+    <input type="text" id="pmir_organization" name="pmir_organization" class="regular-text"
+        value="<?php echo esc_attr((string) get_option('pmir_organization', '')); ?>" />
+    <p class="description"><?php echo esc_html('The LinkedIn organisation number, or the full urn:li:organization:<number> URN.'); ?></p>
+    <?php
+}
+
+function pmir_render_author_field()
+{
+    $author = (int) get_option('pmir_author', 0);
+    $users = get_users(['capability' => 'edit_posts', 'orderby' => 'display_name']);
+    ?>
+    <select id="pmir_author" name="pmir_author">
+        <option value="0"><?php echo esc_html('Select an author'); ?></option>
+        <?php foreach ($users as $user_row) : ?>
+            <option value="<?php echo esc_attr((string) $user_row->ID); ?>"<?php
+            if ($author === (int) $user_row->ID) {
+                echo ' selected="selected"';
+            }
+            ?>><?php echo esc_html($user_row->display_name); ?></option>
+        <?php endforeach; ?>
+    </select>
+    <p class="description"><?php echo esc_html('Imported posts are saved as drafts and then left Pending Review under this author.'); ?></p>
+    <?php
+}
+
+function pmir_render_category_field()
+{
+    $category = (int) get_option('pmir_category', 0);
+    $categories = taxonomy_exists('category') ? get_terms(['taxonomy' => 'category', 'hide_empty' => false]) : [];
+    if (is_wp_error($categories)) {
+        $categories = [];
+    }
+    ?>
+    <select id="pmir_category" name="pmir_category">
+        <option value="0"><?php echo esc_html('None'); ?></option>
+        <?php foreach ($categories as $term) : ?>
+            <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
+            if ($category === (int) $term->term_id) {
+                echo ' selected="selected"';
+            }
+            ?>><?php echo esc_html($term->name); ?></option>
+        <?php endforeach; ?>
+    </select>
+    <p class="description"><?php echo esc_html('Optional. Applied to every imported post.'); ?></p>
+    <?php
+}
+
+function pmir_render_tag_field()
+{
+    $tag = (int) get_option('pmir_tag', 0);
+    $tags = taxonomy_exists('post_tag') ? get_terms(['taxonomy' => 'post_tag', 'hide_empty' => false]) : [];
+    if (is_wp_error($tags)) {
+        $tags = [];
+    }
+    ?>
+    <select id="pmir_tag" name="pmir_tag">
+        <option value="0"><?php echo esc_html('None'); ?></option>
+        <?php foreach ($tags as $term) : ?>
+            <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
+            if ($tag === (int) $term->term_id) {
+                echo ' selected="selected"';
+            }
+            ?>><?php echo esc_html($term->name); ?></option>
+        <?php endforeach; ?>
+    </select>
+    <p class="description"><?php echo esc_html('Optional. Applied to every imported post.'); ?></p>
+    <?php
+}
+
+function pmir_render_omit_trailing_people_field()
+{
+    $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
+    ?>
+    <input type="hidden" name="pmir_omit_trailing_people" value="1" />
+    <label for="pmir_keep_trailing_people">
+        <input type="checkbox" id="pmir_keep_trailing_people" name="pmir_omit_trailing_people" value="0"<?php
+        if (!$omit_trailing_people) {
+            echo ' checked="checked"';
+        }
+    ?> />
+        <?php echo esc_html('Keep trailing paragraphs that only tag people'); ?>
+    </label>
+    <p class="description"><?php echo esc_html('When unchecked (the default), a trailing paragraph that only tags people is left out of imported posts.'); ?></p>
+    <?php
 }
 
 /** Replace the Make token. Only its hash is stored; the new token is returned once. */
@@ -215,20 +329,6 @@ function pmir_retry_job($urn)
     return true;
 }
 
-/** Save the settings form. */
-function pmir_handle_save_settings()
-{
-    if (!current_user_can('manage_options')) {
-        wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
-    }
-    check_admin_referer('pmir_save_settings', 'pmir_save_settings_nonce');
-    $errors = pmir_save_settings(wp_unslash($_POST));
-    if ($errors) {
-        pmir_admin_redirect('settings_error', $errors);
-    }
-    pmir_admin_redirect('settings_saved');
-}
-
 /** Create a new Make token. */
 function pmir_handle_new_token()
 {
@@ -290,34 +390,13 @@ function pmir_render_settings_page($new_token = '')
     $status = pmir_route_status();
     $health = $status['health'];
     $user = get_current_user_id();
-    $errors = get_transient('pmir_admin_errors_' . $user);
-    if (is_array($errors)) {
-        delete_transient('pmir_admin_errors_' . $user);
-    } else {
-        $errors = [];
-    }
     $new_token = is_string($new_token) ? $new_token : '';
     $reachability = get_transient('pmir_reachability_' . $user);
-    $notice = isset($_GET['pmir_notice']) ? sanitize_key(wp_unslash($_GET['pmir_notice'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display notice; no action is taken.
-    $organization = (string) get_option('pmir_organization', '');
-    $author = (int) get_option('pmir_author', 0);
-    $category = (int) get_option('pmir_category', 0);
-    $tag = (int) get_option('pmir_tag', 0);
-    $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
     $prepare_url = set_url_scheme(rest_url('post-mirror/v1/prepare'), $scheme);
     $images_url = set_url_scheme(rest_url('post-mirror/v1/images'), $scheme);
     $status_url = set_url_scheme(rest_url('post-mirror/v1/status'), $scheme);
     $token_set = (string) get_option('pmir_token_hash') !== '';
-    $users = get_users(['capability' => 'edit_posts', 'orderby' => 'display_name']);
-    $categories = taxonomy_exists('category') ? get_terms(['taxonomy' => 'category', 'hide_empty' => false]) : [];
-    $tags = taxonomy_exists('post_tag') ? get_terms(['taxonomy' => 'post_tag', 'hide_empty' => false]) : [];
-    if (is_wp_error($categories)) {
-        $categories = [];
-    }
-    if (is_wp_error($tags)) {
-        $tags = [];
-    }
     $counts = (array) $status['counts'];
     $list_counts = pmir_list_view_counts();
     $state_labels = [
@@ -354,20 +433,7 @@ function pmir_render_settings_page($new_token = '')
             </div>
         <?php endif; ?>
 
-        <?php if ($errors) : ?>
-            <div class="notice notice-error">
-                <p><strong><?php echo esc_html('Settings were not saved'); ?></strong></p>
-                <ul>
-                    <?php foreach ($errors as $error) : ?>
-                        <li><?php echo esc_html($error); ?></li>
-                    <?php endforeach; ?>
-                </ul>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($notice === 'settings_saved') : ?>
-            <div class="notice notice-success is-dismissible"><p><?php echo esc_html('Settings saved.'); ?></p></div>
-        <?php endif; ?>
+        <?php settings_errors(); ?>
 
         <?php pmir_render_fetch_result(); ?>
 
@@ -381,82 +447,10 @@ function pmir_render_settings_page($new_token = '')
         <?php endif; ?>
 
         <h2><?php echo esc_html('Settings'); ?></h2>
-        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-            <input type="hidden" name="action" value="pmir_save_settings" />
-            <?php wp_nonce_field('pmir_save_settings', 'pmir_save_settings_nonce'); ?>
-            <table class="form-table" role="presentation">
-                <tr>
-                    <th scope="row"><label for="pmir_organization"><?php echo esc_html('Organisation'); ?></label></th>
-                    <td>
-                        <input type="text" id="pmir_organization" name="pmir_organization" class="regular-text"
-                            value="<?php echo esc_attr($organization); ?>" />
-                        <p class="description"><?php echo esc_html('The LinkedIn organisation number, or the full urn:li:organization:<number> URN.'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="pmir_author"><?php echo esc_html('Author'); ?></label></th>
-                    <td>
-                        <select id="pmir_author" name="pmir_author">
-                            <option value="0"><?php echo esc_html('Select an author'); ?></option>
-                            <?php foreach ($users as $user_row) : ?>
-                                <option value="<?php echo esc_attr((string) $user_row->ID); ?>"<?php
-                                if ($author === (int) $user_row->ID) {
-                                    echo ' selected="selected"';
-                                }
-                                ?>><?php echo esc_html($user_row->display_name); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <p class="description"><?php echo esc_html('Imported posts are saved as drafts and then left Pending Review under this author.'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="pmir_category"><?php echo esc_html('Category'); ?></label></th>
-                    <td>
-                        <select id="pmir_category" name="pmir_category">
-                            <option value="0"><?php echo esc_html('None'); ?></option>
-                            <?php foreach ($categories as $term) : ?>
-                                <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
-                                if ($category === (int) $term->term_id) {
-                                    echo ' selected="selected"';
-                                }
-                                ?>><?php echo esc_html($term->name); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <p class="description"><?php echo esc_html('Optional. Applied to every imported post.'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="pmir_tag"><?php echo esc_html('Tag'); ?></label></th>
-                    <td>
-                        <select id="pmir_tag" name="pmir_tag">
-                            <option value="0"><?php echo esc_html('None'); ?></option>
-                            <?php foreach ($tags as $term) : ?>
-                                <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
-                                if ($tag === (int) $term->term_id) {
-                                    echo ' selected="selected"';
-                                }
-                                ?>><?php echo esc_html($term->name); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <p class="description"><?php echo esc_html('Optional. Applied to every imported post.'); ?></p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><?php echo esc_html('Trailing people'); ?></th>
-                    <td>
-                        <label for="pmir_keep_trailing_people">
-                            <input type="checkbox" id="pmir_keep_trailing_people" name="pmir_keep_trailing_people" value="1"<?php
-                            if (!$omit_trailing_people) {
-                                echo ' checked="checked"';
-                            }
-    ?> />
-                            <?php echo esc_html('Keep trailing paragraphs that only tag people'); ?>
-                        </label>
-                        <p class="description"><?php echo esc_html('When unchecked (the default), a trailing paragraph that only tags people is left out of imported posts.'); ?></p>
-                    </td>
-                </tr>
-            </table>
-            <p class="submit"><button type="submit" class="button button-primary"><?php echo esc_html('Save changes'); ?></button></p>
+        <form method="post" action="options.php">
+            <?php settings_fields('post-mirror'); ?>
+            <?php do_settings_sections('post-mirror'); ?>
+            <?php submit_button(); ?>
         </form>
 
         <h2><?php echo esc_html('Make token'); ?></h2>

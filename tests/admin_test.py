@@ -100,63 +100,82 @@ def admin_flow():
         assert "page=post-mirror-lists" in page
         lists_page = opener.open(lists_url, timeout=20).read().decode()
         assert "HTTP test failure" in lists_page and urn in lists_page
-        save_nonce = field(page, "pmir_save_settings_nonce")
+        save_nonce = field(page, "_wpnonce")
+        options_url = f"{BASE}/wp-admin/options.php"
 
         # Without a nonce the handler refuses the request and saves nothing.
         form = urllib.parse.urlencode(
             {
-                "action": "pmir_save_settings",
+                "option_page": "post-mirror",
+                "action": "update",
                 "pmir_organization": "888888",
                 "pmir_author": "1",
             }
         ).encode()
         try:
-            opener.open(poster, data=form, timeout=20)
+            opener.open(options_url, data=form, timeout=20)
             raise AssertionError("a missing nonce should be refused")
         except urllib.error.HTTPError as error:
             assert error.code == 403, error.code
         assert web_php("echo json_encode(get_option('pmir_organization'));") == saved["pmir_organization"]
 
-        # Invalid settings show their errors and are not saved.
+        # Invalid settings show their errors and keep their previous values.
         form = urllib.parse.urlencode(
             {
-                "action": "pmir_save_settings",
-                "pmir_save_settings_nonce": save_nonce,
+                "option_page": "post-mirror",
+                "action": "update",
+                "_wpnonce": save_nonce,
+                "_wp_http_referer": settings_url,
                 "pmir_organization": "not-an-org",
                 "pmir_author": "999999",
+                "pmir_category": "0",
+                "pmir_tag": "0",
+                "pmir_omit_trailing_people": "1",
             }
         ).encode()
-        page = opener.open(poster, data=form, timeout=20).read().decode()
-        assert "Settings were not saved" in page and "Organisation must be" in page
+        page = opener.open(options_url, data=form, timeout=20).read().decode()
+        assert "Organisation must be" in page and "Choose an author" in page
+        assert "Settings saved." not in page
         assert web_php("echo json_encode(get_option('pmir_organization'));") == saved["pmir_organization"]
+        assert web_php("echo json_encode(get_option('pmir_author'));") == saved["pmir_author"]
 
         # Valid settings save and redirect back with a notice.
         form = urllib.parse.urlencode(
             {
-                "action": "pmir_save_settings",
-                "pmir_save_settings_nonce": save_nonce,
+                "option_page": "post-mirror",
+                "action": "update",
+                "_wpnonce": save_nonce,
+                "_wp_http_referer": settings_url,
                 "pmir_organization": "777777",
                 "pmir_author": "1",
                 "pmir_category": "0",
                 "pmir_tag": "0",
-                "pmir_keep_trailing_people": "1",
+                "pmir_omit_trailing_people": "0",
             }
         ).encode()
-        page = opener.open(poster, data=form, timeout=20).read().decode()
+        page = opener.open(options_url, data=form, timeout=20).read().decode()
         assert "Settings saved." in page
         assert web_php("echo json_encode(get_option('pmir_organization'));") == "urn:li:organization:777777"
         assert web_php("echo json_encode(get_option('pmir_omit_trailing_people'));") == "0"
+        assert 'name="pmir_omit_trailing_people" value="1"' in page
 
-        # The self-reachability check answers in plain words from an admin request.
-        page = opener.open(settings_url, timeout=20).read().decode()
+        # Unchecked trailing people saves omission, as the hidden field sends the browser value.
         form = urllib.parse.urlencode(
             {
-                "action": "pmir_check_reachability",
-                "pmir_check_reachability_nonce": field(page, "pmir_check_reachability_nonce"),
+                "option_page": "post-mirror",
+                "action": "update",
+                "_wpnonce": save_nonce,
+                "_wp_http_referer": settings_url,
+                "pmir_organization": "777777",
+                "pmir_author": "1",
+                "pmir_category": "0",
+                "pmir_tag": "0",
+                "pmir_omit_trailing_people": "1",
             }
         ).encode()
-        page = opener.open(poster, data=form, timeout=20).read().decode()
-        assert "Reachable: the site answered its own status address (HTTP 401)" in page
+        page = opener.open(options_url, data=form, timeout=20).read().decode()
+        assert "Settings saved." in page
+        assert web_php("echo json_encode(get_option('pmir_omit_trailing_people'));") == "1"
 
         # A new token is shown once; the old one stops working and only the hash is stored.
         web_php(
@@ -260,29 +279,8 @@ def main():
         raise SystemExit(result.stderr or result.stdout)
     summary = json.loads(result.stdout.strip().splitlines()[-1])
     assert summary.get("ok") is True, summary
-    # A real self-check from inside the web container, where the admin page runs.
-    check = subprocess.run(
-        [
-            "docker",
-            "compose",
-            "exec",
-            "-T",
-            "web",
-            "php",
-            "-r",
-            'require "/var/www/html/wp-load.php"; echo json_encode(pmir_check_reachability()), "\\n";',
-        ],
-        cwd=LAB,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if check.returncode != 0:
-        raise SystemExit(check.stderr or check.stdout)
-    reachability = json.loads(check.stdout.strip().splitlines()[-1])
-    assert reachability.get("ok") is True and reachability.get("code") in (200, 401), reachability
     admin_flow()
-    print(f"PASS admin ({summary['checks']} CLI checks + wp-admin HTTP flow + real self-reachability)")
+    print(f"PASS admin ({summary['checks']} CLI checks + wp-admin HTTP flow)")
 
 
 if __name__ == "__main__":

@@ -75,9 +75,9 @@ add_filter('debug_information', 'pmir_debug_information');
 
 add_action('admin_menu', 'pmir_admin_menu');
 add_action('admin_menu', 'pmir_register_command_pages');
+add_action('admin_init', 'pmir_register_settings');
 add_action('admin_init', 'pmir_handle_list_bulk');
 add_action('admin_notices', 'pmir_admin_notice');
-add_action('admin_post_pmir_save_settings', 'pmir_handle_save_settings');
 add_action('admin_post_pmir_new_token', 'pmir_handle_new_token');
 add_action('admin_post_pmir_check_reachability', 'pmir_handle_check_reachability');
 add_action('admin_post_pmir_retry', 'pmir_handle_retry');

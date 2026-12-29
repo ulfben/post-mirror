@@ -68,7 +68,6 @@ foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir
     $saved[$name] = get_option($name, null);
 }
 delete_transient('pmir_reachability_' . $user_id);
-delete_transient('pmir_admin_errors_' . $user_id);
 register_shutdown_function(function () use ($saved, $test_urns, $user_id) {
     global $wpdb;
     foreach ($test_urns as $urn) {
@@ -77,7 +76,6 @@ register_shutdown_function(function () use ($saved, $test_urns, $user_id) {
         $wpdb->delete(pmir_table('seen_posts'), ['urn' => $urn]);
     }
     delete_transient('pmir_reachability_' . $user_id);
-    delete_transient('pmir_admin_errors_' . $user_id);
     delete_option('pmir_test_no_loopback');
     foreach ($saved as $name => $value) {
         if ($value === null) {
@@ -98,7 +96,7 @@ pmir_check_same(pmir_normalize_organization(''), null, 'an empty organization is
 pmir_check_same(pmir_normalize_organization('abc'), null, 'a non-numeric organization is refused');
 pmir_check_same(pmir_normalize_organization('urn:li:person:123'), null, 'a person URN is refused');
 
-// Settings validation and saving.
+// Settings API sanitizers.
 $category = wp_insert_term('Post Mirror Test Category ' . uniqid(), 'category');
 $tag = wp_insert_term('Post Mirror Test Tag ' . uniqid(), 'post_tag');
 pmir_check(!is_wp_error($category) && !is_wp_error($tag), 'test terms created');
@@ -110,43 +108,37 @@ update_option('pmir_category', 0);
 update_option('pmir_tag', 0);
 update_option('pmir_omit_trailing_people', '1');
 
-$errors = pmir_save_settings([
-    'pmir_organization' => 'not-an-org',
-    'pmir_author' => 999999,
-    'pmir_category' => 999999,
-    'pmir_tag' => 999999,
-]);
-pmir_check_same(count($errors), 4, 'invalid settings return all four errors');
-pmir_check_same(get_option('pmir_organization'), 'urn:li:organization:111111', 'invalid organization is not saved');
-pmir_check_same((int) get_option('pmir_author'), 1, 'invalid author is not saved');
-pmir_check_same((int) get_option('pmir_category'), 0, 'invalid category is not saved');
-pmir_check_same((int) get_option('pmir_tag'), 0, 'invalid tag is not saved');
+$GLOBALS['wp_settings_errors'] = [];
+pmir_check_same(pmir_sanitize_organization(' 222222 '), 'urn:li:organization:222222', 'a number is saved as a full organization URN');
+pmir_check_same(pmir_sanitize_organization('urn:li:organization:456'), 'urn:li:organization:456', 'a full organization URN is kept');
+pmir_check_same(pmir_sanitize_organization('not-an-org'), 'urn:li:organization:111111', 'an invalid organization keeps the saved value');
+$settings_errors = get_settings_errors('post-mirror');
+pmir_check(count($settings_errors) === 1 && strpos($settings_errors[0]['message'], 'Organisation must be') !== false, 'an invalid organization reports a settings error');
 
-$errors = pmir_save_settings([
-    'pmir_organization' => ' 222222 ',
-    'pmir_author' => 1,
-    'pmir_category' => $category_id,
-    'pmir_tag' => $tag_id,
-    'pmir_keep_trailing_people' => '1',
-]);
-pmir_check_same($errors, [], 'valid settings save without errors');
-pmir_check_same(get_option('pmir_organization'), 'urn:li:organization:222222', 'a number is saved as a full organization URN');
-pmir_check_same((int) get_option('pmir_author'), 1, 'the author is saved');
-pmir_check_same((int) get_option('pmir_category'), $category_id, 'the category is saved');
-pmir_check_same((int) get_option('pmir_tag'), $tag_id, 'the tag is saved');
-pmir_check_same(get_option('pmir_omit_trailing_people'), '0', 'keeping trailing people turns omission off');
+$GLOBALS['wp_settings_errors'] = [];
+pmir_check_same(pmir_sanitize_author('1'), 1, 'a valid author is accepted');
+pmir_check_same(pmir_sanitize_author('999999'), 1, 'an invalid author keeps the saved value');
+$settings_errors = get_settings_errors('post-mirror');
+pmir_check(count($settings_errors) === 1 && strpos($settings_errors[0]['message'], 'Choose an author') !== false, 'an invalid author reports a settings error');
 
-$errors = pmir_save_settings([
-    'pmir_organization' => 'urn:li:organization:333333',
-    'pmir_author' => 1,
-    'pmir_category' => 0,
-    'pmir_tag' => 0,
-]);
-pmir_check_same($errors, [], 'valid settings without optional terms save');
-pmir_check_same(get_option('pmir_organization'), 'urn:li:organization:333333', 'a full organization URN is saved');
-pmir_check_same((int) get_option('pmir_category'), 0, 'an optional category can be cleared');
-pmir_check_same((int) get_option('pmir_tag'), 0, 'an optional tag can be cleared');
-pmir_check_same(get_option('pmir_omit_trailing_people'), '1', 'unchecked keep-trailing turns omission back on');
+$GLOBALS['wp_settings_errors'] = [];
+pmir_check_same(pmir_sanitize_category((string) $category_id), $category_id, 'a valid category is accepted');
+pmir_check_same(pmir_sanitize_category('0'), 0, 'an empty category is accepted');
+pmir_check_same(pmir_sanitize_category('999999'), 0, 'an invalid category keeps the saved value');
+$settings_errors = get_settings_errors('post-mirror');
+pmir_check(count($settings_errors) === 1 && strpos($settings_errors[0]['message'], 'category does not exist') !== false, 'an invalid category reports a settings error');
+
+$GLOBALS['wp_settings_errors'] = [];
+pmir_check_same(pmir_sanitize_tag((string) $tag_id), $tag_id, 'a valid tag is accepted');
+pmir_check_same(pmir_sanitize_tag('0'), 0, 'an empty tag is accepted');
+pmir_check_same(pmir_sanitize_tag('999999'), 0, 'an invalid tag keeps the saved value');
+$settings_errors = get_settings_errors('post-mirror');
+pmir_check(count($settings_errors) === 1 && strpos($settings_errors[0]['message'], 'tag does not exist') !== false, 'an invalid tag reports a settings error');
+
+pmir_check_same(pmir_sanitize_omit_trailing_people('0'), '0', 'keeping trailing people turns omission off');
+pmir_check_same(pmir_sanitize_omit_trailing_people('1'), '1', 'unchecked keep-trailing turns omission back on');
+pmir_check_same(pmir_sanitize_omit_trailing_people(''), '1', 'an empty checkbox value omits trailing people');
+$GLOBALS['wp_settings_errors'] = [];
 
 // Token generation: only the hash is stored and the old token stops working.
 $token_a = pmir_generate_token();
@@ -207,18 +199,6 @@ try {
 }
 pmir_check($died, 'new-token handler refuses a request without a nonce');
 pmir_check_same(get_option('pmir_token_hash'), $hash_before, 'a nonce failure does not change the token');
-
-update_option('pmir_organization', 'urn:li:organization:444444');
-$_POST = ['pmir_organization' => '555555', 'pmir_author' => 1];
-$_REQUEST = $_POST;
-$died = false;
-try {
-    pmir_handle_save_settings();
-} catch (RuntimeException $e) {
-    $died = true;
-}
-pmir_check($died, 'settings handler refuses a request without a nonce');
-pmir_check_same(get_option('pmir_organization'), 'urn:li:organization:444444', 'a nonce failure does not save settings');
 
 $_POST = [];
 $_REQUEST = [];
@@ -464,13 +444,20 @@ update_option('pmir_category', (int) $import_category['term_id']);
 update_option('pmir_tag', (int) $import_tag['term_id']);
 
 // The status page carries nonces on every form and links to the lists.
+pmir_register_settings();
+$registered = get_registered_settings();
+foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_omit_trailing_people'] as $name) {
+    pmir_check(isset($registered[$name]['sanitize_callback']) && is_string($registered[$name]['sanitize_callback']), "the Settings API registers $name with a sanitizer");
+}
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:6505', 'payload' => null, 'published_ms' => 1, 'state' => 'failed', 'attempts' => 5, 'error' => '<script>alert(1)</script>']);
 $wpdb->insert($seen, ['urn' => 'urn:li:share:6598', 'outcome' => 'skipped', 'reason' => PMIR_SHORT_RESHARE_REASON, 'first_seen' => 1700000000, 'last_seen' => 1700003600, 'seen' => 2]);
 $wpdb->insert($seen, ['urn' => 'urn:li:share:6599', 'outcome' => 'rejected', 'reason' => '<script>alert(1)</script>', 'first_seen' => 1700000000, 'last_seen' => 1700003600, 'seen' => 2]);
 ob_start();
 pmir_render_settings_page();
 $page = ob_get_clean();
-pmir_check(strpos($page, 'pmir_save_settings_nonce') !== false, 'the settings form has a nonce');
+pmir_check(strpos($page, "name='option_page' value='post-mirror'") !== false, 'the settings form uses the Settings API');
+pmir_check(strpos($page, 'name="_wpnonce"') !== false, 'the settings form has a nonce');
+pmir_check(strpos($page, 'name="pmir_organization"') !== false && strpos($page, 'name="pmir_omit_trailing_people"') !== false, 'the settings form renders its fields');
 pmir_check(strpos($page, 'pmir_new_token_nonce') !== false, 'the token form has a nonce');
 pmir_check(strpos($page, 'pmir_check_reachability_nonce') !== false, 'the reachability form has a nonce');
 pmir_check(strpos($page, 'page=post-mirror-lists') !== false, 'the status page links to the lists');
@@ -525,7 +512,6 @@ wp_delete_term($tag_id, 'post_tag');
 wp_delete_term((int) $import_category['term_id'], 'category');
 wp_delete_term((int) $import_tag['term_id'], 'post_tag');
 delete_transient('pmir_reachability_' . $user_id);
-delete_transient('pmir_admin_errors_' . $user_id);
 foreach ($saved as $name => $value) {
     if ($value === null) {
         delete_option($name);
