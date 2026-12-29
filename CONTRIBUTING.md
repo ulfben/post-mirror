@@ -111,7 +111,7 @@ turn it on again in the Actions tab.
   - `includes/schema.php`: tables and stored schema version.
   - `includes/text.php`, `model.php`, `render.php`: LinkedIn text rules and
     rendering.
-  - `includes/links.php`: shortened link resolution and public-address checks.
+  - `includes/links.php`: shortened link resolution and page titles.
   - `includes/media.php`: image download and Media Library import.
   - `includes/post.php`: creating the WordPress post.
   - `includes/queue.php`: saved steps, the worker and health reporting.

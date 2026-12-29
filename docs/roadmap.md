@@ -54,18 +54,23 @@ AI models write most of the code. That makes these rules matter more:
       posts.
 - [x] **One bad post can't stop the rest.** Failed, blocked, rejected and
       skipped posts are recorded with their reasons, and an administrator
-      sees them on the settings page.
+      sees them on the Post Mirror Lists page.
 - [x] **The commands live in wp-admin.** Fetch by URN or LinkedIn address, a
       read-only reconcile page, a report page, retry-all, paged and sortable
       lists with bulk actions, and Post Mirror checks in WordPress's own Site
       Health.
 - [x] **Imported text can't act on the site or the server.** Text is escaped
       and shortcodes are encoded, images are fetched only from LinkedIn's
-      HTTPS hosts up to 25 MB, and page titles are fetched only from public
-      addresses with pinned requests and byte and time limits.
-- [x] **The settings page explains what is happening.** Settings, token,
-      Make addresses, self-reachability, queue counts, failures, retry, and
-      rejected and skipped lists.
+      HTTPS hosts up to 25 MB, and page titles are fetched through WordPress's
+      safe HTTP API, which refuses private addresses, with byte and time
+      limits.
+- [x] **The settings page explains what is happening.** Settings, token, Make
+      addresses, queue counts, failures, retry, and rejected and skipped
+      lists.
+- [x] **WordPress's own tools are used first.** HTML parsing, safe HTTP
+      requests, redirects, block serialization, WP-Cron, the Settings API,
+      REST schemas, Site Health, fast token hashes and translation functions
+      replace private copies of the same facilities.
 - [x] **Uninstall is clean.** Removing the plugin deletes its options, cron,
       transients and queue tables, and leaves imported posts and media alone.
 - [x] **Every change is checked automatically.** Formatting on commit and in

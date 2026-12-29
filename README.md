@@ -27,25 +27,30 @@ small saved steps: download one image, resolve one link, or create the post.
    The settings page and the administrator notice show the same message.
 3. In **Make token**, press **Create a new token** and copy the value shown.
    It is displayed once, uncached, in the response to that button press. Only
-   its SHA-256 hash is stored, and reloading the page does not create another
-   token. Creating a new token stops the old token from working immediately.
+   a one-way hash of the token is stored (WordPress's `wp_fast_hash()`, or
+   SHA-256 for a token created by an earlier version), and reloading the page
+   does not create another token. Creating a new token stops the old token
+   from working immediately.
 4. Copy the **Prepare** and **Images** addresses into Make. Send the token as
    `Authorization: Bearer <token>`. Some hosts drop the `Authorization` header
    before PHP sees it, so the same token is also accepted in
    `X-Post-Mirror-Token`.
    The three Make scenarios are in [`make/`](make/) and
    [docs/make.md](docs/make.md) explains how to import and connect them.
-5. Press **Check the site can reach itself**. The result says in plain words
-   whether the site answered its own status address. A 401 is expected because
-   the check sends no token.
+5. Open **Tools > Site Health** and check that **Your site can perform
+   loopback requests** passes. The plugin starts work through WP-Cron's
+   loopback request to `wp-cron.php`, which tests the same thing.
 
-The plugin starts its own work with a request to itself. If that request is
-blocked or times out, the next Prepare or Images request from Make does the
-work inline after saving its data, within the same 15-second budget. WP-Cron
-runs every minute as a final safety net. If posts are ready for more than 15
-minutes with no worker run, a post has failed, or a post is blocked, an
-administrator notice appears in wp-admin and `/status` reports the same
-health information.
+The plugin schedules its next step as a single WP-Cron event (`pmir_worker`)
+and calls WordPress's `spawn_cron()` to start a non-blocking loopback request
+to `wp-cron.php`. Each Prepare or Images request from Make (and each Retry)
+also runs one bounded round inline after saving its data, within the same
+15-second budget, so sites that cannot reach themselves still finish. A
+`pmir_tick` WP-Cron event runs every minute as a final safety net, and with
+`DISABLE_WP_CRON` a system cron can run `wp-cron.php` instead. If posts are
+ready for more than 15 minutes with no worker run, a post has failed, or a post
+is blocked, an administrator notice appears in wp-admin and `/status` reports
+the same health information.
 
 ### Make requests
 
@@ -61,14 +66,12 @@ health information.
 - `GET /wp-json/post-mirror/v1/status` returns queue `counts`,
   `images_waiting`, `problems`, `last_run`, `last_asked`, `health`, `rejected`,
   `skipped_reshares` and `requests`.
-- `POST /wp-json/post-mirror/v1/work` is for the plugin's own worker request
-  and is not called by Make.
 
 Prepare and Images require `Content-Type: application/json` (415 otherwise),
 valid JSON (400 otherwise) and a body of at most 4 MB (413 otherwise). They
 refuse malformed request fields with a 400 and a plain explanation.
 
-Work runs in saved steps with a 15-second budget per worker request. Every step
+Work runs in saved steps with a 15-second budget per worker run. Every step
 is committed before the next one starts, so a request killed at any point costs
 one step and creates no duplicate.
 
@@ -82,8 +85,6 @@ one step and creates no duplicate.
 - **Make token** creates a new token and shows it once.
 - **Addresses for Make** shows the Prepare, Images and Status addresses using
   the site's configured scheme.
-- **Self-reachability** checks the site's own status address and explains the
-  result in plain words.
 - **Status** shows queue counts, the last worker run and the last time work was
   asked for, with a link to the lists.
 - **Fetch post** takes a post's URN (`urn:li:share:...` or
@@ -107,11 +108,11 @@ one step and creates no duplicate.
 - **Report** counts every post seen and shows one of three views at a time,
   also chosen with views and counts: rejected reasons, skipped reasons and
   skipped reshares.
-- **Site Health** (`Tools > Site Health`) adds Post Mirror tests for the
+- **Site Health** (`Tools > Site Health`) adds nine Post Mirror tests:
   organisation, author, category, tag, Make token, uploads directory, queue
-  tables, cURL, self-reachability, WP-Cron and the last contact from Make. Its
-  debug information section shows the same facts without the token or its
-  hash.
+  tables, WP-Cron and the last contact from Make. WordPress's own loopback
+  test covers reaching the site. Site Health's debug information section shows
+  the same Post Mirror facts without the token or its hash.
 
 All pages and actions require `manage_options`, and every form and bulk action
 uses a nonce.
@@ -147,15 +148,15 @@ and cut-off markup.
 
 Each link lookup is saved as its own worker step, so a slow page cannot use up
 a request. A lookup that fails keeps the shortened link and never fails the
-import. Every address is checked before it is requested: only `http`/`https`,
-ports 80 and 443, and public IP addresses are allowed. Requests are limited to
-5 seconds each, 30 seconds of lookup time per post (waiting between steps does
-not count, while a lookup stopped by a killed worker charges its timeout),
-256,000 bytes for redirect and interstitial reads, and 512,000 bytes for HTML
-pages. Each request is pinned to the checked addresses with cURL's
-`CURLOPT_RESOLVE` for that request only, and the hook is removed afterwards. A
-request that would not go through cURL is refused, so the shortened link is
-kept instead of connecting to an unchecked address.
+import. Every request goes through `wp_safe_remote_get()`, which refuses
+private, loopback and link-local addresses, including after each redirect;
+only `http`/`https` addresses on the default port without credentials are
+passed to it. Requests are limited to 5 seconds each, 30 seconds of lookup time
+per post (waiting between steps does not count, while a lookup stopped by a
+killed worker charges its timeout), 256,000 bytes for redirect and interstitial
+reads, and 512,000 bytes for HTML pages. WordPress follows up to five redirects
+per request; the plugin keeps its own steps for `lnkd.in` and LinkedIn's
+`/safety/go` interstitial pages.
 
 ### Reshares and skipped posts
 
@@ -180,7 +181,7 @@ in LinkedIn's error map are handled like other unavailable results and listed in
 the response. If LinkedIn keeps reporting an image as unavailable three times,
 the post is marked blocked. Signed query strings are redacted from stored error messages.
 Administrators can see the reason and retry a failed or blocked post from the
-settings page.
+**Post Mirror Lists** page.
 
 ### Get one post again
 
@@ -212,7 +213,7 @@ category or tag that no longer exists is reported as an error with a reason.
 
 ## Uninstall
 
-Deleting the plugin removes its options, scheduled event, short-lived admin
+Deleting the plugin removes its options, scheduled events, short-lived admin
 transients and queue tables, including the `requests` table. Imported posts,
 attachments and their files are left in place.
 
