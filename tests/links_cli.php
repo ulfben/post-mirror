@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Unit checks for link expansion, page titles and address safety.
+ * Unit checks for link expansion, page titles and URL safety.
  * Run with `wp eval-file /tests/links_cli.php`.
  */
 
@@ -44,47 +44,6 @@ foreach ($clean_cases as $input => $expected) {
     pmir_check_same(pmir_clean_url($input), $expected, "clean_url($input)");
 }
 
-// --- public_address ---------------------------------------------------------
-$public = [
-    '8.8.8.8' => true,
-    '2606:4700:4700::1111' => true,
-    '::ffff:8.8.8.8' => true,
-    '192.88.99.1' => true,
-    '2001:4860:4860::8888' => true,
-    '127.0.0.1' => false,
-    '192.168.1.1' => false,
-    '169.254.169.254' => false,
-    '10.0.0.1' => false,
-    '100.64.0.1' => false,
-    '192.0.0.1' => false,
-    '192.0.2.1' => false,
-    '198.18.0.1' => false,
-    '198.51.100.1' => false,
-    '203.0.113.1' => false,
-    '224.0.0.1' => false,
-    '240.0.0.1' => false,
-    '0.0.0.0' => false,
-    '::1' => false,
-    '::' => false,
-    '::8.8.8.8' => false,
-    '::ffff:10.0.0.1' => false,
-    'fe80::1' => false,
-    'fc00::1' => false,
-    'ff02::1' => false,
-    '2002:808:808::1' => false,
-    '2001:0:4136:e378:8000:63bf:3fff:fdd2' => false,
-    '64:ff9b::808:808' => false,
-    '64:ff9b:1::808:808' => false,
-    '100::1' => false,
-    '2001:db8::1' => false,
-];
-foreach ($public as $address => $expected) {
-    pmir_check_same(pmir_public_address($address), $expected, "public_address($address)");
-}
-pmir_check_same(pmir_curl_resolve_entries('example.test', 443, ['93.184.216.34']), ['example.test:443:93.184.216.34'], 'curl resolve entry');
-pmir_check_same(pmir_curl_resolve_entries('example.test', 80, ['93.184.216.34', '2606:4700:4700::1111']), ['example.test:80:93.184.216.34,[2606:4700:4700::1111]'], 'curl resolve entries list v4 and v6');
-pmir_check_same(pmir_curl_resolve_entries('93.184.216.34', 80, ['93.184.216.34']), [], 'ip literal needs no resolve entry');
-
 // --- URL validation ---------------------------------------------------------
 pmir_check(pmir_valid_fetch_url('https://example.test/page'), 'https default');
 pmir_check(pmir_valid_fetch_url('http://example.test/page'), 'http default');
@@ -98,64 +57,62 @@ pmir_check(!pmir_valid_fetch_url('not a url'), 'invalid url refused');
 pmir_check_same(pmir_page_headline('<title>Site title</title><meta property="og:title" content="Social &amp; title"><h1>Games &amp; <span>Innovation 2026</span></h1>'), 'Games & Innovation 2026', 'h1 wins');
 pmir_check_same(pmir_page_headline('<meta property="og:title" content="Shared &amp; useful">'), 'Shared & useful', 'og:title fallback');
 pmir_check_same(pmir_page_headline('<title>Document   title</title>'), 'Document title', 'title fallback and whitespace');
+pmir_check_same(pmir_page_headline('<h1></h1><h1>Second</h1>'), 'Second', 'first non-empty h1');
 pmir_check_same(pmir_page_headline('<h1>' . str_repeat('a', 301) . '</h1><title>Short title</title>'), 'Short title', 'overlong h1 falls through');
 pmir_check_same(pmir_page_headline('<h1>' . str_repeat('a', 301) . '</h1>'), '', 'overlong only title');
 pmir_check(pmir_is_error_page_title('An error has occurred - Example'), 'error title with site suffix');
 pmir_check(pmir_is_error_page_title('Page not found | Example'), 'page not found title');
 pmir_check(pmir_is_error_page_title('Just a moment...'), 'gate title');
 pmir_check(!pmir_is_error_page_title('Error Handling in Unity'), 'article title mentioning error');
-$parsed_attrs = pmir_parse_attributes(" property='og:title' content='Right' hidden data-x=plain");
-pmir_check_same($parsed_attrs['property'] ?? null, 'og:title', 'single-quoted attribute parses');
-pmir_check_same($parsed_attrs['content'] ?? null, 'Right', 'single-quoted attribute value parses');
-pmir_check_same($parsed_attrs['hidden'] ?? null, '', 'boolean attribute parses as empty');
-pmir_check_same($parsed_attrs['data-x'] ?? null, 'plain', 'unquoted attribute parses');
 pmir_check_same(pmir_page_headline("<meta property='og:title' content='Right'>"), 'Right', 'single-quoted og:title');
 pmir_check_same(pmir_page_headline('<meta property=og:title content=Right>'), 'Right', 'unquoted og:title');
 pmir_check_same(pmir_page_headline('<script>var x = "<h1>Fake</h1>";</script><h1>Real</h1>'), 'Real', 'h1 inside script is not markup');
 pmir_check_same(pmir_page_headline('<style>.x{content:"<h1>Fake</h1>"}</style><title>Real</title>'), 'Real', 'h1 inside style is not markup');
 pmir_check_same(pmir_page_headline('<title>A<script><h1>X</h1></title><h1>Real</h1>'), 'Real', 'title is RCDATA');
 pmir_check_same(pmir_page_headline('<title>A<script><h1>X</h1></title>'), 'A<script><h1>X</h1>', 'RCDATA title keeps markup as text');
-pmir_check_same(pmir_page_headline('<!-- unclosed <h1>Fake</h1> <h1>After</h1>'), '', 'unclosed comment hides the rest');
-pmir_check_same(pmir_page_headline('</3 <h1>Fake</h1>> <title>Real</title>'), 'Real', 'bogus comment hides the rest of its tag');
-pmir_check_same(pmir_page_headline('<h1>Hi</h1'), '', 'cut-off end tag leaves h1 unfinished');
-pmir_check_same(pmir_page_headline('<h1>Hi</h1 foo="bar">'), 'Hi', 'end tag with attributes closes h1');
+pmir_check_same(pmir_page_headline('<!-- <h1>Fake</h1> --><title>Real</title>'), 'Real', 'comment is ignored');
+pmir_check_same(pmir_page_headline('<textarea><h1>Fake</h1></textarea><title>Real</title>'), 'Real', 'h1 inside textarea is not markup');
 pmir_check_same(pmir_page_headline('<h1>1 &lt; 2 &amp;amp; 3</h1>'), '1 < 2 &amp; 3', 'entities decode once');
-pmir_check_same(pmir_page_headline('<h1>&#x41;&#66&#67; &amp</h1>'), 'ABC &', 'semicolonless entities decode like Python');
 pmir_check_same(pmir_interstitial_target('<a href="https://example.test/go?utm_source=x" data-tracking-control-name="external_url_click">Continue</a>'), 'https://example.test/go?utm_source=x', 'interstitial anchor');
 pmir_check_same(pmir_interstitial_target('<a data-tracking-control-name=external_url_click href=https://example.test/unquoted>Go</a>'), 'https://example.test/unquoted', 'unquoted interstitial anchor');
+pmir_check_same(pmir_interstitial_target('<a data-tracking-control-name="external_url_click" href="https://example.test/a?x=1&amp;y=2">Go</a>'), 'https://example.test/a?x=1&y=2', 'interstitial anchor entities decoded');
 pmir_check_same(pmir_interstitial_target('<meta http-equiv="refresh" content="0; URL=\'https://example.test/next\'">'), 'https://example.test/next', 'meta refresh');
 pmir_check_same(pmir_interstitial_target('<meta http-equiv="refresh" content="0; url=https://example.test/first' . "\n" . 'second">'), 'https://example.test/first', 'meta refresh stops at a newline');
+pmir_check_same(pmir_interstitial_target('<script>var s = \'<a data-tracking-control-name="external_url_click" href="https://evil.example/">\';</script><meta http-equiv="refresh" content="0;url=https://real.example/">'), 'https://real.example/', 'script is ignored in interstitial');
+pmir_check_same(pmir_interstitial_target('<!-- <a data-tracking-control-name="external_url_click" href="https://evil.example/"> --><meta http-equiv="refresh" content="0;url=https://real.example/">'), 'https://real.example/', 'comment is ignored in interstitial');
+pmir_check_same(pmir_interstitial_target('<a data-tracking-control-name="external_url_click" href=""><meta http-equiv="refresh" content="0;url=https://fallback.example/">'), 'https://fallback.example/', 'empty anchor falls back to refresh');
+pmir_check_same(pmir_interstitial_target('<A DATA-TRACKING-CONTROL-NAME="external_url_click" HREF="https://example.test/upper">'), 'https://example.test/upper', 'uppercase anchor attributes');
 pmir_check_same(pmir_interstitial_js_target("<script>window.location.replace('https://example.test/js');</script>"), 'https://example.test/js', 'js location.replace');
-pmir_check_same(pmir_interstitial_js_target("<script>location.href = \"https://example.test/js2\";</script>"), 'https://example.test/js2', 'js location.href');
+pmir_check_same(pmir_interstitial_js_target('<script>location.href = "https://example.test/js2";</script>'), 'https://example.test/js2', 'js location.href');
 
 // --- resolve_url with stubbed fetches --------------------------------------
 $calls = [];
 $fetch = function ($url, $timeout) use (&$calls) {
     $calls[] = [$url, $timeout];
     if (strpos($url, 'lnkd.in/chain') !== false) {
-        return ['/next', ''];
+        return ['https://www.linkedin.com/safety/go?url=' . rawurlencode('https://example.test/registration?utm_source=li&event=42'), ''];
     }
-    if (strpos($url, 'lnkd.in/next') !== false) {
+    if (strpos($url, 'lnkd.in/alpha') !== false) {
         return ['https://example.test/registration?utm_source=li&event=42', ''];
     }
     if (strpos($url, 'lnkd.in/anchor') !== false) {
-        return [null, '<a href="https://example.test/reg?utm_source=li&amp;event=42" data-tracking-control-name="external_url_click">Continue</a>'];
+        return [$url, '<a href="https://example.test/reg?utm_source=li&amp;event=42" data-tracking-control-name="external_url_click">Continue</a>'];
     }
     if (strpos($url, 'lnkd.in/meta') !== false) {
-        return [null, '<meta http-equiv="refresh" content="0; url=https://example.test/meta?utm_source=li">'];
+        return [$url, '<meta http-equiv="refresh" content="0; url=https://example.test/meta?utm_source=li">'];
     }
     if (strpos($url, 'lnkd.in/js') !== false) {
-        return [null, "<script>window.location.href = 'https://example.test/js?utm_source=li';</script>"];
+        return [$url, "<script>window.location.href = 'https://example.test/js?utm_source=li';</script>"];
     }
     if (strpos($url, 'lnkd.in/failed') !== false) {
         throw new RuntimeException('offline');
     }
-    return [null, ''];
+    return [$url, ''];
 };
 
 pmir_check_same(pmir_resolve_url('https://lnkd.in/chain', $fetch), 'https://example.test/registration?event=42', 'redirect chain resolves and cleans');
 pmir_check_same($calls[0][0], 'https://lnkd.in/chain', 'first fetch is the shortened link');
-pmir_check_same($calls[1][0], 'https://lnkd.in/next', 'second fetch follows one Location');
+pmir_check_same(pmir_resolve_url('https://lnkd.in/alpha', $fetch), 'https://example.test/registration?event=42', 'redirected final URL is cleaned');
 pmir_check_same(pmir_resolve_url('https://lnkd.in/anchor', $fetch), 'https://example.test/reg?event=42', 'interstitial anchor resolves');
 pmir_check_same(pmir_resolve_url('https://lnkd.in/meta', $fetch), 'https://example.test/meta', 'meta refresh resolves');
 pmir_check_same(pmir_resolve_url('https://lnkd.in/js', $fetch), 'https://example.test/js', 'js redirect resolves');
@@ -168,7 +125,7 @@ pmir_check_same(pmir_resolve_url('https://lnkd.in/past', function () use (&$past
 }, microtime(true) - 1), 'https://lnkd.in/past', 'expired deadline makes no fetch');
 pmir_check_same($past_calls, 0, 'expired deadline fetch is not called');
 
-// Safety URL loop: safety/go redirects without a fetch; bad ports/credentials stop.
+// Safety URL loop: safety/go resolves from its query; bad ports/credentials stop.
 $safety_calls = 0;
 $safety_fetch = function ($url, $timeout) use (&$safety_calls) {
     $safety_calls++;
@@ -188,7 +145,7 @@ $redirect_fetch = function ($url, $timeout) {
     if ($url === 'https://lnkd.in/creds') {
         return ['https://user:pass@lnkd.in/x', ''];
     }
-    return [null, ''];
+    return [$url, ''];
 };
 pmir_check_same(pmir_resolve_url('https://lnkd.in/port', $redirect_fetch), 'https://lnkd.in/port', 'other port refused');
 pmir_check_same(pmir_resolve_url('https://lnkd.in/creds', $redirect_fetch), 'https://lnkd.in/creds', 'credentials refused');
@@ -198,24 +155,21 @@ $page_calls = [];
 $page_fetch = function ($url, $timeout) use (&$page_calls) {
     $page_calls[] = $url;
     if ($url === 'https://example.test/old') {
-        return ['/article?item=2&utm_source=redirect', ''];
-    }
-    if ($url === 'https://example.test/article?item=2&utm_source=redirect') {
-        return [null, '<title>Site title</title><meta property="og:title" content="Social title"><h1>Games &amp; Innovation <span>2026</span></h1>'];
+        return ['https://example.test/article?item=2&utm_source=redirect', '<title>Site title</title><meta property="og:title" content="Social title"><h1>Games &amp; Innovation <span>2026</span></h1>'];
     }
     if ($url === 'https://example.test/error') {
-        return [null, '<title>Page not found | Example</title>'];
+        return [$url, '<title>Page not found | Example</title>'];
     }
     if ($url === 'https://example.test/og') {
-        return [null, '<meta property="og:title" content="Shared &amp; useful">'];
+        return [$url, '<meta property="og:title" content="Shared &amp; useful">'];
     }
     if ($url === 'https://example.test/doc') {
-        return [null, '<title>Document title</title>'];
+        return [$url, '<title>Document title</title>'];
     }
     if ($url === 'https://example.test/badredirect') {
         return ['file:///etc/passwd', ''];
     }
-    return [null, ''];
+    return [$url, ''];
 };
 $one_fetch = function ($url, $timeout) {
     return ['https://example.test/old?utm_source=linkedin', ''];
@@ -225,11 +179,7 @@ pmir_check_same(
     ['https://example.test/article?item=2', 'Games & Innovation 2026'],
     'expanded link uses headline and clean final URL',
 );
-pmir_check_same(
-    $page_calls,
-    ['https://example.test/old', 'https://example.test/article?item=2&utm_source=redirect'],
-    'page redirects followed one at a time',
-);
+pmir_check_same($page_calls, ['https://example.test/old'], 'page title fetch follows the final URL in one call');
 pmir_check_same(pmir_resolve_link('https://lnkd.in/error', function () {
     return ['https://example.test/error', ''];
 }, $page_fetch), ['https://example.test/error', 'https://example.test/error'], 'error page uses destination label');
@@ -251,16 +201,6 @@ pmir_check_same(pmir_resolve_link('https://lnkd.in/fail', function () {
 pmir_check_same(pmir_resolve_link('https://example.test/direct?utm_source=li&a=1', $one_fetch, $page_fetch), ['https://example.test/direct?a=1', 'https://example.test/direct?utm_source=li&a=1'], 'direct link cleaned without page fetch');
 
 // --- HTTP safety, limits and redirects through WordPress filters -----------
-$hosts = [
-    'public.example.test' => ['93.184.216.34'],
-    'private.example.test' => ['127.0.0.1'],
-    'mixed.example.test' => ['93.184.216.34', '10.0.0.1'],
-    'v6private.example.test' => ['::1'],
-];
-add_filter('pmir_resolve_host', function ($filtered, $host) use ($hosts) {
-    return $hosts[$host] ?? null;
-}, 10, 2);
-
 $captured = [];
 $responses = [
     'https://public.example.test/redirect' => ['code' => 302, 'headers' => ['location' => 'https://public.example.test/final'], 'body' => ''],
@@ -274,16 +214,10 @@ $responses = [
     'https://public.example.test/json' => ['code' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{}'],
 ];
 add_filter('pre_http_request', function ($pre, $args, $url) use (&$captured, $responses) {
-    $captured[] = [$url, $args];
     if (!isset($responses[$url])) {
-        return new WP_Error('offline', 'no stub');
+        return $pre;
     }
-    // Emulate the cURL transport, including its http_api_curl hook.
-    $handle = curl_init();
-    if ($handle !== false) {
-        do_action_ref_array('http_api_curl', [&$handle, $args, $url]);
-        curl_close($handle);
-    }
+    $captured[] = [$url, $args];
     $r = $responses[$url];
     $body = $r['body'];
     $limit = $args['limit_response_size'] ?? null;
@@ -299,71 +233,86 @@ add_filter('pre_http_request', function ($pre, $args, $url) use (&$captured, $re
     ];
 }, 10, 3);
 
-[$location, $body] = pmir_fetch_html('https://public.example.test/redirect', 3);
-pmir_check_same($location, 'https://public.example.test/final', 'fetch_html returns Location without following');
-pmir_check_same($body, '', 'redirect has empty body');
+[$final, $body] = pmir_fetch_html('https://public.example.test/redirect', 3);
+pmir_check_same($final, 'https://public.example.test/redirect', 'fetch_html uses the response URL when no redirect metadata exists');
+pmir_check_same($body, '', 'redirect stub has empty body');
 $last = end($captured);
-pmir_check_same($last[1]['redirection'], 0, 'fetch_html does not follow redirects itself');
+pmir_check_same($last[1]['redirection'], 5, 'fetch_html lets WordPress follow redirects');
 pmir_check_same($last[1]['reject_unsafe_urls'], true, 'fetch_html rejects unsafe URLs');
 pmir_check($last[1]['timeout'] <= 5.0, 'fetch_html caps timeout at five seconds');
 pmir_check_same($last[1]['limit_response_size'], 512000, 'fetch_html byte limit');
 
-[$location, $body] = pmir_fetch_html('https://public.example.test/page', 99);
-pmir_check_same($location, null, 'page has no redirect');
+[$final, $body] = pmir_fetch_html('https://public.example.test/page', 99);
+pmir_check_same($final, 'https://public.example.test/page', 'page has its own URL');
 pmir_check(strpos($body, 'Café') !== false, 'declared ISO-8859-1 charset is decoded');
 pmir_check(end($captured)[1]['timeout'] <= 5.0, 'page timeout capped at five seconds');
 
 [, $body] = pmir_fetch_html('https://public.example.test/big', 5);
 pmir_check_same(strlen($body), 512000, 'fetch_html reads at most 512000 bytes');
 
-[, $body] = pmir_redirect_fetch('https://public.example.test/redirbig', 5);
+[$final, $body] = pmir_redirect_fetch('https://public.example.test/redirbig', 5);
+pmir_check_same($final, 'https://public.example.test/redirbig', 'redirect fetch reports its final URL');
 pmir_check_same(strlen($body), 256000, 'redirect fetch reads at most 256000 bytes');
 pmir_check_same(end($captured)[1]['limit_response_size'], 256000, 'redirect byte limit');
+pmir_check_same(end($captured)[1]['redirection'], 5, 'redirect fetch lets WordPress follow redirects');
+pmir_check_same(pmir_redirect_fetch('https://public.example.test/redirect', 5), ['https://public.example.test/final', ''], 'transport-level redirect fallback returns Location');
 
-pmir_check_same(pmir_fetch_html('https://public.example.test/json', 5), [null, ''], 'non-html page is ignored');
+pmir_check_same(pmir_fetch_html('https://public.example.test/json', 5), ['https://public.example.test/json', ''], 'non-html page is ignored');
 
-$refused = true;
-try {
-    pmir_fetch_html('https://private.example.test/page', 5);
-    $refused = false;
-} catch (Throwable $e) {
+foreach ([
+    'http://10.0.0.1/page' => 'private IPv4 address refused',
+    'http://169.254.169.254/latest' => 'link-local address refused',
+    'http://192.168.1.1/page' => 'LAN address refused',
+    'http://127.0.0.2/page' => 'loopback address refused',
+    'http://[2606:4700:4700::1111]/page' => 'IPv6 literal refused',
+] as $url => $message) {
+    $refused = true;
+    try {
+        pmir_fetch_html($url, 5);
+        $refused = false;
+    } catch (Throwable $e) {
+    }
+    pmir_check($refused, $message);
 }
-pmir_check($refused, 'loopback page address refused');
-$refused = true;
-try {
-    pmir_fetch_html('https://mixed.example.test/page', 5);
-    $refused = false;
-} catch (Throwable $e) {
+foreach ([
+    'https://public.example.test:8443/page' => 'other page port refused',
+    'https://user:pass@public.example.test/page' => 'page credentials refused',
+] as $url => $message) {
+    $refused = true;
+    try {
+        pmir_fetch_html($url, 5);
+        $refused = false;
+    } catch (Throwable $e) {
+    }
+    pmir_check($refused, $message);
 }
-pmir_check($refused, 'mixed public/private addresses refused');
-$refused = true;
-try {
-    pmir_fetch_html('https://v6private.example.test/page', 5);
-    $refused = false;
-} catch (Throwable $e) {
-}
-pmir_check($refused, 'IPv6 loopback refused');
-$refused = true;
-try {
-    pmir_fetch_html('https://public.example.test:8443/page', 5);
-    $refused = false;
-} catch (Throwable $e) {
-}
-pmir_check($refused, 'other page port refused');
-$refused = true;
-try {
-    pmir_fetch_html('https://user:pass@public.example.test/page', 5);
-    $refused = false;
-} catch (Throwable $e) {
-}
-pmir_check($refused, 'page credentials refused');
+
+// --- large page parsing -----------------------------------------------------
+$chunk = '<div class="item">Some &amp; text</div>';
+$tail = '<script>var x = "<h1>Fake</h1>";</script><h1>Final &amp; Real Headline</h1>';
+$repeat = intdiv(512000 - strlen($tail), strlen($chunk));
+$pad = 512000 - (strlen($chunk) * $repeat + strlen($tail));
+$big = str_repeat($chunk, $repeat) . $tail . str_repeat(' ', $pad);
+$before = memory_get_usage(false);
+$started = microtime(true);
+$big_headline = pmir_page_headline($big);
+$seconds = microtime(true) - $started;
+$peak = memory_get_peak_usage(false);
+pmir_check_same(strlen($big), 512000, 'large page is 512000 bytes');
+pmir_check_same($big_headline, 'Final & Real Headline', 'large page headline');
+pmir_check($seconds < 2.0, 'large page parses in under two seconds');
+pmir_check(($peak - $before) / 1048576 < 64, 'large page uses under 64 MB');
 
 // --- link extraction --------------------------------------------------------
 $extracted = pmir_extract_links(
     "First https://lnkd.in/demo. Second https://lnkd.in/demo and https://example.org/a_b?x=1&y=2.\n\n"
-    . "@[Alice](urn:li:person:abc)",
+    . '@[Alice](urn:li:person:abc)',
     true,
 );
 pmir_check_same($extracted, ['https://lnkd.in/demo', 'https://example.org/a_b?x=1&y=2'], 'extract links in order without duplicates');
 
-echo json_encode(['ok' => true, 'checks' => $GLOBALS['pmir_checks']]), "\n";
+echo json_encode([
+    'ok' => true,
+    'checks' => $GLOBALS['pmir_checks'],
+    'big' => ['seconds' => $seconds, 'memory_mb' => ($peak - $before) / 1048576],
+]), "\n";

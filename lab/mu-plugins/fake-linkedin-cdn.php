@@ -1,55 +1,108 @@
 <?php
 // Test only: synthetic HTTP and DNS answers for the lab.
-function pmir_test_fire_curl_hook($args, $url) {
-    $handle = curl_init();
-    if ($handle === false) {
-        return;
-    }
-    do_action_ref_array('http_api_curl', [&$handle, $args, $url]);
-    curl_close($handle);
+function pmir_test_ip_public($ip)
+{
+    return (bool) filter_var((string) $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
 }
 
-add_filter('pmir_resolve_host', function ($filtered, $host) {
+function pmir_test_redirect_allowed($url)
+{
+    if (!function_exists('pmir_valid_fetch_url') || !pmir_valid_fetch_url($url)) {
+        return false;
+    }
+    $parts = wp_parse_url($url);
+    $host = strtolower((string) ($parts['host'] ?? ''));
+    if ($host === '') {
+        return false;
+    }
     $hosts = get_option('pmir_test_hosts');
     if (is_array($hosts) && array_key_exists($host, $hosts)) {
-        return $hosts[$host];
+        $addresses = (array) $hosts[$host];
+        if (!$addresses) {
+            return false;
+        }
+        foreach ($addresses as $ip) {
+            if (!pmir_test_ip_public($ip)) {
+                return false;
+            }
+        }
+        return true;
     }
-    return $filtered;
-}, 10, 2);
+    $literal = trim($host, '[]');
+    if (filter_var($literal, FILTER_VALIDATE_IP)) {
+        return pmir_test_ip_public($literal);
+    }
+    return true;
+}
 
-add_filter('pre_http_request', function ($pre, $args, $url) {
-    if (get_option('pmir_test_log_http') || is_array(get_option('pmir_test_http'))) {
+function pmir_test_log_url($url)
+{
+    $stubs = get_option('pmir_test_http');
+    if (get_option('pmir_test_log_http') || (is_array($stubs) && array_key_exists($url, $stubs))) {
         $log = get_option('pmir_test_http_log', []);
         if (!is_array($log)) {
             $log = [];
         }
-        if (get_option('pmir_test_log_http') || array_key_exists($url, (array) get_option('pmir_test_http', []))) {
-            $log[] = $url;
-            update_option('pmir_test_http_log', $log, false);
-        }
+        $log[] = $url;
+        update_option('pmir_test_http_log', $log, false);
     }
+}
+
+add_filter('pre_http_request', function ($pre, $args, $url) {
+    pmir_test_log_url($url);
     $stubs = get_option('pmir_test_http');
     if (is_array($stubs) && array_key_exists($url, $stubs)) {
-        $stub = $stubs[$url];
-        if (isset($stub['error'])) {
-            return new WP_Error('pmir_test', $stub['error']);
-        }
-        pmir_test_fire_curl_hook($args, $url);
-        $body = (string) ($stub['body'] ?? '');
+        $current = $url;
+        $redirections = (int) ($args['redirection'] ?? 0);
         $limit = $args['limit_response_size'] ?? null;
-        if (is_int($limit)) {
-            $body = substr($body, 0, $limit);
+        while (true) {
+            if (!array_key_exists($current, $stubs)) {
+                return new WP_Error('pmir_test', 'no stub for ' . $current);
+            }
+            $stub = $stubs[$current];
+            if (isset($stub['error'])) {
+                return new WP_Error('pmir_test', $stub['error']);
+            }
+            $code = (int) ($stub['code'] ?? 200);
+            $headers = is_array($stub['headers'] ?? null) ? $stub['headers'] : [];
+            $location = '';
+            foreach ($headers as $name => $value) {
+                if (strtolower((string) $name) === 'location') {
+                    $location = is_array($value) ? (string) end($value) : (string) $value;
+                    break;
+                }
+            }
+            if ($code >= 300 && $code < 400 && $location !== '' && $redirections > 0) {
+                $next = WP_Http::make_absolute_url($location, $current);
+                if (!pmir_test_redirect_allowed($next)) {
+                    return new WP_Error('http_request_failed', 'A valid URL was not provided.');
+                }
+                $redirections--;
+                $current = $next;
+                pmir_test_log_url($current);
+                continue;
+            }
+            $body = (string) ($stub['body'] ?? '');
+            if (is_int($limit)) {
+                $body = substr($body, 0, $limit);
+            }
+            $response = [
+                'headers' => $headers,
+                'body' => $body,
+                'response' => ['code' => $code, 'message' => 'Stub'],
+                'cookies' => [],
+                'filename' => null,
+            ];
+            if (class_exists('WP_HTTP_Requests_Response') && class_exists('WpOrg\Requests\Response')) {
+                $object = new WpOrg\Requests\Response();
+                $object->url = $current;
+                $object->status_code = $code;
+                $response['http_response'] = new WP_HTTP_Requests_Response($object);
+            }
+            return $response;
         }
-        return [
-            'headers' => $stub['headers'] ?? [],
-            'body' => $body,
-            'response' => ['code' => (int) ($stub['code'] ?? 200), 'message' => 'Stub'],
-            'cookies' => [],
-            'filename' => null,
-        ];
     }
     if (strpos($url, 'https://fake.licdn.com/') === 0) {
-        pmir_test_fire_curl_hook($args, $url);
         sleep(1);
         if (strpos($url, 'gone') !== false) {
             return ['headers' => [], 'body' => '', 'response' => ['code' => 403, 'message' => 'Forbidden'], 'cookies' => [], 'filename' => null];

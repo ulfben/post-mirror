@@ -149,35 +149,3 @@ function pmir_url_pattern()
 {
     return '~(*UCP)(?:https?://|www\.)[^\s<>"\']+~iu';
 }
-
-/** Python urllib.parse.parse_qsl(query, keep_blank_values=True). */
-function pmir_url_pairs($query)
-{
-    $pairs = [];
-    if ($query === null || $query === '') {
-        return $pairs;
-    }
-    foreach (explode('&', (string) $query) as $field) {
-        if ($field === '') {
-            continue;
-        }
-        $parts = explode('=', $field, 2);
-        $pairs[] = [
-            urldecode($parts[0]),
-            count($parts) > 1 ? urldecode($parts[1]) : '',
-        ];
-    }
-    return $pairs;
-}
-
-/** Python urllib.parse.urlencode(pairs). */
-function pmir_url_encode_pairs($pairs)
-{
-    $encoded = [];
-    foreach ($pairs as $pair) {
-        $key = str_replace('%20', '+', rawurlencode((string) $pair[0]));
-        $value = str_replace('%20', '+', rawurlencode((string) $pair[1]));
-        $encoded[] = $key . '=' . $value;
-    }
-    return implode('&', $encoded);
-}
