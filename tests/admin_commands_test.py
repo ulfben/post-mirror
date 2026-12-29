@@ -542,10 +542,20 @@ echo json_encode(['ok' => true]);
         # Retry all resets failed and blocked jobs and their unavailable images.
         lists_for_retry = opener.open(lists_url, timeout=20).read().decode()
         retry_all_nonce = field(lists_for_retry, "pmir_retry_all_nonce")
-        response = (
-            post(opener, poster, {"action": "pmir_retry_all", "pmir_retry_all_nonce": retry_all_nonce}).read().decode()
+        retry_all_referer = html_lib.unescape(field(lists_for_retry, "_wp_http_referer"))
+        assert urllib.parse.urljoin(BASE, retry_all_referer).startswith(lists_url), retry_all_referer
+        response = post(
+            opener,
+            poster,
+            {
+                "action": "pmir_retry_all",
+                "pmir_retry_all_nonce": retry_all_nonce,
+                "_wp_http_referer": retry_all_referer,
+            },
         )
-        assert "2 posts were queued for retry." in response
+        page = response.read().decode()
+        assert response.geturl().startswith(lists_url), response.geturl()
+        assert "2 posts were queued for retry." in page
         rows = php(
             "global $wpdb; $out = []; foreach (['urn:li:share:772000001','urn:li:share:772000002'] as $u) {"
             "$out[$u] = $wpdb->get_row($wpdb->prepare("

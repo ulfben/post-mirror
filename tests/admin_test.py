@@ -217,7 +217,9 @@ def admin_flow():
         ]
         links = [link for link in links if urn in urllib.parse.unquote(link)]
         assert links, "retry link for the failed post"
-        page = opener.open(links[0], timeout=20).read().decode()
+        response = opener.open(links[0], timeout=20)
+        page = response.read().decode()
+        assert response.geturl().startswith(lists_url), response.geturl()
         assert "queued for retry" in page
         state = web_php(
             "global $wpdb; echo json_encode($wpdb->get_row($wpdb->prepare("

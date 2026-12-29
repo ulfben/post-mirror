@@ -300,7 +300,13 @@ pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:shar
 $wpdb->update($jobs, ['state' => 'blocked', 'attempts' => 1, 'error' => 'again'], ['urn' => 'urn:li:share:6502']);
 update_option('pmir_test_no_loopback', 1, false);
 add_filter('pmir_inline_work', '__return_false');
-$_POST = ['urn' => 'urn:li:share:6502', '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
+$list_referer = admin_url('options-general.php?page=post-mirror-lists&view=problems');
+$_SERVER['REQUEST_URI'] = '/wp-admin/admin-post.php';
+$_POST = [
+    'urn' => 'urn:li:share:6502',
+    '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6502'),
+    '_wp_http_referer' => $list_referer,
+];
 $_REQUEST = $_POST;
 $location = '';
 try {
@@ -308,8 +314,31 @@ try {
 } catch (RuntimeException $e) {
     $location = $e->getMessage();
 }
-pmir_check(strpos($location, 'pmir_notice=retried') !== false, 'the retry handler redirects with a notice');
+pmir_check_same($location, 'redirect:' . $list_referer, 'the retry handler returns to the list page');
+$flash = get_transient('pmir_fetch_results_' . $user_id);
+pmir_check(is_array($flash) && ($flash['kind'] ?? '') === 'success'
+    && in_array('The post was queued for retry.', (array) ($flash['messages'] ?? []), true), 'the retry handler stores its result for the list');
+delete_transient('pmir_fetch_results_' . $user_id);
 pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:share:6502'"), 'pending', 'the retry handler resets the job');
+
+$_POST = [
+    'urn' => 'urn:li:share:6503',
+    '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6503'),
+    '_wp_http_referer' => $list_referer,
+];
+$_REQUEST = $_POST;
+$location = '';
+try {
+    pmir_handle_retry();
+} catch (RuntimeException $e) {
+    $location = $e->getMessage();
+}
+pmir_check_same($location, 'redirect:' . $list_referer, 'a retry for a finished post returns to the list');
+$flash = get_transient('pmir_fetch_results_' . $user_id);
+pmir_check(is_array($flash) && ($flash['kind'] ?? '') === 'error'
+    && in_array('That post is no longer failed or blocked.', (array) ($flash['messages'] ?? []), true), 'a retry for a finished post explains why');
+delete_transient('pmir_fetch_results_' . $user_id);
+pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:share:6503'"), 'imported', 'a retry for a finished post changes nothing');
 
 $_POST = ['urn' => 'urn:li:share:6503', '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
 $_REQUEST = $_POST;

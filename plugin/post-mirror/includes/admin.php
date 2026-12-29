@@ -263,11 +263,13 @@ function pmir_handle_retry()
     $urn = isset($_REQUEST['urn']) ? sanitize_text_field(wp_unslash($_REQUEST['urn'])) : '';
     check_admin_referer('pmir_retry_' . $urn);
     if (!preg_match(PMIR_POST_URN, $urn) || !pmir_retry_job($urn)) {
-        pmir_admin_redirect('retry_missing');
+        pmir_set_fetch_result('error', [__('That post is no longer failed or blocked.', 'post-mirror')]);
+        pmir_redirect_back();
     }
     pmir_schedule_work();
     pmir_run_inline_work();
-    pmir_admin_redirect('retried');
+    pmir_set_fetch_result('success', [__('The post was queued for retry.', 'post-mirror')]);
+    pmir_redirect_back();
 }
 
 /** Local date and time for an ISO string or Unix timestamp. */
@@ -365,10 +367,6 @@ function pmir_render_settings_page($new_token = '')
 
         <?php if ($notice === 'settings_saved') : ?>
             <div class="notice notice-success is-dismissible"><p><?php echo esc_html('Settings saved.'); ?></p></div>
-        <?php elseif ($notice === 'retried') : ?>
-            <div class="notice notice-success is-dismissible"><p><?php echo esc_html('The post was queued for retry.'); ?></p></div>
-        <?php elseif ($notice === 'retry_missing') : ?>
-            <div class="notice notice-error"><p><?php echo esc_html('That post is no longer failed or blocked.'); ?></p></div>
         <?php endif; ?>
 
         <?php pmir_render_fetch_result(); ?>
