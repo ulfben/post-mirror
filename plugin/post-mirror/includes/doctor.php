@@ -350,15 +350,6 @@ function pmir_site_health_reachability()
 
 function pmir_site_health_cron()
 {
-    if (defined('DISABLE_WP_CRON') && DISABLE_WP_CRON) {
-        return pmir_site_health_result(
-            __('WP-Cron is disabled', 'post-mirror'),
-            'critical',
-            __('Post Mirror uses WP-Cron as a safety net for lost worker requests. Remove DISABLE_WP_CRON or run a system cron that calls wp-cron.php.', 'post-mirror'),
-            [],
-            'pmir_cron',
-        );
-    }
     $next = wp_next_scheduled('pmir_tick');
     if (!$next) {
         return pmir_site_health_result(

@@ -38,15 +38,32 @@ def main():
     )
     assert no_curl["status"] == "critical", no_curl
     assert "not available" in no_curl["label"], no_curl
+    assert no_curl["test"] == "pmir_curl" and no_curl["badge"]["color"] == "red", no_curl
 
-    disabled_cron = php_json(
-        'define("DISABLE_WP_CRON", true); require "/var/www/html/wp-load.php"; '
-        "echo json_encode(pmir_site_health_cron());"
-    )
-    assert disabled_cron["status"] == "critical", disabled_cron
-    assert "disabled" in disabled_cron["label"], disabled_cron
+    # A real system cron usually sets DISABLE_WP_CRON. The event is healthy
+    # when scheduled; only an overdue event needs attention.
+    try:
+        disabled_cron = php_json(
+            'define("DISABLE_WP_CRON", true); require "/var/www/html/wp-load.php"; '
+            "echo json_encode(pmir_site_health_cron());"
+        )
+        assert disabled_cron["status"] == "good", disabled_cron
+        assert disabled_cron["test"] == "pmir_cron" and disabled_cron["badge"]["color"] == "green", disabled_cron
+        stale_cron = php_json(
+            'define("DISABLE_WP_CRON", true); require "/var/www/html/wp-load.php"; '
+            "wp_clear_scheduled_hook('pmir_tick');"
+            "wp_schedule_event(time() - 600, 'pmir_minute', 'pmir_tick');"
+            "echo json_encode(pmir_site_health_cron());"
+        )
+        assert stale_cron["status"] == "recommended", stale_cron
+        assert stale_cron["badge"]["color"] == "orange", stale_cron
+    finally:
+        php_json(
+            'require "/var/www/html/wp-load.php"; wp_clear_scheduled_hook("pmir_tick"); '
+            'wp_schedule_event(time() + 60, "pmir_minute", "pmir_tick"); echo json_encode(true);'
+        )
 
-    print(f"PASS commands ({summary['checks']} checks + disabled cURL and WP-Cron states)")
+    print(f"PASS commands ({summary['checks']} checks + disabled cURL and system-cron states)")
 
 
 if __name__ == "__main__":
