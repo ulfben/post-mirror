@@ -83,6 +83,74 @@ if (!class_exists('Pmir_List_Table')) {
                 $this->get_default_primary_column_name(),
             ];
         }
+
+        protected function view_link($page, $key, $label, $count, $current)
+        {
+            $url = pmir_admin_page_url($page, ['view' => $key]);
+            return sprintf(
+                '<a href="%s"%s>%s <span class="count">(%s)</span></a>',
+                esc_url($url),
+                $key === $current ? ' class="current" aria-current="page"' : '',
+                esc_html($label),
+                esc_html((string) (int) $count),
+            );
+        }
+
+        protected function lists_views($current)
+        {
+            $counts = pmir_list_view_counts();
+            return [
+                'problems' => $this->view_link(
+                    'post-mirror-lists',
+                    'problems',
+                    __('Failed and blocked', 'post-mirror'),
+                    $counts['problems'],
+                    $current,
+                ),
+                'skipped' => $this->view_link(
+                    'post-mirror-lists',
+                    'skipped',
+                    __('Skipped', 'post-mirror'),
+                    $counts['skipped'],
+                    $current,
+                ),
+                'rejected' => $this->view_link(
+                    'post-mirror-lists',
+                    'rejected',
+                    __('Rejected', 'post-mirror'),
+                    $counts['rejected'],
+                    $current,
+                ),
+            ];
+        }
+
+        protected function report_views($current)
+        {
+            $counts = pmir_report_view_counts();
+            return [
+                'reasons_rejected' => $this->view_link(
+                    'post-mirror-report',
+                    'reasons_rejected',
+                    __('Rejected reasons', 'post-mirror'),
+                    $counts['reasons_rejected'],
+                    $current,
+                ),
+                'reasons_skipped' => $this->view_link(
+                    'post-mirror-report',
+                    'reasons_skipped',
+                    __('Skipped reasons', 'post-mirror'),
+                    $counts['reasons_skipped'],
+                    $current,
+                ),
+                'skipped_reshares' => $this->view_link(
+                    'post-mirror-report',
+                    'skipped_reshares',
+                    __('Skipped reshares', 'post-mirror'),
+                    $counts['skipped_reshares'],
+                    $current,
+                ),
+            ];
+        }
     }
 }
 
@@ -121,6 +189,11 @@ class Pmir_Problems_Table extends Pmir_List_Table
     public function get_bulk_actions()
     {
         return ['retry' => esc_html__('Retry selected', 'post-mirror')];
+    }
+
+    protected function get_views()
+    {
+        return $this->lists_views('problems');
     }
 
     public function prepare_items()
@@ -232,6 +305,14 @@ class Pmir_Seen_Table extends Pmir_List_Table
         return ['fetch' => esc_html__('Fetch selected', 'post-mirror')];
     }
 
+    protected function get_views()
+    {
+        if ($this->reasons !== null) {
+            return $this->report_views('skipped_reshares');
+        }
+        return $this->lists_views($this->outcome);
+    }
+
     public function prepare_items()
     {
         global $wpdb;
@@ -325,11 +406,13 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
 {
     private $kind;
     private $rows;
+    private $counts;
 
-    public function __construct($kind, $rows)
+    public function __construct($kind, $rows, $counts = null)
     {
         $this->kind = (string) $kind;
         $this->rows = is_array($rows) ? array_values($rows) : [];
+        $this->counts = is_array($counts) ? $counts : [$this->kind => count($this->rows)];
         parent::__construct([
             'singular' => 'post',
             'plural' => 'post-mirror-reconcile-' . $this->kind,
@@ -364,10 +447,41 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         return ['fetch' => esc_html__('Fetch selected', 'post-mirror')];
     }
 
+    protected function get_views()
+    {
+        $labels = [
+            'missing' => __('Missing from WordPress', 'post-mirror'),
+            'in_trash' => __('In the WordPress trash', 'post-mirror'),
+            'reassigned' => __('WordPress ID now belongs to another source', 'post-mirror'),
+            'unknown_imports' => __('Finished imports the queue does not know', 'post-mirror'),
+        ];
+        $views = [];
+        foreach ($labels as $key => $label) {
+            $views[$key] = $this->view_link(
+                'post-mirror-reconcile',
+                $key,
+                $label,
+                $this->counts[$key] ?? 0,
+                $this->kind,
+            );
+        }
+        return $views;
+    }
+
     public function prepare_items()
     {
-        [$paged, $orderby, $order, ] = $this->paging_args();
+        [$paged, $orderby, $order, $search] = $this->paging_args();
         $rows = $this->rows;
+        if ($search !== '') {
+            $rows = array_values(array_filter($rows, static function ($row) use ($search) {
+                foreach (['urn', 'wp_id', 'wordpress_source'] as $field) {
+                    if (stripos((string) ($row[$field] ?? ''), $search) !== false) {
+                        return true;
+                    }
+                }
+                return false;
+            }));
+        }
         $sortable = ['urn', 'wp_id', 'wordpress_source'];
         if (in_array($orderby, $sortable, true)) {
             usort($rows, static function ($left, $right) use ($orderby, $order) {
@@ -460,6 +574,11 @@ class Pmir_Reasons_Table extends Pmir_List_Table
         return [];
     }
 
+    protected function get_views()
+    {
+        return $this->report_views('reasons_' . $this->outcome);
+    }
+
     public function prepare_items()
     {
         global $wpdb;
@@ -501,6 +620,51 @@ class Pmir_Reasons_Table extends Pmir_List_Table
     }
 }
 
+/** Counts for the failed/blocked, skipped and rejected list views. */
+function pmir_list_view_counts()
+{
+    global $wpdb;
+    return [
+        'problems' => (int) $wpdb->get_var(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('failed', 'blocked')",
+        ),
+        'skipped' => (int) $wpdb->get_var(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts s WHERE s.outcome = 'skipped'
+             AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)",
+        ),
+        'rejected' => (int) $wpdb->get_var(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts s WHERE s.outcome = 'rejected'
+             AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)",
+        ),
+    ];
+}
+
+/** Counts for the report page's three views. */
+function pmir_report_view_counts()
+{
+    global $wpdb;
+    $reason_count = static function ($outcome) use ($wpdb) {
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM {$wpdb->prefix}pmir_seen_posts s
+             WHERE s.outcome = %s
+             AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)
+             GROUP BY s.reason) AS grouped",
+            $outcome,
+        ));
+    };
+    return [
+        'reasons_rejected' => $reason_count('rejected'),
+        'reasons_skipped' => $reason_count('skipped'),
+        'skipped_reshares' => (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts s
+             WHERE s.outcome = 'skipped' AND s.reason IN (%s, %s)
+             AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)",
+            PMIR_SHORT_RESHARE_REASON,
+            PMIR_LEGACY_RESHARE_REASON,
+        )),
+    ];
+}
+
 /** Return the list table for a bulk action identifier, or null. */
 function pmir_list_table_for($which)
 {
@@ -509,7 +673,7 @@ function pmir_list_table_for($which)
         case 'problems':
             return new Pmir_Problems_Table();
         case 'skipped':
-            return new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON, PMIR_LEGACY_RESHARE_REASON]);
+            return new Pmir_Seen_Table('skipped');
         case 'rejected':
             return new Pmir_Seen_Table('rejected');
         case 'reasons_rejected':

@@ -79,6 +79,7 @@ def admin_flow():
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     settings_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror"
+    lists_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror-lists"
     poster = f"{BASE}/wp-admin/admin-post.php"
     try:
         opener.open(f"{BASE}/wp-login.php", timeout=20).read()
@@ -97,7 +98,9 @@ def admin_flow():
 
         # The page is registered under Settings, for administrators only.
         assert "Addresses for Make" in page and "Create a new token" in page
-        assert "HTTP test failure" in page and urn in page
+        assert "page=post-mirror-lists" in page
+        lists_page = opener.open(lists_url, timeout=20).read().decode()
+        assert "HTTP test failure" in lists_page and urn in lists_page
         save_nonce = field(page, "pmir_save_settings_nonce")
 
         # Without a nonce the handler refuses the request and saves nothing.
@@ -198,11 +201,10 @@ def admin_flow():
         assert token not in again, "the token must be shown only once"
         assert web_php("echo json_encode(get_option('pmir_token_hash'));") == stored_hash
 
-        # Retry the failed post through the link the page holds.
-        page = opener.open(settings_url, timeout=20).read().decode()
+        # Retry the failed post through the link the lists page holds.
+        page = opener.open(lists_url, timeout=20).read().decode()
         links = [
-            html_lib.unescape(match.group(1))
-            for match in re.finditer(r'href="([^"]*action=pmir_retry[^"]*)"', page)
+            html_lib.unescape(match.group(1)) for match in re.finditer(r'href="([^"]*action=pmir_retry[^"]*)"', page)
         ]
         links = [link for link in links if urn in urllib.parse.unquote(link)]
         assert links, "retry link for the failed post"

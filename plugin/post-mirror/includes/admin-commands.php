@@ -16,6 +16,14 @@ function pmir_register_command_pages()
 {
     add_submenu_page(
         'options-general.php',
+        __('Post Mirror Lists', 'post-mirror'),
+        __('Post Mirror Lists', 'post-mirror'),
+        'manage_options',
+        'post-mirror-lists',
+        'pmir_render_lists_page',
+    );
+    add_submenu_page(
+        'options-general.php',
         __('Post Mirror Reconcile', 'post-mirror'),
         __('Post Mirror Reconcile', 'post-mirror'),
         'manage_options',
@@ -71,6 +79,18 @@ function pmir_redirect_back()
     }
     wp_safe_redirect($target);
     exit;
+}
+
+/** A GET search form around WP_List_Table::search_box(), carrying the page and view. */
+function pmir_render_search_form($page, $view, $table)
+{
+    ?>
+    <form method="get" action="<?php echo esc_url(admin_url('options-general.php')); ?>" class="pmir-search-form">
+        <input type="hidden" name="page" value="<?php echo esc_attr((string) $page); ?>" />
+        <input type="hidden" name="view" value="<?php echo esc_attr((string) $view); ?>" />
+        <?php $table->search_box(__('Search posts', 'post-mirror'), 'pmir-list'); ?>
+    </form>
+    <?php
 }
 
 /** Show and clear the short-lived result of a fetch or retry action. */
@@ -290,6 +310,13 @@ function pmir_render_reconcile_page()
         'reassigned' => __('WordPress ID now belongs to another source', 'post-mirror'),
         'unknown_imports' => __('Finished imports the queue does not know', 'post-mirror'),
     ];
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view; no action is taken.
+    $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'missing';
+    if (!isset($sections[$view])) {
+        $view = 'missing';
+    }
+    $table = new Pmir_Reconcile_Table($view, $report[$view] ?? [], $report['counts'] ?? []);
+    $table->prepare_items();
     ?>
     <div class="wrap">
         <h1><?php esc_html_e('Post Mirror Reconcile', 'post-mirror'); ?></h1>
@@ -298,28 +325,52 @@ function pmir_render_reconcile_page()
         <?php pmir_render_fetch_result(); ?>
         <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
         <?php pmir_render_fetch_form(); ?>
-        <?php foreach ($sections as $key => $title) : ?>
-            <h2>
-                <?php
-                echo esc_html(
-                    sprintf(
-                        /* translators: 1: section title, 2: number of differences. */
-                        __('%1$s: %2$d', 'post-mirror'),
-                        $title,
-                        (int) ($report['counts'][$key] ?? 0),
-                    ),
-                );
-            ?>
-            </h2>
-            <?php
-            $table = new Pmir_Reconcile_Table($key, $report[$key] ?? []);
-            $table->prepare_items();
-            ?>
-            <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-reconcile')); ?>">
-                <input type="hidden" name="pmir_table" value="<?php echo esc_attr('reconcile_' . $key); ?>" />
-                <?php $table->display(); ?>
-            </form>
-        <?php endforeach; ?>
+        <h2><?php echo esc_html($sections[$view]); ?></h2>
+        <?php $table->views(); ?>
+        <?php pmir_render_search_form('post-mirror-reconcile', $view, $table); ?>
+        <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-reconcile', ['view' => $view])); ?>">
+            <input type="hidden" name="pmir_table" value="<?php echo esc_attr('reconcile_' . $view); ?>" />
+            <?php $table->display(); ?>
+        </form>
+    </div>
+    <?php
+}
+
+/** Lists page: failed and blocked, skipped, and rejected posts, one list at a time. */
+function pmir_render_lists_page()
+{
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
+    }
+    nocache_headers();
+    pmir_require_list_tables();
+    $titles = [
+        'problems' => __('Posts that failed or are blocked', 'post-mirror'),
+        'skipped' => __('Skipped posts', 'post-mirror'),
+        'rejected' => __('Rejected posts', 'post-mirror'),
+    ];
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view; no action is taken.
+    $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'problems';
+    if (!isset($titles[$view])) {
+        $view = 'problems';
+    }
+    $table = pmir_list_table_for($view);
+    $table->prepare_items();
+    ?>
+    <div class="wrap">
+        <h1><?php esc_html_e('Post Mirror Lists', 'post-mirror'); ?></h1>
+        <p><a href="<?php echo esc_url(pmir_admin_url()); ?>"><?php esc_html_e('Back to Post Mirror settings', 'post-mirror'); ?></a></p>
+        <?php pmir_render_fetch_result(); ?>
+        <h2><?php echo esc_html($titles[$view]); ?></h2>
+        <?php $table->views(); ?>
+        <?php pmir_render_search_form('post-mirror-lists', $view, $table); ?>
+        <?php if ($view === 'problems') : ?>
+            <?php pmir_retry_all_form(); ?>
+        <?php endif; ?>
+        <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-lists', ['view' => $view])); ?>">
+            <input type="hidden" name="pmir_table" value="<?php echo esc_attr($view); ?>" />
+            <?php $table->display(); ?>
+        </form>
     </div>
     <?php
 }
@@ -343,6 +394,24 @@ function pmir_render_report_page()
         'rejected' => __('Rejected', 'post-mirror'),
         'skipped' => __('Skipped', 'post-mirror'),
     ];
+    $titles = [
+        'reasons_rejected' => __('Rejected reasons', 'post-mirror'),
+        'reasons_skipped' => __('Skipped reasons', 'post-mirror'),
+        'skipped_reshares' => __('Skipped reshares', 'post-mirror'),
+    ];
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view; no action is taken.
+    $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'reasons_rejected';
+    if (!isset($titles[$view])) {
+        $view = 'reasons_rejected';
+    }
+    if ($view === 'reasons_rejected') {
+        $table = new Pmir_Reasons_Table('rejected');
+    } elseif ($view === 'reasons_skipped') {
+        $table = new Pmir_Reasons_Table('skipped');
+    } else {
+        $table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON, PMIR_LEGACY_RESHARE_REASON]);
+    }
+    $table->prepare_items();
     ?>
     <div class="wrap">
         <h1><?php esc_html_e('Post Mirror Report', 'post-mirror'); ?></h1>
@@ -362,25 +431,17 @@ function pmir_render_report_page()
 
         <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
         <?php pmir_render_fetch_form(); ?>
-
-        <?php foreach (['rejected' => __('Rejected reasons', 'post-mirror'), 'skipped' => __('Skipped reasons', 'post-mirror')] as $outcome => $title) : ?>
-            <h2><?php echo esc_html($title); ?></h2>
-            <?php
-            $reasons = new Pmir_Reasons_Table($outcome);
-            $reasons->prepare_items();
-            $reasons->display();
-            ?>
-        <?php endforeach; ?>
-
-        <h2><?php esc_html_e('Skipped reshares', 'post-mirror'); ?></h2>
-        <?php
-        $reshares = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON, PMIR_LEGACY_RESHARE_REASON]);
-    $reshares->prepare_items();
-    ?>
-        <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-report')); ?>">
-            <input type="hidden" name="pmir_table" value="skipped" />
-            <?php $reshares->display(); ?>
-        </form>
+        <h2><?php echo esc_html($titles[$view]); ?></h2>
+        <?php $table->views(); ?>
+        <?php pmir_render_search_form('post-mirror-report', $view, $table); ?>
+        <?php if ($view === 'skipped_reshares') : ?>
+            <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-report', ['view' => $view])); ?>">
+                <input type="hidden" name="pmir_table" value="skipped" />
+                <?php $table->display(); ?>
+            </form>
+        <?php else : ?>
+            <?php $table->display(); ?>
+        <?php endif; ?>
     </div>
     <?php
 }

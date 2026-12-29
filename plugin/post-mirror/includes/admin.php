@@ -316,11 +316,14 @@ function pmir_render_settings_page($new_token = '')
         $tags = [];
     }
     $counts = (array) $status['counts'];
+    $list_counts = pmir_list_view_counts();
     $state_labels = [
         'pending' => 'Pending',
         'imported' => 'Imported',
         'failed' => 'Failed',
         'blocked' => 'Blocked',
+        'skipped' => 'Skipped',
+        'rejected' => 'Rejected',
     ];
     $rows = [];
     foreach ($state_labels as $state => $label) {
@@ -331,6 +334,8 @@ function pmir_render_settings_page($new_token = '')
             $rows[$state] = (int) $count;
         }
     }
+    $rows['skipped'] = (int) $list_counts['skipped'];
+    $rows['rejected'] = (int) $list_counts['rejected'];
     ?>
     <div class="wrap">
         <h1><?php echo esc_html('Post Mirror'); ?></h1>
@@ -547,37 +552,9 @@ function pmir_render_settings_page($new_token = '')
                 </tr>
             </tbody>
         </table>
-
-        <h2><?php echo esc_html('Posts that failed or are blocked'); ?></h2>
-        <?php pmir_retry_all_form(); ?>
-        <?php
-        $problems_table = new Pmir_Problems_Table();
-    $problems_table->prepare_items();
-    ?>
-        <form method="post" action="<?php echo esc_url(pmir_admin_url()); ?>">
-            <input type="hidden" name="pmir_table" value="problems" />
-            <?php $problems_table->display(); ?>
-        </form>
-
-        <h2><?php echo esc_html('Skipped reshares'); ?></h2>
-        <?php
-    $skipped_table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON, PMIR_LEGACY_RESHARE_REASON]);
-    $skipped_table->prepare_items();
-    ?>
-        <form method="post" action="<?php echo esc_url(pmir_admin_url()); ?>">
-            <input type="hidden" name="pmir_table" value="skipped" />
-            <?php $skipped_table->display(); ?>
-        </form>
-
-        <h2><?php echo esc_html('Rejected posts'); ?></h2>
-        <?php
-    $rejected_table = new Pmir_Seen_Table('rejected');
-    $rejected_table->prepare_items();
-    ?>
-        <form method="post" action="<?php echo esc_url(pmir_admin_url()); ?>">
-            <input type="hidden" name="pmir_table" value="rejected" />
-            <?php $rejected_table->display(); ?>
-        </form>
+        <p>
+            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-lists')); ?>"><?php esc_html_e('Open the failed, skipped and rejected lists', 'post-mirror'); ?></a>
+        </p>
     </div>
     <?php
 }

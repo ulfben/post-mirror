@@ -85,27 +85,28 @@ one step and creates no duplicate.
 - **Self-reachability** checks the site's own status address and explains the
   result in plain words.
 - **Status** shows queue counts, the last worker run and the last time work was
-  asked for.
+  asked for, with a link to the lists.
 - **Fetch post** takes a post's URN (`urn:li:share:...` or
   `urn:li:ugcPost:...`) or its LinkedIn address and asks Make to collect it on
   its next fetch run. An `activity` number is refused with a note saying where
-  to find the post URN. A **Fetch** button sits beside each skipped, rejected
+  to find the post URN. A **Fetch** link sits beside each skipped, rejected
   and missing post.
-- **Posts that failed or are blocked** is a paged, sortable, searchable
-  `WP_List_Table` with a **Retry** button on each row, a **Retry selected**
-  bulk action, and a **Retry all failed and blocked posts** button. Retrying
-  resets attempts, errors and image unavailable counts.
-- **Skipped reshares** and **Rejected posts** are paged, sortable and
-  searchable tables with their reasons and first and last sightings; skipped
-  reshares link to the post on LinkedIn and have a **Fetch** button and bulk
-  fetch action. Lists show 20 rows per page and page in SQL, so 2,000 posts do
-  not slow the page down.
-- **Reconcile with WordPress** lists the four differences between the queue
-  and WordPress without changing anything: posts missing from WordPress, in
-  the trash, whose WordPress ID now belongs to another source, and finished
-  imports the queue does not know.
-- **Report** counts every post seen, groups the reasons for rejected and
-  skipped posts, and lists skipped reshares.
+- **Post Mirror Lists** shows one list at a time, chosen with `WP_List_Table`
+  views that carry counts: **Failed and blocked**, **Skipped** and
+  **Rejected**. Each is a paged, sortable, searchable table with its reason
+  and first and last sightings. Failed and blocked posts have a **Retry**
+  link, a **Retry selected** bulk action and a **Retry all failed and blocked
+  posts** button; retrying resets attempts, errors and image unavailable
+  counts. Skipped posts have a **Fetch** link and bulk fetch action, and
+  skipped reshares also link to the post on LinkedIn. Lists show 20 rows per
+  page and page in SQL, so 2,000 posts do not slow the page down.
+- **Reconcile with WordPress** shows one of the four differences at a time,
+  chosen with views that carry counts, without changing anything: posts
+  missing from WordPress, in the trash, whose WordPress ID now belongs to
+  another source, and finished imports the queue does not know.
+- **Report** counts every post seen and shows one of three views at a time,
+  also chosen with views and counts: rejected reasons, skipped reasons and
+  skipped reshares.
 - **Site Health** (`Tools > Site Health`) adds Post Mirror tests for the
   organisation, author, category, tag, Make token, uploads directory, queue
   tables, cURL, self-reachability, WP-Cron and the last contact from Make. Its
