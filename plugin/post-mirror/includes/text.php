@@ -10,13 +10,8 @@ if (!defined('ABSPATH')) {
 
 function pmir_html_text($value)
 {
-    return strtr((string) $value, [
-        '&' => '&amp;',
-        '<' => '&lt;',
-        '>' => '&gt;',
-        '"' => '&quot;',
-        "'" => '&#39;',
-    ]);
+    $escaped = htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    return str_replace('&#039;', '&#39;', $escaped);
 }
 
 /** Text inside HTML: square brackets must not become a WordPress shortcode. */
