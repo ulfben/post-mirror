@@ -36,6 +36,36 @@ def web_php(code):
     return json.loads(result.stdout)
 
 
+def db_query(sql):
+    env = dict(os.environ, MYSQL_PWD=ENV["DB_PASSWORD"])
+    result = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "exec",
+            "-T",
+            "-e",
+            "MYSQL_PWD",
+            "db",
+            "mariadb",
+            "-uwordpress",
+            "wordpress",
+            "-N",
+            "-B",
+            "-e",
+            sql,
+        ],
+        cwd=LAB,
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    if result.returncode != 0:
+        raise SystemExit(result.stderr or result.stdout)
+    return result.stdout.strip()
+
+
 def call(path, body=None):
     headers = {
         "Authorization": "Bearer " + ENV["MIRROR_TOKEN"],
@@ -269,6 +299,164 @@ def disable_wp_cron():
             else:
                 web_php(f"update_option({json.dumps(option)}, {json.dumps(value)}, false); echo 1;")
         web_php(CLEANUP % ((json.dumps(urn),) * 4))
+
+
+def no_visitor_chain():
+    """A round inside WP-Cron starts the next round without anyone visiting the site."""
+    urns = [f"urn:li:share:{7601 + index}" for index in range(14)]
+    cleanup_php = """
+global $wpdb;
+$urns = __URNS__;
+$in = "'" . implode("','", $urns) . "'";
+$wpdb->query("DELETE FROM " . pmir_table('jobs') . " WHERE urn IN ($in)");
+$wpdb->query("DELETE FROM " . pmir_table('images') . " WHERE post_urn IN ($in)");
+$wpdb->query("DELETE FROM " . pmir_table('links') . " WHERE post_urn IN ($in)");
+foreach ($urns as $urn) {
+    foreach (get_posts(['post_type' => 'post', 'post_status' => 'any', 'numberposts' => -1,
+        'meta_key' => '_linkedin_mirror_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
+        wp_delete_post($id, true);
+    }
+    foreach (get_posts(['post_type' => 'attachment', 'post_status' => 'inherit', 'numberposts' => -1,
+        'meta_key' => '_linkedin_mirror_post_source', 'meta_value' => $urn, 'fields' => 'ids']) as $id) {
+        wp_delete_attachment($id, true);
+    }
+}
+"""
+    tick = php(
+        "$event = wp_get_scheduled_event('pmir_tick');"
+        "echo json_encode($event ? ['timestamp' => (int) $event->timestamp, 'schedule' => $event->schedule] : null);"
+    )
+    saved = php(
+        "echo json_encode(["
+        "'org' => get_option('pmir_organization', null),"
+        "'author' => get_option('pmir_author', null),"
+        "'no_loopback' => get_option('pmir_test_no_loopback', null),"
+        "'no_cron' => get_option('pmir_test_no_cron', null),"
+        "'log_http' => get_option('pmir_test_log_http', null),"
+        "'http_log' => get_option('pmir_test_http_log', null)"
+        "]);"
+    )
+    setup = (
+        cleanup_php.replace("__URNS__", json.dumps(urns))
+        + """
+global $wpdb;
+$jobs = pmir_table('jobs');
+$images = pmir_table('images');
+$wpdb->query("UPDATE $jobs SET state = 'test_paused' WHERE state = 'pending'");
+update_option('pmir_organization', __ORG__);
+update_option('pmir_author', 1);
+delete_option('pmir_test_no_loopback');
+delete_option('pmir_test_no_cron');
+delete_option('pmir_test_log_http');
+delete_option('pmir_test_http_log');
+delete_option('pmir_last_run');
+wp_clear_scheduled_hook('pmir_worker');
+wp_clear_scheduled_hook('pmir_tick');
+delete_transient('doing_cron');
+foreach (__URNS__ as $index => $urn) {
+    $image_urn = 'urn:li:image:NV' . $index . '-1';
+    $payload = [
+        'id' => $urn,
+        'author' => __ORG__,
+        'visibility' => 'PUBLIC',
+        'lifecycleState' => 'PUBLISHED',
+        'publishedAt' => 1600000064700 + $index,
+        'commentary' => "No visitor import $index\\n\\nBody.",
+        'content' => ['media' => ['id' => $image_urn, 'altText' => 'Photo']],
+    ];
+    $wpdb->insert($jobs, [
+        'urn' => $urn,
+        'payload' => wp_json_encode($payload),
+        'published_ms' => 1600000064700 + $index,
+        'state' => 'pending',
+        'links_ready' => 1,
+        'ready_at' => time(),
+    ]);
+    $wpdb->insert($images, [
+        'post_urn' => $urn,
+        'position' => 1,
+        'urn' => $image_urn,
+        'url' => 'https://fake.licdn.com/photo/NV' . $index . '?sig=secret',
+        'expires' => time() + 3600,
+        'alt' => 'Photo ' . $index,
+    ]);
+}
+wp_schedule_single_event(time() + 2, 'pmir_worker');
+echo json_encode(['ok' => true]);
+""".replace("__ORG__", json.dumps(ORG)).replace("__URNS__", json.dumps(urns))
+    )
+    try:
+        assert php(setup) == {"ok": True}
+        site = os.environ.get("PUBLIC_SITE") or f"http://{ENV['SITE_HOST']}:{ENV['LAB_PORT']}"
+        time.sleep(2.5)
+        started = time.time()
+        trigger = urllib.request.Request(f"{site}/wp-cron.php", headers={"User-Agent": "post-mirror-test"})
+        with urllib.request.urlopen(trigger, timeout=60) as response:
+            response.read()
+        in_list = "','".join(urns)
+        imported_sql = (
+            "SELECT COUNT(*) FROM wp_pmir_jobs WHERE urn IN ('" + in_list + "') AND state = 'imported' AND wp_id > 0"
+        )
+        posts_sql = (
+            "SELECT COUNT(*) FROM wp_posts p JOIN wp_postmeta m ON m.post_id = p.ID "
+            "AND m.meta_key = '_linkedin_mirror_source' "
+            "WHERE p.post_type = 'post' AND p.post_status = 'pending' "
+            "AND m.meta_value IN ('" + in_list + "')"
+        )
+        deadline = started + 240
+        last_count = -1
+        last_progress = time.time()
+        while time.time() < deadline:
+            imported = int(db_query(imported_sql))
+            if imported == len(urns):
+                break
+            if imported != last_count:
+                last_count = imported
+                last_progress = time.time()
+            elif time.time() - last_progress > 30:
+                raise AssertionError(f"import stopped at {imported}/{len(urns)} after {time.time() - started:.1f}s")
+            time.sleep(1)
+        else:
+            raise AssertionError(f"import did not finish: {db_query(imported_sql)}/{len(urns)}")
+        assert int(db_query(posts_sql)) == len(urns), "all imported posts exist"
+        print(f"PASS no-visitor chain ({len(urns)} posts with one image in {time.time() - started:.1f}s)")
+    finally:
+        cleanup = (
+            cleanup_php.replace("__URNS__", json.dumps(urns))
+            + """
+global $wpdb;
+$wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'pending' WHERE state = 'test_paused'");
+wp_clear_scheduled_hook('pmir_worker');
+delete_transient('doing_cron');
+delete_option('pmir_test_log_http');
+delete_option('pmir_test_http_log');
+echo json_encode(['ok' => true]);
+"""
+        )
+        php(cleanup)
+        options = {
+            "org": "pmir_organization",
+            "author": "pmir_author",
+            "no_loopback": "pmir_test_no_loopback",
+            "no_cron": "pmir_test_no_cron",
+            "log_http": "pmir_test_log_http",
+            "http_log": "pmir_test_http_log",
+        }
+        for name, value in saved.items():
+            option = options[name]
+            if value is None:
+                php(f"delete_option({json.dumps(option)}); echo json_encode(1);")
+            else:
+                php(f"update_option({json.dumps(option)}, {json.dumps(value)}, false); echo json_encode(1);")
+        if tick is not None:
+            php(
+                f"wp_clear_scheduled_hook('pmir_tick');"
+                f"wp_schedule_event({int(tick['timestamp'])}, {json.dumps(tick['schedule'])}, 'pmir_tick');"
+                "echo json_encode(1);"
+            )
+        db_query(
+            "DELETE FROM wp_options WHERE option_name IN ('_transient_doing_cron', '_transient_timeout_doing_cron')"
+        )
 
 
 def setup_gate():
@@ -518,6 +706,7 @@ def main():
     setup_gate()
     existing_post()
     make_only()
+    no_visitor_chain()
     disable_wp_cron()
 
 

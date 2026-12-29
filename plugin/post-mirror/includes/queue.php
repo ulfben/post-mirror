@@ -133,6 +133,27 @@ function pmir_schedule_work()
     }
 }
 
+/** Ask wp-cron.php for another round after this request releases its lock. */
+function pmir_cron_on_shutdown()
+{
+    $gmt_time = microtime(true);
+    $doing_wp_cron = sprintf('%.22F', $gmt_time);
+    set_transient('doing_cron', $doing_wp_cron);
+    $cron_url = add_query_arg('doing_wp_cron', $doing_wp_cron, site_url('wp-cron.php'));
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
+    $cron_request = apply_filters('cron_request', [
+        'url' => $cron_url,
+        'key' => $doing_wp_cron,
+        'args' => [
+            'timeout' => 0.01,
+            'blocking' => false,
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
+            'sslverify' => apply_filters('https_local_ssl_verify', false, $cron_url),
+        ],
+    ], $doing_wp_cron);
+    wp_remote_post($cron_request['url'], $cron_request['args']);
+}
+
 /** Do one bounded round in this request, for sites that cannot call themselves. */
 function pmir_run_inline_work()
 {
@@ -183,6 +204,9 @@ function pmir_work()
     $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     if ($more) {
         pmir_schedule_work();
+        if (wp_doing_cron()) {
+            add_action('shutdown', 'pmir_cron_on_shutdown');
+        }
     }
 }
 
