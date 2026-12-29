@@ -254,7 +254,7 @@ pmir_check_same(strlen($body), 512000, 'fetch_html reads at most 512000 bytes');
 pmir_check_same($final, 'https://public.example.test/redirbig', 'redirect fetch reports its final URL');
 pmir_check_same(strlen($body), 256000, 'redirect fetch reads at most 256000 bytes');
 pmir_check_same(end($captured)[1]['limit_response_size'], 256000, 'redirect byte limit');
-pmir_check_same(end($captured)[1]['redirection'], 5, 'redirect fetch lets WordPress follow redirects');
+pmir_check_same(end($captured)[1]['redirection'], 0, 'redirect fetch does not follow redirects');
 pmir_check_same(pmir_redirect_fetch('https://public.example.test/redirect', 5), ['https://public.example.test/final', ''], 'transport-level redirect fallback returns Location');
 
 pmir_check_same(pmir_fetch_html('https://public.example.test/json', 5), ['https://public.example.test/json', ''], 'non-html page is ignored');

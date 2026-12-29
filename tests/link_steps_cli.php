@@ -55,11 +55,6 @@ update_option('pmir_test_http', [
         'code' => 302,
         'headers' => ['location' => 'https://www.linkedin.com/safety/go?url=' . rawurlencode('https://example.test/old?utm_source=li')],
     ],
-    'https://www.linkedin.com/safety/go?url=' . rawurlencode('https://example.test/old?utm_source=li') => [
-        'code' => 200,
-        'headers' => ['content-type' => 'text/html; charset=UTF-8'],
-        'body' => '<a href="https://example.test/old?utm_source=li" data-tracking-control-name="external_url_click">Continue</a>',
-    ],
     'https://example.test/old' => [
         'code' => 302,
         'headers' => ['location' => '/article?item=2&utm_source=redirect'],
@@ -122,10 +117,9 @@ pmir_check_same((int) $rows[1]->resolved, 0, 'second link waits for its own step
 $log = get_option('pmir_test_http_log', []);
 pmir_check_same($log, [
     'https://lnkd.in/chain',
-    'https://www.linkedin.com/safety/go?url=' . rawurlencode('https://example.test/old?utm_source=li'),
     'https://example.test/old',
     'https://example.test/article?item=2&utm_source=redirect',
-], 'first step followed the redirect chain to the page');
+], 'first step followed the chain one request at a time');
 $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
 pmir_check_same($job->state, 'pending', 'post is not created before its links are resolved');
 pmir_check_same((int) $job->links_ready, 0, 'links_ready stays false while a link waits');
@@ -144,11 +138,11 @@ pmir_check_same($job->state, 'pending', 'failed lookup did not fail the import')
 pmir_check_same($job->error, null, 'failed lookup leaves no error');
 pmir_check_same(end(get_option('pmir_test_http_log', [])), 'https://lnkd.in/fail', 'failed lookup made one request');
 
-// Step 3: a private redirect destination is refused and the short link stays.
+// Step 3: a private destination is never requested; the destination label is used.
 pmir_step($job);
 $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn));
-pmir_check_same($rows[3]->destination, 'https://lnkd.in/private', 'private redirect keeps the short destination');
-pmir_check_same($rows[3]->label, 'https://lnkd.in/private', 'private redirect keeps the short label');
+pmir_check_same($rows[3]->destination, 'https://internal.example.test/secret', 'private target stays as destination');
+pmir_check_same($rows[3]->label, 'https://internal.example.test/secret', 'private target uses destination as label');
 pmir_check(!in_array('https://internal.example.test/secret', get_option('pmir_test_http_log', []), true), 'private address was never requested');
 $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
 pmir_check_same((int) $job->links_ready, 1, 'all links resolved after the last link step');
@@ -166,7 +160,7 @@ $content = $post->post_content;
 pmir_check(strpos($content, '<a href="https://example.test/article?item=2">Games &amp; Innovation 2026</a>') !== false, 'resolved link and label in post');
 pmir_check(strpos($content, '<a href="https://lnkd.in/fail">https://lnkd.in/fail</a>') !== false, 'failed short link in post');
 pmir_check(strpos($content, '<a href="https://example.org/direct">https://example.org/direct?utm_source=li</a>') !== false, 'direct link cleaned with original label in post');
-pmir_check(strpos($content, '<a href="https://lnkd.in/private">https://lnkd.in/private</a>') !== false, 'private redirect short link present but never fetched');
+pmir_check(strpos($content, '<a href="https://internal.example.test/secret">https://internal.example.test/secret</a>') !== false, 'private destination present but never fetched');
 
 // Post budget: once 30 seconds of lookup time are spent, remaining links stay short.
 update_option('pmir_test_http_log', [], false);

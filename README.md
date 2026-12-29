@@ -140,15 +140,18 @@ native embed blocks.
 Tracking parameters (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`, `mc_cid`,
 `mc_eid`) are removed from imported links. `www.` links get an `https://`
 scheme. A `lnkd.in` link is expanded by following redirects and LinkedIn's
-interstitial pages one request at a time. The final page's first `<h1>`, then
-`og:title`, then `<title>` becomes the link text; error and access-gate titles
-fall back to the destination address. The page parser handles single-quoted and
-unquoted attributes, entity decoding, comments, raw `<script>`/`<style>` text
-and cut-off markup.
+interstitial pages one request at a time: the short-link steps stop at each
+`Location` header, and only the destination page follows redirects for its
+title. The final page's first `<h1>`, then `og:title`, then `<title>` becomes
+the link text; error and access-gate titles fall back to the destination
+address. The page parser handles single-quoted and unquoted attributes, entity
+decoding, comments, raw `<script>`/`<style>` text and cut-off markup.
 
 Each link lookup is saved as its own worker step, so a slow page cannot use up
-a request. A lookup that fails keeps the shortened link and never fails the
-import. Every request goes through `wp_safe_remote_get()`, which refuses
+a request. A lookup that fails to resolve keeps the shortened link; when the
+destination page answers 403, takes too long or is not HTML, the destination
+address becomes the link text. A link lookup never fails the import. Every
+request goes through `wp_safe_remote_get()`, which refuses
 private, loopback and link-local addresses, including after each redirect;
 only `http`/`https` addresses on the default port without credentials are
 passed to it. Requests are limited to 5 seconds each, 30 seconds of lookup time

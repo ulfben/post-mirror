@@ -49,8 +49,9 @@ Posts, links and page titles come from outside and are not trusted:
   and validates every redirect the same way. Only `http`/`https` addresses on
   the default port without credentials are passed to it. Each request has a
   5-second timeout, each post has a 30-second lookup budget, and redirects and
-  pages have byte limits. A refused or failed request keeps the shortened
-  link.
+  pages have byte limits. A refused or failed short-link request keeps the
+  shortened link; a destination page that cannot be read keeps the destination
+  address as its label. A link lookup never fails the import.
 
 The wording of a page title is still up to whoever owns the page. Read each
 post before you publish it.

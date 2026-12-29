@@ -264,10 +264,10 @@ function pmir_decode_body($body, $content_type = '')
     }
 }
 
-/** Fetch redirect or interstitial content, with redirects followed by WordPress. */
+/** Fetch redirect or interstitial content without following redirects. */
 function pmir_redirect_fetch($url, $timeout)
 {
-    $response = pmir_http_get_public($url, $timeout, PMIR_REDIRECT_READ_BYTES, false, 5);
+    $response = pmir_http_get_public($url, $timeout, PMIR_REDIRECT_READ_BYTES, false, 0);
     $status = (int) wp_remote_retrieve_response_code($response);
     $final = pmir_response_url($response, $url);
     if ($status >= 300 && $status < 400) {
@@ -394,14 +394,14 @@ function pmir_resolve_link($value, $fetch = null, $page_fetch = null, $deadline 
     }
     try {
         [$final, $body] = call_user_func($page_fetch, $destination, min(PMIR_LINK_TIMEOUT, $remaining));
+        if (!is_string($body) || $body === '') {
+            return [$destination, $destination];
+        }
         if (is_string($final) && $final !== '') {
             $final = WP_Http::make_absolute_url($final, $destination);
             if (pmir_valid_fetch_url($final)) {
                 $destination = pmir_clean_url($final);
             }
-        }
-        if (!is_string($body) || $body === '') {
-            return [$destination, $destination];
         }
         $headline = pmir_page_headline($body);
         if (pmir_is_error_page_title($headline)) {
