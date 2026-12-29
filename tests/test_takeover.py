@@ -39,7 +39,22 @@ def php(code, *, web=False):
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
+def open_permissions(directory):
+    """The reference Queue makes its directory and queue files private."""
+    for root, _dirs, files in os.walk(directory):
+        os.chmod(root, 0o755)
+        for name in files:
+            os.chmod(os.path.join(root, name), 0o644)
+
+
+def error_line(result):
+    lines = [line for line in result.stderr.splitlines() if line.startswith("Error: ")]
+    assert len(lines) == 1, result.stderr
+    return lines[0]
+
+
 def takeover(queue_path, *extra):
+    open_permissions(queue_path.parent)
     return compose(
         "run",
         "--rm",
@@ -279,9 +294,6 @@ def main():
             rejected_urn=rejected,
             requests=requested,
         )
-        temp.chmod(0o755)
-        queue_path.chmod(0o644)
-
         # Dry run changes nothing and explains what it would do.
         before = plugin_rows(all_urns)
         out = takeover(queue_path)
@@ -300,7 +312,10 @@ def main():
         db.commit()
         db.close()
         refused = takeover(bad_version, "apply")
-        assert refused.returncode != 0 and "schema version 4" in refused.stderr, refused.stderr
+        assert refused.returncode != 0, refused.stderr
+        assert error_line(refused) == (
+            "Error: Refusing queue schema version 4; this takeover reads only schema version 5."
+        )
         processing = temp / "processing.sqlite3"
         from linkedin_mirror.queue import Queue
 
@@ -309,12 +324,19 @@ def main():
         with q.connect() as database:
             database.execute("UPDATE jobs SET state='processing'")
         refused = takeover(processing, "apply")
-        assert refused.returncode != 0 and "processing" in refused.stderr, refused.stderr
+        assert refused.returncode != 0, refused.stderr
+        assert error_line(refused) == (
+            "Error: Refusing queue database: 1 job(s) are in processing. Stop the worker and let it finish first."
+        )
         foreign = temp / "foreign.sqlite3"
         q = Queue(foreign, OTHER_ORG)
         q.prepare({"results": {make_urn(90): raw_post(make_urn(90), author=OTHER_ORG)}})
         refused = takeover(foreign, "apply")
-        assert refused.returncode != 0 and "another organisation" in refused.stderr, refused.stderr
+        assert refused.returncode != 0, refused.stderr
+        assert error_line(refused) == (
+            f"Error: Refusing queue database: it contains posts from another organisation "
+            f"({OTHER_ORG}), not the configured {ORG}."
+        )
         assert plugin_rows(all_urns) == before, "a refused takeover changed the tables"
 
         # Apply, then check every state came across.
