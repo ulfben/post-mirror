@@ -561,7 +561,7 @@ foreach ($expected_tests as $key => $callback) {
 }
 
 $saved_options = [];
-foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_token_hash', 'pmir_schema_version', 'pmir_test_http', 'pmir_last_asked', 'pmir_last_run'] as $name) {
+foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_token_hash', 'pmir_schema_version', 'pmir_test_http', 'pmir_last_asked', 'pmir_last_make_contact', 'pmir_last_run'] as $name) {
     $saved_options[$name] = get_option($name, null);
 }
 $saved_cron = _get_cron_array();
@@ -693,8 +693,11 @@ wp_clear_scheduled_hook('pmir_tick');
 wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
 
 delete_option('pmir_last_asked');
+delete_option('pmir_last_make_contact');
 pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'recommended', 'last contact is recommended before Make calls');
 update_option('pmir_last_asked', 1700000000, false);
+pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'recommended', 'a worker kick is not contact from Make');
+update_option('pmir_last_make_contact', 1700000000, false);
 pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'good', 'last contact is good after Make calls');
 
 $secret_token = 'super-secret-make-token-value';
@@ -702,6 +705,34 @@ update_option('pmir_token_hash', hash('sha256', $secret_token), false);
 update_option('pmir_organization', 'urn:li:organization:880001', false);
 update_option('pmir_author', 1, false);
 update_option('pmir_last_asked', 1700000000, false);
+update_option('pmir_last_make_contact', 1700000000, false);
+
+// Only authorised requests to /prepare and /images count as Make contact.
+delete_option('pmir_last_make_contact');
+$request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
+$request->set_header('content-type', 'application/json');
+$request->set_header('content-length', '2');
+$request->set_header('authorization', 'Bearer wrong-token');
+$request->set_body('{}');
+pmir_rest_pre_dispatch(null, null, $request);
+pmir_check(get_option('pmir_last_make_contact', null) === null, 'an unauthorised prepare request is not Make contact');
+$before_contact = time();
+$request->set_header('authorization', 'Bearer ' . $secret_token);
+pmir_rest_pre_dispatch(null, null, $request);
+$contact_after_prepare = get_option('pmir_last_make_contact', null);
+pmir_check(is_int($contact_after_prepare) || ctype_digit((string) $contact_after_prepare), 'an authorised prepare request records Make contact');
+pmir_check((int) $contact_after_prepare >= $before_contact, 'the recorded Make contact is the request time');
+
+delete_option('pmir_last_make_contact');
+$images_request = new WP_REST_Request('POST', '/post-mirror/v1/images');
+$images_request->set_header('content-type', 'application/json');
+$images_request->set_header('content-length', '2');
+$images_request->set_header('authorization', 'Bearer ' . $secret_token);
+$images_request->set_body('{}');
+pmir_rest_pre_dispatch(null, null, $images_request);
+pmir_check(is_int(get_option('pmir_last_make_contact', null)) || ctype_digit((string) get_option('pmir_last_make_contact', '')), 'an authorised images request records Make contact');
+
+update_option('pmir_last_make_contact', 1700000000, false);
 update_option('pmir_last_run', ['at' => 1700000000, 'steps' => 2, 'seconds' => 0.3], false);
 $debug = pmir_debug_information([])['post-mirror'] ?? null;
 pmir_check(is_array($debug) && $debug['label'] === 'Post Mirror' && $debug['show_count'] === false, 'debug information adds a Post Mirror section');
@@ -713,6 +744,7 @@ pmir_check_same($debug['fields']['token']['value'], 'Set', 'debug information sa
 pmir_check(strpos((string) wp_json_encode($debug), $secret_token) === false, 'debug information never contains the token');
 pmir_check(strpos((string) wp_json_encode($debug), hash('sha256', $secret_token)) === false, 'debug information never contains the token hash');
 pmir_check(strpos((string) wp_json_encode($debug), '1700000000') === false, 'debug information formats timestamps instead of raw values');
+pmir_check_same($debug['fields']['last_make']['value'], pmir_admin_time(1700000000), 'debug information uses the last Make contact, not a worker kick');
 update_option('pmir_last_run', null, false);
 delete_option('pmir_last_run');
 $empty_debug = pmir_debug_information([])['post-mirror'];

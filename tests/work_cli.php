@@ -36,9 +36,11 @@ foreach ($test_urns as $urn) {
 
 $saved_last_run = get_option('pmir_last_run', null);
 $saved_last_asked = get_option('pmir_last_asked', null);
+$saved_last_make = get_option('pmir_last_make_contact', null);
 $saved_user = get_current_user_id();
 delete_option('pmir_last_run');
 delete_option('pmir_last_asked');
+delete_option('pmir_last_make_contact');
 
 $ready_at = time() - 1000;
 $wpdb->insert($jobs, [
@@ -113,6 +115,7 @@ update_option('pmir_test_no_loopback', 1, false);
 add_filter('pmir_inline_fallback', '__return_false');
 pmir_kick(true);
 pmir_check(is_int(get_option('pmir_last_asked', null)) || ctype_digit((string) get_option('pmir_last_asked', '')), 'kick records when work was last asked for');
+pmir_check(get_option('pmir_last_make_contact', null) === null, 'kick does not count as contact from Make');
 pmir_check(get_option('pmir_last_run', null) === null, 'blocked self-request does not run a worker');
 // A worker run with no eligible jobs still records last_run.
 pmir_work();
@@ -140,6 +143,11 @@ if ($saved_last_asked === null) {
     delete_option('pmir_last_asked');
 } else {
     update_option('pmir_last_asked', $saved_last_asked, false);
+}
+if ($saved_last_make === null) {
+    delete_option('pmir_last_make_contact');
+} else {
+    update_option('pmir_last_make_contact', $saved_last_make, false);
 }
 
 // Setup must be complete before prepare accepts any posts or saves anything.
@@ -253,6 +261,11 @@ if ($saved_last_asked === null) {
     delete_option('pmir_last_asked');
 } else {
     update_option('pmir_last_asked', $saved_last_asked, false);
+}
+if ($saved_last_make === null) {
+    delete_option('pmir_last_make_contact');
+} else {
+    update_option('pmir_last_make_contact', $saved_last_make, false);
 }
 
 echo json_encode(['ok' => true, 'checks' => $GLOBALS['pmir_checks']]), "\n";

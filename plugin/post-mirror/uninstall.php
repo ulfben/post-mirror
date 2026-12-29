@@ -21,6 +21,7 @@ $pmir_options = [
     'pmir_omit_trailing_people',
     'pmir_last_run',
     'pmir_last_asked',
+    'pmir_last_make_contact',
     'pmir_schema_version',
 ];
 foreach ($pmir_options as $pmir_option) {

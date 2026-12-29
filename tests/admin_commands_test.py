@@ -26,6 +26,7 @@ SHARED_OPTIONS = [
     "pmir_omit_trailing_people",
     "pmir_token_hash",
     "pmir_last_asked",
+    "pmir_last_make_contact",
     "pmir_last_run",
     "pmir_test_no_loopback",
 ]

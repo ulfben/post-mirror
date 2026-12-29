@@ -397,8 +397,8 @@ function pmir_site_health_cron()
 
 function pmir_site_health_last_contact()
 {
-    $last_asked = (int) get_option('pmir_last_asked', 0);
-    if ($last_asked <= 0) {
+    $last_contact = (int) get_option('pmir_last_make_contact', 0);
+    if ($last_contact <= 0) {
         return pmir_site_health_result(
             __('Make has not contacted the site yet', 'post-mirror'),
             'recommended',
@@ -413,7 +413,7 @@ function pmir_site_health_last_contact()
         sprintf(
             /* translators: %s: date and time. */
             __('The last request from Make arrived %s.', 'post-mirror'),
-            pmir_admin_time($last_asked),
+            pmir_admin_time($last_contact),
         ),
         [],
         'pmir_last_contact',
@@ -483,8 +483,8 @@ function pmir_debug_information($info)
         ],
         'last_make' => [
             'label' => __('Last contact from Make', 'post-mirror'),
-            'value' => (int) get_option('pmir_last_asked', 0) > 0
-                ? pmir_admin_time((int) get_option('pmir_last_asked', 0)) : __('Never', 'post-mirror'),
+            'value' => (int) get_option('pmir_last_make_contact', 0) > 0
+                ? pmir_admin_time((int) get_option('pmir_last_make_contact', 0)) : __('Never', 'post-mirror'),
         ],
         'last_run' => [
             'label' => __('Last worker run', 'post-mirror'),

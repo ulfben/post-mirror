@@ -161,6 +161,7 @@ function pmir_rest_pre_dispatch($result, $server, $request)
     if (pmir_authorized($request) !== true) {
         return new WP_REST_Response(['error' => 'Unauthorized'], 401);
     }
+    update_option('pmir_last_make_contact', time(), false);
     $content_type = (string) $request->get_header('content_type');
     $type = strtolower(trim(explode(';', $content_type, 2)[0]));
     if ($type !== 'application/json') {

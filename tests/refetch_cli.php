@@ -35,7 +35,7 @@ foreach ($tables as $name => $table) {
     $saved_rows[$name] = $wpdb->get_results("SELECT * FROM $table", ARRAY_A);
     $wpdb->query("DELETE FROM $table");
 }
-$option_names = ['pmir_organization', 'pmir_author', 'pmir_last_asked', 'pmir_last_run', 'pmir_test_no_loopback', 'pmir_test_http_log'];
+$option_names = ['pmir_organization', 'pmir_author', 'pmir_last_asked', 'pmir_last_make_contact', 'pmir_last_run', 'pmir_test_no_loopback', 'pmir_test_http_log'];
 $saved_options = [];
 foreach ($option_names as $name) {
     $saved_options[$name] = get_option($name, null);
