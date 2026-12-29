@@ -259,8 +259,9 @@ function pmir_handle_retry()
     if (!current_user_can('manage_options')) {
         wp_die(esc_html('You are not allowed to do that.'), '', ['response' => 403]);
     }
-    $urn = isset($_POST['urn']) ? sanitize_text_field(wp_unslash($_POST['urn'])) : '';
-    check_admin_referer('pmir_retry_' . $urn, 'pmir_retry_nonce');
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- check_admin_referer() below verifies the _wpnonce query argument.
+    $urn = isset($_REQUEST['urn']) ? sanitize_text_field(wp_unslash($_REQUEST['urn'])) : '';
+    check_admin_referer('pmir_retry_' . $urn);
     if (!preg_match(PMIR_POST_URN, $urn) || !pmir_retry_job($urn)) {
         pmir_admin_redirect('retry_missing');
     }

@@ -106,7 +106,6 @@ class Pmir_Problems_Table extends Pmir_List_Table
             'state' => esc_html__('State', 'post-mirror'),
             'attempts' => esc_html__('Attempts', 'post-mirror'),
             'error' => esc_html__('Reason', 'post-mirror'),
-            'action' => esc_html__('Action', 'post-mirror'),
         ];
     }
 
@@ -161,7 +160,14 @@ class Pmir_Problems_Table extends Pmir_List_Table
 
     public function column_urn($item)
     {
-        return '<code>' . esc_html((string) $item->urn) . '</code>';
+        $actions = [
+            'retry' => sprintf(
+                '<a href="%s">%s</a>',
+                esc_url(pmir_retry_link((string) $item->urn)),
+                esc_html__('Retry', 'post-mirror'),
+            ),
+        ];
+        return '<code>' . esc_html((string) $item->urn) . '</code>' . $this->row_actions($actions);
     }
 
     public function column_state($item)
@@ -179,10 +185,6 @@ class Pmir_Problems_Table extends Pmir_List_Table
         return esc_html((string) $item->error);
     }
 
-    public function column_action($item)
-    {
-        return pmir_retry_form((string) $item->urn);
-    }
 }
 
 /** Skipped or rejected posts in seen_posts that have no job row. */
@@ -211,7 +213,6 @@ class Pmir_Seen_Table extends Pmir_List_Table
             'first_seen' => esc_html__('First seen', 'post-mirror'),
             'last_seen' => esc_html__('Last seen', 'post-mirror'),
             'seen' => esc_html__('Seen', 'post-mirror'),
-            'action' => esc_html__('Action', 'post-mirror'),
         ];
     }
 
@@ -282,14 +283,19 @@ class Pmir_Seen_Table extends Pmir_List_Table
     public function column_urn($item)
     {
         $urn = (string) $item->urn;
+        $action = sprintf(
+            '<a href="%s">%s</a>',
+            esc_url(pmir_fetch_link($urn)),
+            esc_html__('Fetch', 'post-mirror'),
+        );
         if ($this->outcome === 'skipped') {
             return sprintf(
                 '<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>',
                 esc_url('https://www.linkedin.com/feed/update/' . $urn . '/'),
                 esc_html($urn),
-            );
+            ) . $this->row_actions(['fetch' => $action]);
         }
-        return '<code>' . esc_html($urn) . '</code>';
+        return '<code>' . esc_html($urn) . '</code>' . $this->row_actions(['fetch' => $action]);
     }
 
     public function column_reason($item)
@@ -312,10 +318,6 @@ class Pmir_Seen_Table extends Pmir_List_Table
         return esc_html((string) (int) $item->seen);
     }
 
-    public function column_action($item)
-    {
-        return pmir_fetch_button((string) $item->urn);
-    }
 }
 
 /** One of the four reconcile differences, built from pmir_reconcile(). */
@@ -345,7 +347,6 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         if ($this->kind === 'reassigned') {
             $columns['wordpress_source'] = esc_html__('WordPress source now', 'post-mirror');
         }
-        $columns['action'] = esc_html__('Action', 'post-mirror');
         return $columns;
     }
 
@@ -398,7 +399,14 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
 
     public function column_urn($item)
     {
-        return '<code>' . esc_html((string) ($item['urn'] ?? '')) . '</code>';
+        $actions = [
+            'fetch' => sprintf(
+                '<a href="%s">%s</a>',
+                esc_url(pmir_fetch_link((string) ($item['urn'] ?? ''))),
+                esc_html__('Fetch', 'post-mirror'),
+            ),
+        ];
+        return '<code>' . esc_html((string) ($item['urn'] ?? '')) . '</code>' . $this->row_actions($actions);
     }
 
     public function column_wp_id($item)
@@ -414,10 +422,6 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         return '<code>' . esc_html((string) ($item['wordpress_source'] ?? '')) . '</code>';
     }
 
-    public function column_action($item)
-    {
-        return pmir_fetch_button((string) ($item['urn'] ?? ''));
-    }
 }
 
 /** Grouped skipped or rejected reasons for the report page. */

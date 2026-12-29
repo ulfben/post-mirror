@@ -1,6 +1,7 @@
 """Run the settings, token, reachability, retry and uninstall checks."""
 
 import hashlib
+import html as html_lib
 import http.cookiejar
 import json
 import os
@@ -197,22 +198,15 @@ def admin_flow():
         assert token not in again, "the token must be shown only once"
         assert web_php("echo json_encode(get_option('pmir_token_hash'));") == stored_hash
 
-        # Retry the failed post through its own form and nonce.
+        # Retry the failed post through the link the page holds.
         page = opener.open(settings_url, timeout=20).read().decode()
-        match = re.search(
-            r'name="urn" value="' + re.escape(urn) + r'" />\s*<input type="hidden" id="pmir_retry_nonce"'
-            r' name="pmir_retry_nonce" value="([^"]+)"',
-            page,
-        )
-        assert match, "retry form for the failed post"
-        form = urllib.parse.urlencode(
-            {
-                "action": "pmir_retry",
-                "urn": urn,
-                "pmir_retry_nonce": match.group(1),
-            }
-        ).encode()
-        page = opener.open(poster, data=form, timeout=20).read().decode()
+        links = [
+            html_lib.unescape(match.group(1))
+            for match in re.finditer(r'href="([^"]*action=pmir_retry[^"]*)"', page)
+        ]
+        links = [link for link in links if urn in urllib.parse.unquote(link)]
+        assert links, "retry link for the failed post"
+        page = opener.open(links[0], timeout=20).read().decode()
         assert "queued for retry" in page
         state = web_php(
             "global $wpdb; echo json_encode($wpdb->get_row($wpdb->prepare("

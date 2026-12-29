@@ -1,6 +1,7 @@
 """Exercise the fetch, reconcile, report, retry-all and bulk commands through wp-admin."""
 
 import http.cookiejar
+import html as html_lib
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from html.parser import HTMLParser
 
 LAB = Path(__file__).resolve().parent.parent / "lab"
 ENV = dict(line.split("=", 1) for line in (LAB / ".env").read_text().split())
@@ -59,28 +61,49 @@ def field(html, name):
     return match.group(1)
 
 
+class FormAndLinkParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.form_depth = 0
+        self.nested_forms = 0
+        self.hrefs = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "form":
+            if self.form_depth > 0:
+                self.nested_forms += 1
+            self.form_depth += 1
+        elif tag == "a" and attributes.get("href"):
+            self.hrefs.append(html_lib.unescape(attributes["href"]))
+
+    def handle_endtag(self, tag):
+        if tag == "form" and self.form_depth > 0:
+            self.form_depth -= 1
+
+
+def assert_no_nested_forms(page, where):
+    parser = FormAndLinkParser()
+    parser.feed(page)
+    assert parser.nested_forms == 0, f"{where} has a form inside a form"
+    return parser.hrefs
+
+
+def link_for(html, action, post_urn=None):
+    parser = FormAndLinkParser()
+    parser.feed(html)
+    for href in parser.hrefs:
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+        if query.get("action") != [action]:
+            continue
+        if post_urn is not None and query.get("urn") != [post_urn]:
+            continue
+        return href
+    raise AssertionError(f"missing {action} link" + (f" for {post_urn}" if post_urn else ""))
+
+
 def urn(number):
     return f"{PREFIX}{number:06d}"
-
-
-def fetch_nonce_for(html, post_urn):
-    pattern = (
-        r'name="urn" value="' + re.escape(post_urn) + r'" />\s*'
-        r'<input type="hidden" id="pmir_fetch_nonce" name="pmir_fetch_nonce" value="([^"]+)"'
-    )
-    match = re.search(pattern, html)
-    assert match, f"missing fetch form for {post_urn}"
-    return match.group(1)
-
-
-def retry_nonce_for(html, post_urn):
-    pattern = (
-        r'name="urn" value="' + re.escape(post_urn) + r'" />\s*'
-        r'<input type="hidden" id="pmir_retry_nonce" name="pmir_retry_nonce" value="([^"]+)"'
-    )
-    match = re.search(pattern, html)
-    assert match, f"missing retry form for {post_urn}"
-    return match.group(1)
 
 
 def bulk_nonce_for(html, table_name):
@@ -303,6 +326,7 @@ echo json_encode(['ok' => true]);
         poster = f"{BASE}/wp-admin/admin-post.php"
 
         page = opener.open(settings_url, timeout=20).read().decode()
+        assert_no_nested_forms(page, "settings page")
         assert "Fetch post" in page and 'name="pmir_fetch"' in page
         assert "pmir_fetch_input_nonce" in page
         assert "page=post-mirror-reconcile" in page and "page=post-mirror-report" in page
@@ -311,9 +335,9 @@ echo json_encode(['ok' => true]);
         assert urn(1) in page and urn(2) in page
         assert "Special failure for search" in page
         assert urn(3) in page and urn(4) in page and urn(13) in page
-        assert fetch_nonce_for(page, urn(3))
-        assert fetch_nonce_for(page, urn(7))
-        assert retry_nonce_for(page, urn(1))
+        assert link_for(page, "pmir_fetch_urn", urn(3))
+        assert link_for(page, "pmir_fetch_urn", urn(7))
+        assert link_for(page, "pmir_retry", urn(1))
         assert bulk_nonce_for(page, "problems")
         assert bulk_nonce_for(page, "rejected")
 
@@ -405,21 +429,14 @@ echo json_encode(['ok' => true]);
         assert "already requested" in response
 
         # The Fetch button beside a skipped reshare.
-        response = (
-            post(
-                opener,
-                poster,
-                {"action": "pmir_fetch_urn", "urn": urn(3), "pmir_fetch_nonce": fetch_nonce_for(page, urn(3))},
-            )
-            .read()
-            .decode()
-        )
+        response = opener.open(link_for(page, "pmir_fetch_urn", urn(3)), timeout=20).read().decode()
         assert f"Requested {urn(3)}" in response
         assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(3)) + "));") is True
 
         # The four reconcile sections are read-only and have Fetch buttons.
         before = snapshot()
         reconcile = opener.open(reconcile_url, timeout=20).read().decode()
+        assert_no_nested_forms(reconcile, "reconcile page")
         assert "Missing from WordPress" in reconcile
         assert "In the WordPress trash" in reconcile
         assert "WordPress ID now belongs to another source" in reconcile
@@ -427,44 +444,18 @@ echo json_encode(['ok' => true]);
         assert urn(8) in reconcile and urn(9) in reconcile and urn(10) in reconcile and urn(12) in reconcile
         assert urn(11) in reconcile
         assert snapshot() == before, "reconcile must change nothing"
-        assert fetch_nonce_for(reconcile, urn(8))
-        assert fetch_nonce_for(reconcile, urn(9))
-
-        response = (
-            post(
-                opener,
-                poster,
-                {"action": "pmir_fetch_urn", "urn": urn(8), "pmir_fetch_nonce": fetch_nonce_for(reconcile, urn(8))},
-            )
-            .read()
-            .decode()
-        )
+        response = opener.open(link_for(reconcile, "pmir_fetch_urn", urn(8)), timeout=20).read().decode()
         assert f"Requested {urn(8)}" in response and "gone" in response
-        response = (
-            post(
-                opener,
-                poster,
-                {"action": "pmir_fetch_urn", "urn": urn(9), "pmir_fetch_nonce": fetch_nonce_for(reconcile, urn(9))},
-            )
-            .read()
-            .decode()
-        )
+        response = opener.open(link_for(reconcile, "pmir_fetch_urn", urn(9)), timeout=20).read().decode()
         assert "trash" in response
-        response = (
-            post(
-                opener,
-                poster,
-                {"action": "pmir_fetch_urn", "urn": urn(10), "pmir_fetch_nonce": fetch_nonce_for(reconcile, urn(10))},
-            )
-            .read()
-            .decode()
-        )
+        response = opener.open(link_for(reconcile, "pmir_fetch_urn", urn(10)), timeout=20).read().decode()
         assert "another LinkedIn post" in response
         for number in (8, 9, 10):
             assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(number)) + "));") is True
 
         # Report page: counts, reasons and skipped reshares.
         report = opener.open(report_url, timeout=20).read().decode()
+        assert_no_nested_forms(report, "report page")
         assert "Every post seen" in report and "Rejected reasons" in report and "Skipped reasons" in report
         assert "Skipped reshares" in report
         assert "not an organisation post" in report and "visibility is LOGGED_IN" in report

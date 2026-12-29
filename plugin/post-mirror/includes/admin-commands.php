@@ -108,28 +108,18 @@ function pmir_render_fetch_form()
     <?php
 }
 
-/** Fetch button beside one post. */
-function pmir_fetch_button($urn)
+/** Fetch link for one post, for a list table's row actions. */
+function pmir_fetch_link($urn)
 {
-    $html = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-    $html .= '<input type="hidden" name="action" value="pmir_fetch_urn" />';
-    $html .= '<input type="hidden" name="urn" value="' . esc_attr((string) $urn) . '" />';
-    $html .= wp_nonce_field('pmir_fetch_' . $urn, 'pmir_fetch_nonce', true, false);
-    $html .= '<button type="submit" class="button button-small">' . esc_html__('Fetch', 'post-mirror') . '</button>';
-    $html .= '</form>';
-    return $html;
+    $url = admin_url('admin-post.php?action=pmir_fetch_urn&urn=' . rawurlencode((string) $urn));
+    return wp_nonce_url($url, 'pmir_fetch_' . $urn);
 }
 
-/** Retry button beside one failed or blocked post. */
-function pmir_retry_form($urn)
+/** Retry link beside one failed or blocked post, for a list table's row actions. */
+function pmir_retry_link($urn)
 {
-    $html = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-    $html .= '<input type="hidden" name="action" value="pmir_retry" />';
-    $html .= '<input type="hidden" name="urn" value="' . esc_attr((string) $urn) . '" />';
-    $html .= wp_nonce_field('pmir_retry_' . $urn, 'pmir_retry_nonce', true, false);
-    $html .= '<button type="submit" class="button button-small">' . esc_html__('Retry', 'post-mirror') . '</button>';
-    $html .= '</form>';
-    return $html;
+    $url = admin_url('admin-post.php?action=pmir_retry&urn=' . rawurlencode((string) $urn));
+    return wp_nonce_url($url, 'pmir_retry_' . $urn);
 }
 
 /** The button that retries every failed and blocked post. */
@@ -251,8 +241,9 @@ function pmir_handle_fetch_urn()
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
     }
-    $urn = isset($_POST['urn']) ? sanitize_text_field(wp_unslash($_POST['urn'])) : '';
-    check_admin_referer('pmir_fetch_' . $urn, 'pmir_fetch_nonce');
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- check_admin_referer() below verifies the _wpnonce query argument.
+    $urn = isset($_REQUEST['urn']) ? sanitize_text_field(wp_unslash($_REQUEST['urn'])) : '';
+    check_admin_referer('pmir_fetch_' . $urn);
     if (!preg_match(PMIR_POST_URN, $urn)) {
         pmir_set_fetch_result('error', [__('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')]);
         pmir_redirect_back();

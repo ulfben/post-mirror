@@ -286,7 +286,7 @@ pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:shar
 $wpdb->update($jobs, ['state' => 'blocked', 'attempts' => 1, 'error' => 'again'], ['urn' => 'urn:li:share:6502']);
 update_option('pmir_test_no_loopback', 1, false);
 add_filter('pmir_inline_fallback', '__return_false');
-$_POST = ['urn' => 'urn:li:share:6502', 'pmir_retry_nonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
+$_POST = ['urn' => 'urn:li:share:6502', '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
 $_REQUEST = $_POST;
 $location = '';
 try {
@@ -297,7 +297,7 @@ try {
 pmir_check(strpos($location, 'pmir_notice=retried') !== false, 'the retry handler redirects with a notice');
 pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:share:6502'"), 'pending', 'the retry handler resets the job');
 
-$_POST = ['urn' => 'urn:li:share:6503', 'pmir_retry_nonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
+$_POST = ['urn' => 'urn:li:share:6503', '_wpnonce' => wp_create_nonce('pmir_retry_urn:li:share:6502')];
 $_REQUEST = $_POST;
 $died = false;
 try {
@@ -432,7 +432,7 @@ pmir_check(strpos($page, '&lt;script&gt;') !== false, 'the escaped malicious rea
 pmir_check(strpos($page, 'pmir_save_settings_nonce') !== false, 'the settings form has a nonce');
 pmir_check(strpos($page, 'pmir_new_token_nonce') !== false, 'the token form has a nonce');
 pmir_check(strpos($page, 'pmir_check_reachability_nonce') !== false, 'the reachability form has a nonce');
-pmir_check(strpos($page, 'pmir_retry_nonce') !== false, 'the retry form has a nonce');
+pmir_check(strpos($page, 'action=pmir_retry') !== false && strpos($page, '_wpnonce') !== false, 'the retry link has a nonce');
 pmir_check(strpos($page, 'https://www.linkedin.com/feed/update/urn:li:share:6598/') !== false, 'a skipped reshare links to its LinkedIn post');
 pmir_check(strpos($page, '/post-mirror/v1/prepare') !== false, 'the page shows the Make prepare address');
 pmir_check(strpos($page, '/post-mirror/v1/images') !== false, 'the page shows the Make images address');

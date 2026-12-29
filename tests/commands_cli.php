@@ -439,7 +439,7 @@ pmir_check_same((string) $searched->items[0]->urn, 'urn:li:share:' . ($list_base
 ob_start();
 $table->display();
 $html = ob_get_clean();
-pmir_check(strpos($html, 'Retry selected') !== false && strpos($html, 'pmir_retry_nonce') !== false, 'the problems table renders its bulk action and retry form');
+pmir_check(strpos($html, 'Retry selected') !== false && strpos($html, 'action=pmir_retry') !== false, 'the problems table renders its bulk action and retry link');
 pmir_check(strpos($html, 'urn:li:share:' . ($list_base + 1)) !== false, 'the problems table renders its rows');
 
 foreach (['skipped' => 'skipped', 'rejected' => 'rejected'] as $outcome => $reason) {
@@ -471,7 +471,7 @@ ob_start();
 $skipped_table->display();
 $html = ob_get_clean();
 pmir_check(strpos($html, 'Fetch selected') !== false && strpos($html, 'https://www.linkedin.com/feed/update/urn:li:share:') !== false, 'the skipped table renders a LinkedIn link and bulk fetch');
-pmir_check(strpos($html, 'pmir_fetch_nonce') !== false, 'the skipped table renders a fetch button beside each row');
+pmir_check(strpos($html, 'action=pmir_fetch_urn') !== false, 'the skipped table renders a fetch link beside each row');
 
 $_REQUEST = ['paged' => 1];
 $rejected_table = new Pmir_Seen_Table('rejected');
