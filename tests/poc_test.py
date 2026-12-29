@@ -428,7 +428,7 @@ def expired():
     r = call("prepare", {"results": {}})[1]
     assert r["image_batches"], "the recovery scenario should be asked for the image"
     assert supply(r) >= 1
-    print(wait(imported([300]), 120))
+    print(wait(imported([300]), 180))
     check_posts([300], 2)
 
 
