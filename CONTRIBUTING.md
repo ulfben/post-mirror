@@ -28,40 +28,46 @@ change a development dependency.
 
 ## Local checks
 
-Run these from the root of the repository before pushing. CI runs them too.
-The PHP tools are developed for PHP 8.1, as `composer.json` says.
+Run this from the root of the repository before pushing. CI calls the same
+script, so local and CI checks cannot differ.
 
 ```sh
-php vendor/bin/php-cs-fixer fix --dry-run --diff --using-cache=no
-php vendor/bin/phpstan analyse --no-progress --memory-limit=1G
-php vendor/bin/phpcs --standard=phpcs.xml.dist -s
-ruff format --check .
-ruff check .
-mypy
-shellcheck lab/setup.sh scripts/*.sh tests/public_test.sh
-actionlint
-bash scripts/check_php.sh
-python3 scripts/build_zip.py && python3 scripts/check_zip.py
-bash scripts/check_plugin.sh
+bash scripts/check.sh
 ```
 
+It runs the independent checks at the same time, always runs all of them,
+prints one line for each that passes and the full output only for those that
+fail, and exits 1 if any failed. A missing tool is a failure that says how to
+install it. The PHP tools and Composer run with local PHP 8.1 or newer, else
+in Docker. The checks are:
+
+- `composer validate --strict` and `composer audit`.
+- PHP-CS-Fixer, PHPStan and PHPCS.
+- `ruff format --check .`, `ruff check .`, `mypy`, `shellcheck` and
+  `actionlint`.
+- The plugin zip build and check.
+
 - **PHP-CS-Fixer** uses PER-CS, four-space indentation and short arrays.
-- **PHPStan** runs at level 5 with the WordPress stubs. That level finds real
-  faults, such as wrong types and impossible branches, without requiring a
-  docblock or annotation on every array. There is no baseline file: fix each
-  finding, or ignore one with a comment that gives the reason.
+- **PHPStan** runs at level 8 with the WordPress stubs, the strict rules and a
+  cognitive complexity limit of 15 per function. There is no baseline file and
+  unused ignores fail: fix each finding, or write an ignore in place with a
+  comment that gives the reason. `strictRules.uselessCast` is off because the
+  WordPress stubs describe ideal types while database rows, options and
+  filters can return anything, so casts on them stay.
 - **PHPCS** checks the WordPress security, database and internationalisation
   sniffs and PHPCompatibilityWP for PHP 8.1 and newer. Layout rules are left
   to PHP-CS-Fixer.
 - **PHP syntax** is checked with `php -l` on every PHP version CI tests:
-  8.1, 8.2, 8.3, 8.4, 8.5 and 8.6. `bash scripts/check_php.sh 8.1 8.6`
-  checks only the versions you name.
+  8.1, 8.2, 8.3, 8.4, 8.5 and 8.6. Run `bash scripts/check_php.sh` to check
+  all six, or pass versions to check only those.
 - **The plugin zip** is built from `plugin/post-mirror` and checked to contain
-  the plugin and nothing else. `scripts/check_plugin.sh` installs the built zip
-  in a clean WordPress, checks that the status endpoint answers 401 without a
-  token, and runs the official Plugin Check on the installed plugin. It fails
-  on any error or warning. The clean WordPress uses `127.0.0.1:8092`; set
-  `CLEAN_PORT` to change it.
+  the plugin and nothing else. After `scripts/check.sh` has built the zip,
+  `bash scripts/check_plugin.sh` installs it in a clean WordPress, checks that
+  the status endpoint answers 401 without a token, and runs the official
+  Plugin Check on the installed plugin. It fails on any error or warning. The
+  clean WordPress uses `127.0.0.1:8092`; set `CLEAN_PORT` to change it.
+- **Secret scan** CI also runs gitleaks over the whole git history with a
+  pinned release whose checksum is verified.
 
 ## Tests
 
@@ -97,12 +103,17 @@ for a quick check). `all` runs `unit`, `web`, `bulk` and `killed`.
 newest stable release, `6.9` is the oldest supported line, and `coming` is the
 next beta, release candidate or nightly.
 
-CI runs `unit`, `web`, `bulk` and `killed` on PHP 8.1 and 8.6 against the
-newest WordPress and 6.9. PHP 8.2 to 8.5 each run an import, and nginx with
-PHP-FPM runs an import as well. Every week the same matrix also runs against
-the coming WordPress version. A test that cannot run fails; it is never
-skipped. GitHub turns the weekly schedule off after 60 days without activity;
-turn it on again in the Actions tab.
+CI runs the quick checks first: `scripts/check.sh`, PHP syntax on PHP 8.1 to
+8.6, and the gitleaks secret scan. The jobs that start WordPress wait for them.
+A pull request runs everything: `unit`, `web`, `bulk` and `killed` on PHP 8.1
+and 8.6 against the newest WordPress and 6.9; `import` on PHP 8.2 to 8.5;
+nginx with PHP-FPM on PHP 8.3; and Plugin Check. A push to `main` runs only the
+quick checks. A manual run has a `full` choice, off by default: without it, it
+runs the quick checks, Plugin Check, and `unit` and `web` on PHP 8.1 with the
+newest WordPress. Every week the full test matrix also runs against the coming
+WordPress version, with `composer audit`. A selected test group that cannot
+run fails; it is never skipped. GitHub turns the weekly schedule off after 60
+days without activity; turn it on again in the Actions tab.
 
 ## Layout
 

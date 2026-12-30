@@ -10,7 +10,10 @@ if (!defined('ABSPATH')) {
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 
-function pmir_record_seen($outcome, $entries, $now)
+/**
+ * @param list<array{id: mixed, reason: mixed}> $entries
+ */
+function pmir_record_seen(string $outcome, array $entries, int $now): void
 {
     global $wpdb;
     foreach ($entries as $entry) {
@@ -29,7 +32,7 @@ function pmir_record_seen($outcome, $entries, $now)
 }
 
 /** Record when a pending job first has all images, links and text in place. */
-function pmir_mark_ready_if_done($urn)
+function pmir_mark_ready_if_done(mixed $urn): bool
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
@@ -37,7 +40,7 @@ function pmir_mark_ready_if_done($urn)
         "SELECT links_ready, ready_at FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s AND state = 'pending'",
         $urn,
     ));
-    if (!$job || !(int) $job->links_ready || (int) $job->ready_at > 0) {
+    if ($job === null || (int) $job->links_ready === 0 || (int) $job->ready_at > 0) {
         return true;
     }
     $waiting = (int) $wpdb->get_var($wpdb->prepare(
@@ -50,13 +53,17 @@ function pmir_mark_ready_if_done($urn)
     return $wpdb->update($jobs, ['ready_at' => time()], ['urn' => $urn, 'state' => 'pending', 'ready_at' => 0]) !== false;
 }
 
-function pmir_iso_time($timestamp)
+function pmir_iso_time(mixed $timestamp): string
 {
     return gmdate('c', (int) $timestamp);
 }
 
-/** What an administrator needs to know about stalled or failed work. */
-function pmir_health()
+/**
+ * What an administrator needs to know about stalled or failed work.
+ *
+ * @return array{ok: bool, failed: int, blocked: int, stalled: int, oldest_ready: string|null, last_run: string|null, messages: list<string>}
+ */
+function pmir_health(): array
 {
     global $wpdb;
     $now = time();
@@ -111,7 +118,7 @@ function pmir_health()
         );
     }
     return [
-        'ok' => !$messages,
+        'ok' => $messages === [],
         'failed' => $failed,
         'blocked' => $blocked,
         'stalled' => $stalled,
@@ -122,10 +129,10 @@ function pmir_health()
 }
 
 /** Ask WP-Cron for a worker, and let it start a non-blocking request when the site allows it. */
-function pmir_schedule_work()
+function pmir_schedule_work(): void
 {
     update_option('pmir_last_asked', time(), false);
-    if (!wp_next_scheduled('pmir_worker')) {
+    if (pmir_is_falsy(wp_next_scheduled('pmir_worker'))) {
         wp_schedule_single_event(time(), 'pmir_worker');
     }
     if (!wp_installing() && !(defined('DISABLE_WP_CRON') && DISABLE_WP_CRON)) {
@@ -138,7 +145,7 @@ function pmir_schedule_work()
  * round. spawn_cron() does nothing inside WP-Cron, and it is refused while another
  * plugin's job runs, so without this the work would wait for a visit.
  */
-function pmir_cron_on_shutdown()
+function pmir_cron_on_shutdown(): void
 {
     if (!wp_doing_cron()) {
         return;
@@ -148,7 +155,7 @@ function pmir_cron_on_shutdown()
     wp_cache_delete('cron', 'options');
     $next = wp_next_scheduled('pmir_worker');
     $gmt_time = microtime(true);
-    if (!$next || $next > $gmt_time) {
+    if ($next === false || $next === 0 || $next > $gmt_time) {
         return;
     }
     $lock = (float) (wp_using_ext_object_cache()
@@ -159,6 +166,7 @@ function pmir_cron_on_shutdown()
     $doing_wp_cron = sprintf('%.22F', $gmt_time);
     set_transient('doing_cron', $doing_wp_cron);
     $cron_url = add_query_arg('doing_wp_cron', $doing_wp_cron, site_url('wp-cron.php'));
+    /** @var array{url: string, args: array<string, mixed>} $cron_request */
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
     $cron_request = apply_filters('cron_request', [
         'url' => $cron_url,
@@ -174,14 +182,14 @@ function pmir_cron_on_shutdown()
 }
 
 /** Do one bounded round in this request, for sites that cannot call themselves. */
-function pmir_run_inline_work()
+function pmir_run_inline_work(): void
 {
     if (apply_filters('pmir_inline_work', true)) {
         pmir_work();
     }
 }
 
-function pmir_next_job()
+function pmir_next_job(): ?stdClass
 {
     global $wpdb;
     return $wpdb->get_row($wpdb->prepare(
@@ -194,7 +202,7 @@ function pmir_next_job()
     ));
 }
 
-function pmir_work()
+function pmir_work(): void
 {
     global $wpdb;
     ignore_user_abort(true);
@@ -206,7 +214,7 @@ function pmir_work()
     $started = microtime(true);
     $steps = 0;
     $longest = 0;
-    while (microtime(true) - $started < PMIR_BUDGET && ($job = pmir_next_job())) {
+    while (microtime(true) - $started < PMIR_BUDGET && ($job = pmir_next_job()) !== null) {
         $step_started = microtime(true);
         pmir_step($job);
         $steps++;
@@ -227,7 +235,7 @@ function pmir_work()
 }
 
 /** Resolve one saved link step for a post, updating the stored label and destination. */
-function pmir_resolve_next_link($job)
+function pmir_resolve_next_link(stdClass $job): void
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
@@ -293,7 +301,7 @@ function pmir_resolve_next_link($job)
 }
 
 /** Import one image, resolve one link, or create the post when all its work is in place. */
-function pmir_step($job)
+function pmir_step(stdClass $job): void
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
@@ -312,7 +320,7 @@ function pmir_step($job)
     $image = null;
     try {
         $found = pmir_find_post((string) $job->urn, pmir_post_slug((string) $job->urn));
-        if ($found['id'] && $found['complete']) {
+        if (!pmir_is_falsy($found['id']) && $found['complete']) {
             $wpdb->delete($images, ['post_urn' => $job->urn]);
             $wpdb->delete($links, ['post_urn' => $job->urn]);
             $wpdb->update($jobs, [
@@ -337,7 +345,7 @@ function pmir_step($job)
                 ['attachment_id' => $id, 'url' => null, 'expires' => null],
                 ['post_urn' => $image->post_urn, 'position' => $image->position],
             );
-        } elseif (!(int) $job->links_ready) {
+        } elseif ((int) $job->links_ready === 0) {
             pmir_resolve_next_link($job);
         } else {
             $done = ['state' => 'imported', 'wp_id' => pmir_create_post($job), 'payload' => null] + $done;
@@ -345,7 +353,7 @@ function pmir_step($job)
         $wpdb->update($jobs, $done, ['urn' => $job->urn]);
         pmir_mark_ready_if_done($job->urn);
     } catch (PmirPermanentImportException $e) {
-        $message = preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
+        $message = (string) preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
         $wpdb->update($jobs, [
             'attempts' => PMIR_MAX_ATTEMPTS,
             'retry_at' => 0,
@@ -366,7 +374,7 @@ function pmir_step($job)
                 $image->post_urn,
             ));
         }
-        $message = preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
+        $message = (string) preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
         $wpdb->update($jobs, ['error' => mb_substr($message, 0, 300)], ['urn' => $job->urn]);
     }
 }

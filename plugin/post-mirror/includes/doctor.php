@@ -11,9 +11,17 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Site Health reads the plugin's own queue tables for diagnostics.
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names come from pmir_table(); no user input is interpolated.
 
-/** Site Health test definitions. */
-function pmir_site_status_tests($tests)
+/**
+ * Site Health test definitions.
+ *
+ * @param mixed $tests
+ * @return array<mixed>
+ */
+function pmir_site_status_tests(mixed $tests): array
 {
+    if (!is_array($tests)) {
+        $tests = [];
+    }
     $tests['direct']['pmir_organization'] = [
         'label' => __('Post Mirror: LinkedIn organisation', 'post-mirror'),
         'test' => 'pmir_site_health_organization',
@@ -53,8 +61,13 @@ function pmir_site_status_tests($tests)
     return $tests;
 }
 
-/** Build one Site Health result. */
-function pmir_site_health_result($label, $status, $description, $actions = [], $test = '')
+/**
+ * Build one Site Health result.
+ *
+ * @param list<string> $actions
+ * @return array{label: string, status: string, badge: array{label: string, color: string}, description: string, actions: string, test: string}
+ */
+function pmir_site_health_result(string $label, string $status, string $description, array $actions = [], string $test = ''): array
 {
     $colors = ['good' => 'green', 'recommended' => 'orange', 'critical' => 'red'];
     return [
@@ -71,7 +84,7 @@ function pmir_site_health_result($label, $status, $description, $actions = [], $
 }
 
 /** A link back to the Post Mirror settings page, for Site Health actions. */
-function pmir_site_health_settings_action()
+function pmir_site_health_settings_action(): string
 {
     return sprintf(
         '<p><a href="%s">%s</a></p>',
@@ -80,7 +93,8 @@ function pmir_site_health_settings_action()
     );
 }
 
-function pmir_site_health_organization()
+/** @return array<string, mixed> */
+function pmir_site_health_organization(): array
 {
     $organization = pmir_normalize_organization(get_option('pmir_organization'));
     if ($organization === null) {
@@ -105,11 +119,12 @@ function pmir_site_health_organization()
     );
 }
 
-function pmir_site_health_author()
+/** @return array<string, mixed> */
+function pmir_site_health_author(): array
 {
     $author = (int) get_option('pmir_author', 0);
     $user = $author > 0 ? get_userdata($author) : false;
-    if (!$user) {
+    if ($user === false) {
         return pmir_site_health_result(
             __('Post Mirror has no post author', 'post-mirror'),
             'critical',
@@ -131,7 +146,8 @@ function pmir_site_health_author()
     );
 }
 
-function pmir_site_health_category()
+/** @return array<string, mixed> */
+function pmir_site_health_category(): array
 {
     $category = (int) get_option('pmir_category', 0);
     if ($category <= 0) {
@@ -166,7 +182,8 @@ function pmir_site_health_category()
     );
 }
 
-function pmir_site_health_tag()
+/** @return array<string, mixed> */
+function pmir_site_health_tag(): array
 {
     $tag = (int) get_option('pmir_tag', 0);
     if ($tag <= 0) {
@@ -201,7 +218,8 @@ function pmir_site_health_tag()
     );
 }
 
-function pmir_site_health_token()
+/** @return array<string, mixed> */
+function pmir_site_health_token(): array
 {
     if ((string) get_option('pmir_token_hash') === '') {
         return pmir_site_health_result(
@@ -221,10 +239,22 @@ function pmir_site_health_token()
     );
 }
 
-function pmir_site_health_uploads()
+/** The uploads directory, or null when WordPress reports an error or no usable base directory. */
+function pmir_uploads_directory(): ?string
 {
     $uploads = wp_get_upload_dir();
-    if (!empty($uploads['error']) || empty($uploads['basedir']) || !wp_is_writable($uploads['basedir'])) {
+    $basedir = (string) $uploads['basedir'];
+    if (!pmir_is_falsy($uploads['error']) || pmir_is_falsy($basedir)) {
+        return null;
+    }
+    return $basedir;
+}
+
+/** @return array<string, mixed> */
+function pmir_site_health_uploads(): array
+{
+    $basedir = pmir_uploads_directory();
+    if ($basedir === null || !wp_is_writable($basedir)) {
         return pmir_site_health_result(
             __('Post Mirror cannot write to the uploads directory', 'post-mirror'),
             'critical',
@@ -242,7 +272,8 @@ function pmir_site_health_uploads()
     );
 }
 
-function pmir_site_health_tables()
+/** @return array<string, mixed> */
+function pmir_site_health_tables(): array
 {
     global $wpdb;
     $expected = ['jobs', 'images', 'links', 'seen_posts', 'requests'];
@@ -253,7 +284,7 @@ function pmir_site_health_tables()
             $missing[] = $name;
         }
     }
-    if ($missing) {
+    if ($missing !== []) {
         return pmir_site_health_result(
             __('Post Mirror queue tables are missing', 'post-mirror'),
             'critical',
@@ -294,10 +325,11 @@ function pmir_site_health_tables()
     );
 }
 
-function pmir_site_health_cron()
+/** @return array<string, mixed> */
+function pmir_site_health_cron(): array
 {
     $next = wp_next_scheduled('pmir_tick');
-    if (!$next) {
+    if ($next === false || $next === 0) {
         return pmir_site_health_result(
             __('The Post Mirror WP-Cron event is not scheduled', 'post-mirror'),
             'critical',
@@ -332,7 +364,8 @@ function pmir_site_health_cron()
     );
 }
 
-function pmir_site_health_last_contact()
+/** @return array<string, mixed> */
+function pmir_site_health_last_contact(): array
 {
     $last_contact = (int) get_option('pmir_last_make_contact', 0);
     if ($last_contact <= 0) {
@@ -357,10 +390,34 @@ function pmir_site_health_last_contact()
     );
 }
 
-/** Add a Post Mirror section to Site Health's debug information. */
-function pmir_debug_information($info)
+/**
+ * Add a Post Mirror section to Site Health's debug information.
+ *
+ * @param mixed $info
+ * @return array<mixed>
+ */
+function pmir_debug_information(mixed $info): array
 {
-    global $wpdb;
+    if (!is_array($info)) {
+        $info = [];
+    }
+    $identity = pmir_debug_identity_fields();
+    $last_run = get_option('pmir_last_run', null);
+    $counts = pmir_debug_queue_counts();
+    $fields = array_merge($identity, pmir_debug_connection_fields(), pmir_debug_activity_fields($counts, $last_run));
+    $info['post-mirror'] = [
+        'label' => __('Post Mirror', 'post-mirror'),
+        'show_count' => false,
+        'fields' => $fields,
+    ];
+    return $info;
+}
+
+/**
+ * @return array<string, array{label: string, value: string}>
+ */
+function pmir_debug_identity_fields(): array
+{
     $organization = pmir_normalize_organization(get_option('pmir_organization'));
     $author = (int) get_option('pmir_author', 0);
     $user = $author > 0 ? get_userdata($author) : false;
@@ -368,20 +425,14 @@ function pmir_debug_information($info)
     $category_term = $category > 0 ? get_term($category, 'category') : null;
     $tag = (int) get_option('pmir_tag', 0);
     $tag_term = $tag > 0 ? get_term($tag, 'post_tag') : null;
-    $uploads = wp_get_upload_dir();
-    $last_run = get_option('pmir_last_run', null);
-    $counts = [];
-    foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
-        $counts[(string) $row->state] = (int) $row->n;
-    }
-    $fields = [
+    return [
         'organisation' => [
             'label' => __('LinkedIn organisation', 'post-mirror'),
             'value' => $organization !== null ? $organization : __('Not set', 'post-mirror'),
         ],
         'author' => [
             'label' => __('Post author', 'post-mirror'),
-            'value' => $user ? $user->display_name : __('Not set', 'post-mirror'),
+            'value' => $user !== false ? $user->display_name : __('Not set', 'post-mirror'),
         ],
         'category' => [
             'label' => __('Category', 'post-mirror'),
@@ -391,27 +442,47 @@ function pmir_debug_information($info)
             'label' => __('Tag', 'post-mirror'),
             'value' => $tag_term instanceof WP_Term ? $tag_term->name : __('None', 'post-mirror'),
         ],
+    ];
+}
+
+/**
+ * @return array<string, array{label: string, value: string}>
+ */
+function pmir_debug_connection_fields(): array
+{
+    $uploads_dir = pmir_uploads_directory();
+    return [
         'token' => [
             'label' => __('Make token', 'post-mirror'),
             'value' => (string) get_option('pmir_token_hash') !== '' ? __('Set', 'post-mirror') : __('Not set', 'post-mirror'),
         ],
         'uploads' => [
             'label' => __('Uploads writable', 'post-mirror'),
-            'value' => empty($uploads['error']) && !empty($uploads['basedir']) && wp_is_writable($uploads['basedir'])
+            'value' => $uploads_dir !== null && wp_is_writable($uploads_dir)
                 ? __('Yes', 'post-mirror') : __('No', 'post-mirror'),
         ],
         'schema' => [
             'label' => __('Queue schema version', 'post-mirror'),
             'value' => (string) (int) get_option('pmir_schema_version', 0),
         ],
+    ];
+}
+
+/**
+ * @param array<string, int> $counts
+ * @return array<string, array{label: string, value: string}>
+ */
+function pmir_debug_activity_fields(array $counts, mixed $last_run): array
+{
+    return [
         'queue' => [
             'label' => __('Queue counts', 'post-mirror'),
-            'value' => $counts ? (string) wp_json_encode($counts) : __('Empty', 'post-mirror'),
+            'value' => $counts !== [] ? (string) wp_json_encode($counts) : __('Empty', 'post-mirror'),
         ],
         'cron' => [
             'label' => __('WP-Cron event', 'post-mirror'),
-            'value' => wp_next_scheduled('pmir_tick')
-                ? pmir_admin_time((int) wp_next_scheduled('pmir_tick')) : __('Not scheduled', 'post-mirror'),
+            'value' => ($next = wp_next_scheduled('pmir_tick')) !== false && $next !== 0
+                ? pmir_admin_time((int) $next) : __('Not scheduled', 'post-mirror'),
         ],
         'last_make' => [
             'label' => __('Last contact from Make', 'post-mirror'),
@@ -420,14 +491,19 @@ function pmir_debug_information($info)
         ],
         'last_run' => [
             'label' => __('Last worker run', 'post-mirror'),
-            'value' => is_array($last_run) && !empty($last_run['at'])
+            'value' => is_array($last_run) && !pmir_is_falsy($last_run['at'] ?? null)
                 ? pmir_admin_time((int) $last_run['at']) : __('Never', 'post-mirror'),
         ],
     ];
-    $info['post-mirror'] = [
-        'label' => __('Post Mirror', 'post-mirror'),
-        'show_count' => false,
-        'fields' => $fields,
-    ];
-    return $info;
+}
+
+/** @return array<string, int> */
+function pmir_debug_queue_counts(): array
+{
+    global $wpdb;
+    $counts = [];
+    foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
+        $counts[(string) $row->state] = (int) $row->n;
+    }
+    return $counts;
 }

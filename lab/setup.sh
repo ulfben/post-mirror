@@ -40,11 +40,12 @@ sed "s/8088/$LAB_PORT/g" nginx.conf > .generated/nginx.conf
 wp() { docker compose run --rm -T cli wp "$@"; }
 docker compose up -d --wait db
 docker compose up -d
-# nginx answers 502 while the web container copies WordPress on first start.
+# nginx serves 403 or 404 while the web container copies WordPress into the
+# shared volume, and 502 until PHP-FPM is running.
 for _ in $(seq 60); do
     code=$(curl -s -o /dev/null -w '%{http_code}' "http://$SITE_HOST:$LAB_PORT/" || true)
     case "$code" in
-        000 | 502 | 503 | 504) ;;
+        000 | 403 | 404 | 502 | 503 | 504) ;;
         *) break ;;
     esac
     sleep 1

@@ -10,13 +10,13 @@ if (!defined('ABSPATH')) {
 
 const PMIR_SCHEMA_VERSION = 5;
 
-function pmir_table($name)
+function pmir_table(string $name): string
 {
     global $wpdb;
     return $wpdb->prefix . 'pmir_' . $name;
 }
 
-function pmir_install_schema()
+function pmir_install_schema(): void
 {
     global $wpdb;
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -85,7 +85,7 @@ function pmir_install_schema()
     update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
 }
 
-function pmir_maybe_upgrade_schema()
+function pmir_maybe_upgrade_schema(): void
 {
     if ((int) get_option('pmir_schema_version', 0) < PMIR_SCHEMA_VERSION) {
         pmir_install_schema();

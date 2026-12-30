@@ -45,10 +45,19 @@ jobs:
           LWM_REFERENCE: /tmp/lwm-reference
         run: bash scripts/ci_run.sh nginx 8.3 "${{ matrix.wordpress }}" import
 
+  audit:
+    name: Composer audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Audit PHP dependencies
+        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" composer:2 composer audit
+
   ci:
     name: ci
     if: always()
-    needs: [tests, tests-nginx]
+    needs: [tests, tests-nginx, audit]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
