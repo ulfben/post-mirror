@@ -95,7 +95,7 @@ bash scripts/ci_run.sh nginx 8.3 latest import
 
 The groups are `unit` (parity, links, images, link steps, link budget,
 reshares, post and media lookup, prepare rules, commands and Site Health,
-schema, uninstall, database errors with a real deadlock, and the Make
+schema, uninstall, database errors with a real deadlock, round budgets, and the Make
 blueprints), `web`
 (admin, admin commands, work, Make scenario replays, then the fast import
 scenarios), `bulk` (three posts with 21 images), `killed` (workers killed

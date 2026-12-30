@@ -478,6 +478,15 @@ def noloopback():
     php("update_option('pmir_test_no_loopback',1);echo 1;")
     try:
         assert supply(prepare([post(500, 2)])[1]) == 2
+        # A round stops before a step whose longest wait does not fit in the
+        # time left, so a slow image step can end a round between images. Each
+        # Make request runs another inline round; no visit or loopback may be
+        # needed to finish.
+        for _ in range(5):
+            if php_jobs([500]) == ["imported"]:
+                break
+            status, reply = call("prepare", {"results": {}})
+            assert status == 200, (status, reply)
         assert php_jobs([500]) == ["imported"], php_jobs([500])
         check_posts([500], 2)
     finally:

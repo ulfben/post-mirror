@@ -202,6 +202,24 @@ function pmir_next_job(): ?stdClass
     ));
 }
 
+/** The longest a job's next step could wait for the network, to see whether it fits the round. */
+function pmir_step_longest_wait(stdClass $job): float
+{
+    global $wpdb;
+    $waiting = pmir_db_var($wpdb->prepare(
+        "SELECT 1 FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL LIMIT 1",
+        $job->urn,
+    ));
+    if ($waiting !== null) {
+        return (float) PMIR_IMAGE_TIMEOUT;
+    }
+    if ((int) $job->links_ready === 0) {
+        $spent = max(0, (int) ($job->links_spent_ms ?? 0)) / 1000.0;
+        return max(0.0, min((float) PMIR_LINK_TIMEOUT, (float) PMIR_POST_LINK_BUDGET - $spent));
+    }
+    return 0.0;
+}
+
 function pmir_work(): void
 {
     global $wpdb;
@@ -212,14 +230,18 @@ function pmir_work(): void
         return;
     }
     $started = microtime(true);
+    $deadline = $started + (float) PMIR_ROUND_BUDGET;
     $steps = 0;
     $longest = 0;
     $more = false;
     try {
         try {
-            while (microtime(true) - $started < PMIR_BUDGET && ($job = pmir_next_job()) !== null) {
+            while (($job = pmir_next_job()) !== null) {
+                if ($steps > 0 && microtime(true) + pmir_step_longest_wait($job) > $deadline) {
+                    break;
+                }
                 $step_started = microtime(true);
-                pmir_step($job);
+                pmir_step($job, $deadline);
                 $steps++;
                 $longest = max($longest, microtime(true) - $step_started);
             }
@@ -247,7 +269,7 @@ function pmir_work(): void
 }
 
 /** Resolve one saved link step for a post, updating the stored label and destination. */
-function pmir_resolve_next_link(stdClass $job): void
+function pmir_resolve_next_link(stdClass $job, ?float $deadline = null): void
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
@@ -283,6 +305,10 @@ function pmir_resolve_next_link(stdClass $job): void
     }
     $remaining_ms = max(1, $budget_ms - $spent_ms);
     $timeout_ms = min($link_timeout_ms, $remaining_ms);
+    if ($deadline !== null) {
+        $round_ms = (int) floor(($deadline - microtime(true)) * 1000);
+        $timeout_ms = max(1, min($timeout_ms, $round_ms));
+    }
     $started_ms = (int) round(microtime(true) * 1000);
     pmir_db_update($jobs, ['links_started_ms' => $started_ms], ['urn' => $job->urn]);
     try {
@@ -313,7 +339,7 @@ function pmir_resolve_next_link(stdClass $job): void
 }
 
 /** Import one image, resolve one link, or create the post when all its work is in place. */
-function pmir_step(stdClass $job): void
+function pmir_step(stdClass $job, ?float $deadline = null): void
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
@@ -351,14 +377,14 @@ function pmir_step(stdClass $job): void
         ));
         $done = ['attempts' => 0, 'retry_at' => 0, 'error' => null, 'state' => 'pending'];
         if ($image !== null) {
-            $id = pmir_import_image($image);
+            $id = pmir_import_image($image, $deadline);
             pmir_db_update(
                 $images,
                 ['attachment_id' => $id, 'url' => null, 'expires' => null],
                 ['post_urn' => $image->post_urn, 'position' => $image->position],
             );
         } elseif ((int) $job->links_ready === 0) {
-            pmir_resolve_next_link($job);
+            pmir_resolve_next_link($job, $deadline);
         } else {
             $done = ['state' => 'imported', 'wp_id' => pmir_create_post($job), 'payload' => null] + $done;
         }
@@ -377,7 +403,7 @@ function pmir_step(stdClass $job): void
             ),
         ], ['urn' => $job->urn]);
     } catch (Throwable $e) {
-        if ($image !== null && !$e instanceof PmirDatabaseException) {
+        if ($image !== null && !$e instanceof PmirDatabaseException && !$e instanceof PmirImageTimeLimitException) {
             // A refused signed address means the rest of the batch is suspect too.
             // Ask Make for fresh addresses for every image still unattempted.
             pmir_db_write($wpdb->prepare(

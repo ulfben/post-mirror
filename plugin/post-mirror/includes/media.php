@@ -8,6 +8,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/** An image download that stopped because this round ran out of time. */
+class PmirImageTimeLimitException extends RuntimeException {}
+
+/** Whether a WordPress HTTP error is a timeout rather than a refusal or network failure. */
+function pmir_is_timeout_error(WP_Error $error): bool
+{
+    $message = strtolower($error->get_error_message());
+    return strpos($message, 'timed out') !== false
+        || strpos($message, 'timeout') !== false
+        || strpos($message, 'curl error 28') !== false;
+}
+
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
@@ -166,7 +178,7 @@ function pmir_find_media(mixed $post_urn, mixed $image_urn): array
     return ['id' => $id, 'url' => (string) wp_get_attachment_url($id)];
 }
 
-function pmir_import_image(stdClass $image): int
+function pmir_import_image(stdClass $image, ?float $deadline = null): int
 {
     require_once ABSPATH . 'wp-admin/includes/file.php';
     require_once ABSPATH . 'wp-admin/includes/media.php';
@@ -182,13 +194,21 @@ function pmir_import_image(stdClass $image): int
     if (!pmir_valid_download_url($image->url)) {
         throw new RuntimeException(__('Image URL is outside the permitted LinkedIn hosts', 'post-mirror'));
     }
+    $timeout = (float) PMIR_IMAGE_TIMEOUT;
+    if ($deadline !== null) {
+        $timeout = min($timeout, max(0.001, $deadline - microtime(true)));
+    }
+    $limited = $timeout < (float) PMIR_IMAGE_TIMEOUT;
     $path = wp_tempnam('pmir');
     try {
         $response = wp_safe_remote_get((string) $image->url, [
-            'timeout' => 20, 'redirection' => 0, 'stream' => true, 'filename' => $path,
+            'timeout' => $timeout, 'redirection' => 0, 'stream' => true, 'filename' => $path,
             'limit_response_size' => PMIR_IMAGE_LIMIT + 1,
         ]);
         if (is_wp_error($response)) {
+            if ($limited && pmir_is_timeout_error($response)) {
+                throw new PmirImageTimeLimitException(__('Image download ran out of time for this round', 'post-mirror'));
+            }
             throw new RuntimeException(sprintf(
                 /* translators: %s: HTTP error message. */
                 __('Image download failed: %s', 'post-mirror'),

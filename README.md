@@ -47,7 +47,7 @@ to `wp-cron.php`. When any WP-Cron run ends and `pmir_worker` is due, the plugin
 sends one non-blocking request to `wp-cron.php` on `shutdown`, after the cron
 lock is released. The next round then starts without a visitor, also when
 another plugin's job was running; this works with `DISABLE_WP_CRON` too. Each Prepare or Images request from Make also runs one
-bounded round inline after saving its data, within the same 15-second budget,
+bounded round inline after saving its data, within the same round limit,
 so sites that cannot reach themselves still finish. Retry, Retry all and bulk
 Retry in wp-admin only schedule the work and return without waiting. A
 `pmir_tick` WP-Cron event runs every minute as a final safety net, and with
@@ -75,7 +75,10 @@ Prepare and Images require `Content-Type: application/json` (415 otherwise),
 valid JSON (400 otherwise) and a body of at most 4 MB (413 otherwise). They
 refuse malformed request fields with a 400 and a plain explanation.
 
-Work runs in saved steps with a 15-second budget per worker run. Every step
+Work runs in saved steps within a 25-second round, in all. A step starts only
+when its longest wait fits in the time left, and the first step of a round
+always starts so a slow site never stops making progress. Image downloads
+time out after at most 20 seconds, never later than the round's end. Every step
 is committed before the next one starts, so a request killed at any point costs
 one step and creates no duplicate.
 
@@ -183,6 +186,8 @@ imported when it later becomes eligible. Posts LinkedIn reports as missing
 
 A failing step is tried up to five times with a growing delay between attempts.
 A download that is refused asks Make for a fresh image address before retrying.
+A download cut short because the round ran out of time keeps its image address
+and counts as one attempt.
 A missing image status, 429 or 5xx answer is treated as temporary: the post
 waits and retries later without counting towards blocking. Images answered only
 in LinkedIn's error map are handled like other unavailable results and listed in
