@@ -122,6 +122,11 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
     return $pre;
 }, 10, 3);
 
+// Stands in for another plugin's slow WP-Cron job.
+add_action('pmir_test_slow_job', function () {
+    sleep(12);
+});
+
 add_action('rest_api_init', function () {
     register_rest_route('pmir-test/v1', '/config', [
         'methods' => 'GET',

@@ -1,8 +1,10 @@
 """Run the work notice and health checks, and prove Make's requests alone finish an import."""
 
+import base64
 import json
 import os
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -222,6 +224,75 @@ def make_only():
         else:
             web_php(f"update_option('pmir_organization', {json.dumps(saved['org'])}); echo 1;")
         web_php(CLEANUP % ((json.dumps(URN),) * 4))
+
+
+def busy_cron():
+    """Work that comes due while another plugin's WP-Cron job runs starts when that job ends."""
+    urn = "urn:li:share:7650"
+    cleanup = CLEANUP % ((json.dumps(urn),) * 4)
+    lock_sql = "SELECT COUNT(*) FROM wp_options WHERE option_name = '_transient_doing_cron'"
+    state_sql = f"SELECT state FROM wp_pmir_jobs WHERE urn = '{urn}'"
+    site = os.environ.get("PUBLIC_SITE") or f"http://{ENV['SITE_HOST']}:{ENV['LAB_PORT']}"
+    web_php(cleanup)
+    tick = web_php("echo json_encode(wp_next_scheduled('pmir_tick'));")
+    org = web_php("echo json_encode(get_option('pmir_organization', null));")
+    payload = {
+        "id": urn,
+        "author": ORG,
+        "visibility": "PUBLIC",
+        "lifecycleState": "PUBLISHED",
+        "publishedAt": 1600000064900,
+        "commentary": "Busy cron import\n\nBody.",
+        "content": {},
+    }
+    try:
+        # Let WordPress's own due jobs finish, so that the slow one is the only one.
+        for _ in range(60):
+            web_php("wp_clear_scheduled_hook('pmir_tick'); wp_clear_scheduled_hook('pmir_worker'); echo 1;")
+            if web_php("echo json_encode(count(wp_get_ready_cron_jobs()));") == 0 and db_query(lock_sql) == "0":
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("WP-Cron never became idle")
+        web_php(
+            f"update_option('pmir_organization', {json.dumps(ORG)});"
+            "wp_schedule_single_event(time() - 1, 'pmir_test_slow_job'); echo 1;"
+        )
+
+        def run_slow_job():
+            request = urllib.request.Request(f"{site}/wp-cron.php", headers={"User-Agent": "post-mirror-test"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                response.read()
+
+        slow_job = threading.Thread(target=run_slow_job)
+        slow_job.start()
+        time.sleep(3)
+        web_php(
+            """
+        global $wpdb;
+        $wpdb->insert(pmir_table('jobs'), ['urn' => __URN__, 'payload' => base64_decode('__PAYLOAD__'),
+            'published_ms' => 1600000064900, 'state' => 'pending', 'links_ready' => 1, 'ready_at' => time()]);
+        pmir_schedule_work();
+        echo 1;
+        """.replace("__URN__", json.dumps(urn)).replace(
+                "__PAYLOAD__", base64.b64encode(json.dumps(payload).encode()).decode()
+            )
+        )
+        assert db_query(lock_sql) == "1", "the slow job should still hold the cron lock"
+        assert db_query(state_sql) == "pending"
+        slow_job.join()
+        # Only the database is read from here on: nothing visits the site.
+        deadline = time.time() + 20
+        while db_query(state_sql) != "imported":
+            assert time.time() < deadline, "the work was not started when the other job ended"
+            time.sleep(1)
+        print("PASS busy cron (work starts when another plugin's job ends)")
+    finally:
+        web_php(cleanup)
+        if org is not None:
+            web_php(f"update_option('pmir_organization', {json.dumps(org)}, false); echo 1;")
+        if tick:
+            web_php(f"wp_schedule_event({int(tick)}, 'pmir_minute', 'pmir_tick'); echo 1;")
 
 
 def disable_wp_cron():
@@ -727,6 +798,7 @@ def main():
     existing_post()
     make_only()
     no_visitor_chain()
+    busy_cron()
     disable_wp_cron()
 
 

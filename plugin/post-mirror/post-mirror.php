@@ -66,6 +66,7 @@ add_filter('cron_schedules', function ($schedules) {
 // The safety net and the single-event worker requested by Make and wp-admin.
 add_action('pmir_tick', 'pmir_work');
 add_action('pmir_worker', 'pmir_work');
+add_action('shutdown', 'pmir_cron_on_shutdown');
 
 add_action('rest_api_init', 'pmir_register_routes');
 add_filter('rest_pre_dispatch', 'pmir_rest_pre_dispatch', 10, 3);

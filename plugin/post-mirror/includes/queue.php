@@ -133,10 +133,29 @@ function pmir_schedule_work()
     }
 }
 
-/** Ask wp-cron.php for another round after this request releases its lock. */
+/**
+ * When any WP-Cron run ends with our work still due, ask wp-cron.php for another
+ * round. spawn_cron() does nothing inside WP-Cron, and it is refused while another
+ * plugin's job runs, so without this the work would wait for a visit.
+ */
 function pmir_cron_on_shutdown()
 {
+    if (!wp_doing_cron()) {
+        return;
+    }
+    // This request read the events when it began. Another may have added ours since.
+    wp_cache_delete('alloptions', 'options');
+    wp_cache_delete('cron', 'options');
+    $next = wp_next_scheduled('pmir_worker');
     $gmt_time = microtime(true);
+    if (!$next || $next > $gmt_time) {
+        return;
+    }
+    $lock = (float) (wp_using_ext_object_cache()
+        ? wp_cache_get('doing_cron', 'transient', true) : get_transient('doing_cron'));
+    if ($lock + (int) constant('WP_CRON_LOCK_TIMEOUT') > $gmt_time) {
+        return; // Another run is going, and does this when it ends.
+    }
     $doing_wp_cron = sprintf('%.22F', $gmt_time);
     set_transient('doing_cron', $doing_wp_cron);
     $cron_url = add_query_arg('doing_wp_cron', $doing_wp_cron, site_url('wp-cron.php'));
@@ -204,9 +223,6 @@ function pmir_work()
     $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     if ($more) {
         pmir_schedule_work();
-        if (wp_doing_cron()) {
-            add_action('shutdown', 'pmir_cron_on_shutdown');
-        }
     }
 }
 

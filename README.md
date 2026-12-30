@@ -43,10 +43,10 @@ small saved steps: download one image, resolve one link, or create the post.
 
 The plugin schedules its next step as a single WP-Cron event (`pmir_worker`)
 and calls WordPress's `spawn_cron()` to start a non-blocking loopback request
-to `wp-cron.php`. When a worker round inside WP-Cron leaves work, it sends one
-non-blocking request to `wp-cron.php` on `shutdown`, after releasing the cron
-lock, so the next round starts without a visitor; this also works with
-`DISABLE_WP_CRON`. Each Prepare or Images request from Make also runs one
+to `wp-cron.php`. When any WP-Cron run ends and `pmir_worker` is due, the plugin
+sends one non-blocking request to `wp-cron.php` on `shutdown`, after the cron
+lock is released. The next round then starts without a visitor, also when
+another plugin's job was running; this works with `DISABLE_WP_CRON` too. Each Prepare or Images request from Make also runs one
 bounded round inline after saving its data, within the same 15-second budget,
 so sites that cannot reach themselves still finish. Retry, Retry all and bulk
 Retry in wp-admin only schedule the work and return without waiting. A
