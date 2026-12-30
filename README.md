@@ -112,11 +112,11 @@ one step and creates no duplicate.
 - **Report** counts every post seen and shows one of three views at a time,
   also chosen with views and counts: rejected reasons, skipped reasons and
   skipped reshares.
-- **Site Health** (`Tools > Site Health`) adds nine Post Mirror tests:
+- **Site Health** (`Tools > Site Health`) adds ten Post Mirror tests:
   organisation, author, category, tag, Make token, uploads directory, queue
-  tables, WP-Cron and the last contact from Make. WordPress's own loopback
-  test covers reaching the site. Site Health's debug information section shows
-  the same Post Mirror facts without the token or its hash.
+  tables, link lookups, WP-Cron and the last contact from Make. WordPress's
+  own loopback test covers reaching the site. Site Health's debug information
+  section shows the same Post Mirror facts without the token or its hash.
 
 All pages and actions require `manage_options`, and every form and bulk action
 uses a nonce.

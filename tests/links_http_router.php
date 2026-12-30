@@ -34,6 +34,10 @@ if ($path === '/to-ipv6') {
     header('Location: http://[2606:4700:4700::1111]/secret', true, 302);
     return;
 }
+if ($path === '/to-link-local') {
+    header('Location: http://169.254.169.254/latest', true, 302);
+    return;
+}
 if ($path === '/to-403') {
     header('Location: /forbidden', true, 302);
     return;

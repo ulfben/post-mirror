@@ -50,6 +50,10 @@ function pmir_site_status_tests(mixed $tests): array
         'label' => __('Post Mirror: queue tables', 'post-mirror'),
         'test' => 'pmir_site_health_tables',
     ];
+    $tests['direct']['pmir_links'] = [
+        'label' => __('Post Mirror: link lookups', 'post-mirror'),
+        'test' => 'pmir_site_health_links',
+    ];
     $tests['direct']['pmir_cron'] = [
         'label' => __('Post Mirror: WP-Cron running', 'post-mirror'),
         'test' => 'pmir_site_health_cron',
@@ -322,6 +326,27 @@ function pmir_site_health_tables(): array
         ),
         [],
         'pmir_tables',
+    );
+}
+
+/** @return array<string, mixed> */
+function pmir_site_health_links(): array
+{
+    if (!pmir_links_can_look_up()) {
+        return pmir_site_health_result(
+            __('Post Mirror cannot check link addresses', 'post-mirror'),
+            'recommended',
+            __('Update WordPress to turn link lookups on. This version cannot tell public addresses from internal ones, so shortened links are kept as they are written and page titles are not fetched.', 'post-mirror'),
+            [],
+            'pmir_links',
+        );
+    }
+    return pmir_site_health_result(
+        __('Post Mirror can check link addresses', 'post-mirror'),
+        'good',
+        __('Shortened LinkedIn links are expanded and page titles are looked up through WordPress, which refuses internal addresses.', 'post-mirror'),
+        [],
+        'pmir_links',
     );
 }
 

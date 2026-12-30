@@ -31,6 +31,12 @@ const PMIR_ERROR_PAGE_TITLES = [
     'attention required',
 ];
 
+/** Whether this WordPress refuses link-local and other internal addresses in HTTP requests. */
+function pmir_links_can_look_up(): bool
+{
+    return wp_http_validate_url('http://169.254.169.254/') === false;
+}
+
 /** Remove tracking parameters and add https:// before www. links. */
 function pmir_clean_url(mixed $value): string
 {
@@ -340,6 +346,9 @@ function pmir_response_url(array $response, mixed $fallback): string
  */
 function pmir_http_get_public(mixed $url, float|int $timeout, int $limit, bool $accept_html = false, int $redirection = 0): array
 {
+    if (!pmir_links_can_look_up()) {
+        throw new RuntimeException(__('This WordPress cannot check link addresses', 'post-mirror'));
+    }
     if (!pmir_valid_fetch_url($url)) {
         throw new InvalidArgumentException(__('Invalid page URL', 'post-mirror'));
     }
@@ -562,6 +571,9 @@ function pmir_resolve_url(mixed $value, ?callable $fetch = null, float|int|null 
     $value = (string) $value;
     if (!pmir_is_shortened_link($value)) {
         return pmir_clean_url($value);
+    }
+    if ($fetch === null && !pmir_links_can_look_up()) {
+        return $value;
     }
     $deadline = $deadline === null ? microtime(true) + 15.0 : (float) $deadline;
     $fetch = $fetch ?? 'pmir_redirect_fetch';

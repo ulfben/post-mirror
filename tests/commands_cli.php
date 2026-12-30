@@ -560,10 +560,11 @@ $expected_tests = [
     'pmir_token' => 'pmir_site_health_token',
     'pmir_uploads' => 'pmir_site_health_uploads',
     'pmir_tables' => 'pmir_site_health_tables',
+    'pmir_links' => 'pmir_site_health_links',
     'pmir_cron' => 'pmir_site_health_cron',
     'pmir_last_contact' => 'pmir_site_health_last_contact',
 ];
-pmir_check_same(count($tests['direct']), 9, 'Site Health registers nine Post Mirror tests');
+pmir_check_same(count($tests['direct']), 10, 'Site Health registers ten Post Mirror tests');
 foreach ($expected_tests as $key => $callback) {
     pmir_check(isset($tests['direct'][$key]['test']) && $tests['direct'][$key]['test'] === $callback, "Site Health registers $key");
     pmir_check($tests['direct'][$key]['label'] !== '', "Site Health labels $key");
@@ -672,6 +673,23 @@ try {
 
 wp_clear_scheduled_hook('pmir_tick');
 wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
+pmir_check(function_exists('pmir_site_health_links') && function_exists('pmir_links_can_look_up'), 'Site Health has a link lookup test');
+$links_can = wp_http_validate_url('http://169.254.169.254/') === false;
+pmir_check_same(pmir_links_can_look_up(), $links_can, 'link lookup capability asks WordPress');
+if (function_exists('pmir_site_health_links')) {
+    $links_on = pmir_test_health_status('pmir_site_health_links');
+    pmir_check_same($links_on['status'], $links_can ? 'good' : 'recommended', 'link lookups match what WordPress can check');
+}
+if ($links_can) {
+    add_filter('http_request_host_is_external', '__return_true');
+    $links_off = pmir_test_health_status('pmir_site_health_links');
+    remove_filter('http_request_host_is_external', '__return_true');
+    pmir_check_same($links_off['status'], 'recommended', 'a WordPress that cannot check addresses recommends an update');
+} else {
+    $links_off = pmir_test_health_status('pmir_site_health_links');
+}
+pmir_check(strpos($links_off['description'], 'Update WordPress') !== false, 'the link lookup recommendation says an update turns lookups on');
+
 pmir_check_same(pmir_test_health_status('pmir_site_health_cron')['status'], 'good', 'WP-Cron is good when scheduled');
 wp_clear_scheduled_hook('pmir_tick');
 pmir_check_same(pmir_test_health_status('pmir_site_health_cron')['status'], 'critical', 'WP-Cron is critical when not scheduled');

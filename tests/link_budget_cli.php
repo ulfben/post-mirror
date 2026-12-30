@@ -90,64 +90,111 @@ function pmir_budget_prepare($urn, $commentary)
     return $wpdb->get_row($wpdb->prepare("SELECT * FROM " . pmir_table('jobs') . " WHERE urn = %s", $urn));
 }
 
-// Waiting 31 seconds between two lookups is not lookup time: both links resolve.
-$job = pmir_budget_prepare($urn_wait, 'First https://lnkd.in/alpha and second https://lnkd.in/beta');
-pmir_step($job);
-$rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_wait));
-pmir_check_same($rows[0]->destination, 'https://example.test/alpha', 'first link resolves before the wait');
-pmir_check_same($rows[0]->label, 'Alpha page', 'first link keeps its page title');
-pmir_check_same((int) $rows[1]->resolved, 0, 'second link waits for the next step');
-$job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
-pmir_check_same((int) $job->links_started_ms, 0, 'a finished lookup clears its start marker');
-
-sleep(31);
-
-$job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
-pmir_step($job);
-$rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_wait));
-pmir_check_same($rows[1]->destination, 'https://example.test/beta', 'waiting 31 seconds does not use up the link budget');
-pmir_check_same($rows[1]->label, 'Beta page', 'the second link still gets its page title');
-pmir_check_same((int) $rows[1]->resolved, 1, 'the second link is resolved after the wait');
-$job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
-pmir_check_same((int) $job->links_ready, 1, 'both links finish after the wait');
-pmir_check((int) $job->links_spent_ms < 10000, 'only lookup time is charged to the budget');
-
-// A killed lookup still counts, and repeated kills cannot keep a post forever.
-$commentary = 'Links';
-for ($i = 1; $i <= 7; $i++) {
-    $commentary .= " https://lnkd.in/k$i";
-}
-$job = pmir_budget_prepare($urn_killed, $commentary);
-update_option('pmir_test_http_log', [], false);
-$steps = 0;
-while ((int) $job->links_ready === 0 && $steps < 8) {
-    $now_ms = (int) round(microtime(true) * 1000);
-    // As if a previous process set the marker and was killed 60 seconds ago.
-    $wpdb->update($jobs, ['links_started_ms' => $now_ms - 60000], ['urn' => $urn_killed]);
-    $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_killed));
+if (wp_http_validate_url('http://169.254.169.254/') !== false) {
+    // Without link lookups every shortened link resolves immediately and no request is made.
+    $job = pmir_budget_prepare($urn_wait, 'First https://lnkd.in/alpha and second https://lnkd.in/beta');
     pmir_step($job);
-    $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_killed));
-    pmir_check_same((int) $job->links_started_ms, 0, "killed lookup step $steps clears the start marker");
-    $steps++;
-    if ($steps === 1) {
-        pmir_check((int) $job->links_spent_ms >= 5000, 'a killed lookup charges the lookup timeout');
-    }
-}
-pmir_check_same((int) $job->links_ready, 1, 'the link stage ends once killed lookups exhaust the budget');
-pmir_check((int) $job->links_spent_ms >= 30000, 'killed lookups consume the post link budget');
-$rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_killed));
-$log = get_option('pmir_test_http_log', []);
-$requested = array_values(array_filter($log, fn($url) => strpos($url, 'https://lnkd.in/k') === 0));
-pmir_check_same($requested, [
-    'https://lnkd.in/k1', 'https://lnkd.in/k2', 'https://lnkd.in/k3', 'https://lnkd.in/k4', 'https://lnkd.in/k5',
-], 'only the links within the budget were requested');
-pmir_check_same(array_slice(array_map(fn($row) => $row->destination, $rows), 0, 5), [
-    'https://example.test/k1', 'https://example.test/k2', 'https://example.test/k3',
-    'https://example.test/k4', 'https://example.test/k5',
-], 'the links within the budget resolve normally');
-pmir_check_same(array_slice(array_map(fn($row) => $row->destination, $rows), 5), [
-    'https://lnkd.in/k6', 'https://lnkd.in/k7',
-], 'the links past the budget stay shortened');
-pmir_check($steps <= 6, 'killed lookups stop after the budget is spent');
+    $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_wait));
+    pmir_check_same([$rows[0]->destination, $rows[0]->label, (int) $rows[0]->resolved], ['https://lnkd.in/alpha', 'https://lnkd.in/alpha', 1], 'first short link stays as written without lookups');
+    pmir_check_same((int) $rows[1]->resolved, 0, 'second link waits for its own step');
+    $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
+    pmir_check_same((int) $job->links_started_ms, 0, 'a skipped lookup clears its start marker');
+    pmir_step($job);
+    $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_wait));
+    pmir_check_same([$rows[1]->destination, $rows[1]->label, (int) $rows[1]->resolved], ['https://lnkd.in/beta', 'https://lnkd.in/beta', 1], 'second short link stays as written without lookups');
+    $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
+    pmir_check_same((int) $job->links_ready, 1, 'both links finish without lookups');
+    pmir_check((int) $job->links_spent_ms < 1000, 'no lookup time is charged without lookups');
+    pmir_check_same(get_option('pmir_test_http_log', []), [], 'no requests are made without lookups');
 
+    $commentary = 'Links';
+    for ($i = 1; $i <= 7; $i++) {
+        $commentary .= " https://lnkd.in/k$i";
+    }
+    $job = pmir_budget_prepare($urn_killed, $commentary);
+    update_option('pmir_test_http_log', [], false);
+    $steps = 0;
+    while ((int) $job->links_ready === 0 && $steps < 8) {
+        $now_ms = (int) round(microtime(true) * 1000);
+        $wpdb->update($jobs, ['links_started_ms' => $now_ms - 60000], ['urn' => $urn_killed]);
+        $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_killed));
+        pmir_step($job);
+        $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_killed));
+        pmir_check_same((int) $job->links_started_ms, 0, "killed lookup step $steps clears the start marker");
+        $steps++;
+        if ($steps === 1) {
+            pmir_check((int) $job->links_spent_ms >= 5000, 'a killed lookup charges the lookup timeout');
+        }
+    }
+    pmir_check_same((int) $job->links_ready, 1, 'the link stage ends once killed lookups exhaust the budget');
+    pmir_check((int) $job->links_spent_ms >= 30000, 'killed lookups consume the post link budget');
+    $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_killed));
+    pmir_check_same(array_map(fn($row) => $row->destination, $rows), [
+        'https://lnkd.in/k1', 'https://lnkd.in/k2', 'https://lnkd.in/k3', 'https://lnkd.in/k4',
+        'https://lnkd.in/k5', 'https://lnkd.in/k6', 'https://lnkd.in/k7',
+    ], 'short links stay as written when lookups are off');
+    pmir_check_same(get_option('pmir_test_http_log', []), [], 'no requests are made without lookups');
+    pmir_check($steps <= 6, 'killed lookups stop after the budget is spent');
+
+} else {
+    // Waiting 31 seconds between two lookups is not lookup time: both links resolve.
+    $job = pmir_budget_prepare($urn_wait, 'First https://lnkd.in/alpha and second https://lnkd.in/beta');
+    pmir_step($job);
+    $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_wait));
+    pmir_check_same($rows[0]->destination, 'https://example.test/alpha', 'first link resolves before the wait');
+    pmir_check_same($rows[0]->label, 'Alpha page', 'first link keeps its page title');
+    pmir_check_same((int) $rows[1]->resolved, 0, 'second link waits for the next step');
+    $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
+    pmir_check_same((int) $job->links_started_ms, 0, 'a finished lookup clears its start marker');
+
+    sleep(31);
+
+    $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
+    pmir_step($job);
+    $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_wait));
+    pmir_check_same($rows[1]->destination, 'https://example.test/beta', 'waiting 31 seconds does not use up the link budget');
+    pmir_check_same($rows[1]->label, 'Beta page', 'the second link still gets its page title');
+    pmir_check_same((int) $rows[1]->resolved, 1, 'the second link is resolved after the wait');
+    $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
+    pmir_check_same((int) $job->links_ready, 1, 'both links finish after the wait');
+    pmir_check((int) $job->links_spent_ms < 10000, 'only lookup time is charged to the budget');
+
+    // A killed lookup still counts, and repeated kills cannot keep a post forever.
+    $commentary = 'Links';
+    for ($i = 1; $i <= 7; $i++) {
+        $commentary .= " https://lnkd.in/k$i";
+    }
+    $job = pmir_budget_prepare($urn_killed, $commentary);
+    update_option('pmir_test_http_log', [], false);
+    $steps = 0;
+    while ((int) $job->links_ready === 0 && $steps < 8) {
+        $now_ms = (int) round(microtime(true) * 1000);
+        // As if a previous process set the marker and was killed 60 seconds ago.
+        $wpdb->update($jobs, ['links_started_ms' => $now_ms - 60000], ['urn' => $urn_killed]);
+        $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_killed));
+        pmir_step($job);
+        $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_killed));
+        pmir_check_same((int) $job->links_started_ms, 0, "killed lookup step $steps clears the start marker");
+        $steps++;
+        if ($steps === 1) {
+            pmir_check((int) $job->links_spent_ms >= 5000, 'a killed lookup charges the lookup timeout');
+        }
+    }
+    pmir_check_same((int) $job->links_ready, 1, 'the link stage ends once killed lookups exhaust the budget');
+    pmir_check((int) $job->links_spent_ms >= 30000, 'killed lookups consume the post link budget');
+    $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_killed));
+    $log = get_option('pmir_test_http_log', []);
+    $requested = array_values(array_filter($log, fn($url) => strpos($url, 'https://lnkd.in/k') === 0));
+    pmir_check_same($requested, [
+        'https://lnkd.in/k1', 'https://lnkd.in/k2', 'https://lnkd.in/k3', 'https://lnkd.in/k4', 'https://lnkd.in/k5',
+    ], 'only the links within the budget were requested');
+    pmir_check_same(array_slice(array_map(fn($row) => $row->destination, $rows), 0, 5), [
+        'https://example.test/k1', 'https://example.test/k2', 'https://example.test/k3',
+        'https://example.test/k4', 'https://example.test/k5',
+    ], 'the links within the budget resolve normally');
+    pmir_check_same(array_slice(array_map(fn($row) => $row->destination, $rows), 5), [
+        'https://lnkd.in/k6', 'https://lnkd.in/k7',
+    ], 'the links past the budget stay shortened');
+    pmir_check($steps <= 6, 'killed lookups stop after the budget is spent');
+}
 echo json_encode(['ok' => true, 'checks' => $GLOBALS['pmir_checks']]), "\n";
