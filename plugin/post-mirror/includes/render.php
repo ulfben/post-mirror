@@ -79,15 +79,16 @@ function pmir_youtube_video_url(mixed $value): ?string
  */
 function pmir_youtube_video_id(string $host, array $path, array $params): mixed
 {
-    $video = null;
-    if ($host === 'youtu.be' && count($path) === 1) {
-        $video = $path[0];
-    } elseif (in_array($host, ['youtube.com', 'www.youtube.com', 'm.youtube.com'], true)) {
-        if ($path === ['watch'] || (count($path) === 2 && in_array($path[0], ['shorts', 'live', 'embed'], true))) {
-            $video = $path === ['watch'] ? ($params['v'] ?? null) : $path[1];
-        }
+    if ($host === 'youtu.be') {
+        return count($path) === 1 ? $path[0] : null;
     }
-    return $video;
+    if (!in_array($host, ['youtube.com', 'www.youtube.com', 'm.youtube.com'], true)) {
+        return null;
+    }
+    if ($path === ['watch']) {
+        return $params['v'] ?? null;
+    }
+    return count($path) === 2 && in_array($path[0], ['shorts', 'live', 'embed'], true) ? $path[1] : null;
 }
 
 /**

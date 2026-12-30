@@ -202,7 +202,6 @@ function pmir_validate_images_route(WP_REST_Request $request): bool|WP_Error
     return true;
 }
 
-/** Turn WordPress's schema errors on Make's routes back into Make's error envelope. */
 function pmir_invalid_param_message(WP_Error $response, mixed $data): string
 {
     $params = is_array($data) && isset($data['params']) && is_array($data['params']) ? $data['params'] : [];
@@ -234,6 +233,7 @@ function pmir_rest_validation_message(WP_Error $response, bool $posts, mixed $da
     return null;
 }
 
+/** Turn WordPress's schema errors on Make's routes back into Make's error envelope. */
 function pmir_rest_validation_response(mixed $response, mixed $handler, mixed $request): mixed
 {
     if (!($response instanceof WP_Error)) {

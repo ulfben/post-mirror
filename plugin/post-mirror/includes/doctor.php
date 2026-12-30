@@ -11,8 +11,9 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Site Health reads the plugin's own queue tables for diagnostics.
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names come from pmir_table(); no user input is interpolated.
 
-/** Site Health test definitions. */
 /**
+ * Site Health test definitions.
+ *
  * @param mixed $tests
  * @return array<mixed>
  */
@@ -60,8 +61,9 @@ function pmir_site_status_tests(mixed $tests): array
     return $tests;
 }
 
-/** Build one Site Health result. */
 /**
+ * Build one Site Health result.
+ *
  * @param list<string> $actions
  * @return array{label: string, status: string, badge: array{label: string, color: string}, description: string, actions: string, test: string}
  */

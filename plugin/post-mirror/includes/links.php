@@ -317,8 +317,9 @@ function pmir_valid_fetch_url(mixed $url): bool
     return !isset($parts['port']) || (int) $parts['port'] === $default;
 }
 
-/** The URL a response ended at, after any redirects WordPress followed. */
 /**
+ * The URL a response ended at, after any redirects WordPress followed.
+ *
  * @param array<string, mixed> $response
  */
 function pmir_response_url(array $response, mixed $fallback): string

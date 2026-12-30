@@ -29,8 +29,9 @@ function pmir_admin_menu(): void
     add_options_page(__('Post Mirror', 'post-mirror'), __('Post Mirror', 'post-mirror'), 'manage_options', 'post-mirror', 'pmir_render_settings_page');
 }
 
-/** The settings page address, optionally with query arguments. */
 /**
+ * The settings page address, optionally with query arguments.
+ *
  * @param array<string, mixed> $args
  */
 function pmir_admin_url(array $args = []): string

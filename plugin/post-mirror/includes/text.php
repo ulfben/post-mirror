@@ -134,8 +134,7 @@ function pmir_person_tag_list(array $tokens): bool
  * Split commentary into paragraphs and little-format token lists.
  *
  * With $omit_trailing_people, drop trailing paragraphs that only tag people.
- */
-/**
+ *
  * @return array{0: list<string>, 1: list<list<string|array{text: string, urn: string}>>}
  */
 function pmir_split_commentary(mixed $commentary, bool $omit_trailing_people = true): array

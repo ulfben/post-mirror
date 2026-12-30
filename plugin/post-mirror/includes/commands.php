@@ -73,6 +73,7 @@ function pmir_parse_fetch_input(mixed $value): array
  */
 function pmir_fetch_post(mixed $urn): array
 {
+    global $wpdb;
     $urn = (string) $urn;
     if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         return ['ok' => false, 'message' => __('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')];
@@ -84,7 +85,6 @@ function pmir_fetch_post(mixed $urn): array
             $urn,
         )];
     }
-    global $wpdb;
     $job = $wpdb->get_row($wpdb->prepare(
         "SELECT urn, state, wp_id FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s",
         $urn,

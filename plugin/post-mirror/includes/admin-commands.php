@@ -40,8 +40,9 @@ function pmir_register_command_pages(): void
     );
 }
 
-/** A link to a Post Mirror page under Settings. */
 /**
+ * A link to a Post Mirror page under Settings.
+ *
  * @param array<string, mixed> $args
  */
 function pmir_admin_page_url(mixed $page, array $args = []): string

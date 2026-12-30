@@ -28,8 +28,9 @@ if (!class_exists('Pmir_List_Table')) {
             return (string) $this->_args['plural'];
         }
 
-        /** Read paging, sorting and search inputs shared by these lists. */
         /**
+         * Read paging, sorting and search inputs shared by these lists.
+         *
          * @return array{0: int, 1: string, 2: string, 3: string}
          */
         protected function paging_args(): array
@@ -639,8 +640,9 @@ class Pmir_Reasons_Table extends Pmir_List_Table
     }
 }
 
-/** Counts for the failed/blocked, skipped and rejected list views. */
 /**
+ * Counts for the failed/blocked, skipped and rejected list views.
+ *
  * @return array{problems: int, skipped: int, rejected: int}
  */
 function pmir_list_view_counts(): array
@@ -661,8 +663,9 @@ function pmir_list_view_counts(): array
     ];
 }
 
-/** Counts for the report page's three views. */
 /**
+ * Counts for the report page's three views.
+ *
  * @return array{reasons_rejected: int, reasons_skipped: int, skipped_reshares: int}
  */
 function pmir_report_view_counts(): array
