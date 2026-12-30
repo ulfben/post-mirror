@@ -388,8 +388,9 @@ function pmir_site_health_last_contact(): array
     );
 }
 
-/** Add a Post Mirror section to Site Health's debug information. */
 /**
+ * Add a Post Mirror section to Site Health's debug information.
+ *
  * @param mixed $info
  * @return array<mixed>
  */
@@ -398,7 +399,23 @@ function pmir_debug_information(mixed $info): array
     if (!is_array($info)) {
         $info = [];
     }
-    global $wpdb;
+    $identity = pmir_debug_identity_fields();
+    $last_run = get_option('pmir_last_run', null);
+    $counts = pmir_debug_queue_counts();
+    $fields = array_merge($identity, pmir_debug_connection_fields(), pmir_debug_activity_fields($counts, $last_run));
+    $info['post-mirror'] = [
+        'label' => __('Post Mirror', 'post-mirror'),
+        'show_count' => false,
+        'fields' => $fields,
+    ];
+    return $info;
+}
+
+/**
+ * @return array<string, array{label: string, value: string}>
+ */
+function pmir_debug_identity_fields(): array
+{
     $organization = pmir_normalize_organization(get_option('pmir_organization'));
     $author = (int) get_option('pmir_author', 0);
     $user = $author > 0 ? get_userdata($author) : false;
@@ -406,12 +423,7 @@ function pmir_debug_information(mixed $info): array
     $category_term = $category > 0 ? get_term($category, 'category') : null;
     $tag = (int) get_option('pmir_tag', 0);
     $tag_term = $tag > 0 ? get_term($tag, 'post_tag') : null;
-    $last_run = get_option('pmir_last_run', null);
-    $counts = [];
-    foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
-        $counts[(string) $row->state] = (int) $row->n;
-    }
-    $fields = [
+    return [
         'organisation' => [
             'label' => __('LinkedIn organisation', 'post-mirror'),
             'value' => $organization !== null ? $organization : __('Not set', 'post-mirror'),
@@ -428,19 +440,39 @@ function pmir_debug_information(mixed $info): array
             'label' => __('Tag', 'post-mirror'),
             'value' => $tag_term instanceof WP_Term ? $tag_term->name : __('None', 'post-mirror'),
         ],
+    ];
+}
+
+/**
+ * @return array<string, array{label: string, value: string}>
+ */
+function pmir_debug_connection_fields(): array
+{
+    $uploads_dir = pmir_uploads_directory();
+    return [
         'token' => [
             'label' => __('Make token', 'post-mirror'),
             'value' => (string) get_option('pmir_token_hash') !== '' ? __('Set', 'post-mirror') : __('Not set', 'post-mirror'),
         ],
         'uploads' => [
             'label' => __('Uploads writable', 'post-mirror'),
-            'value' => ($uploads_dir = pmir_uploads_directory()) !== null && wp_is_writable($uploads_dir)
+            'value' => $uploads_dir !== null && wp_is_writable($uploads_dir)
                 ? __('Yes', 'post-mirror') : __('No', 'post-mirror'),
         ],
         'schema' => [
             'label' => __('Queue schema version', 'post-mirror'),
             'value' => (string) (int) get_option('pmir_schema_version', 0),
         ],
+    ];
+}
+
+/**
+ * @param array<string, int> $counts
+ * @return array<string, array{label: string, value: string}>
+ */
+function pmir_debug_activity_fields(array $counts, mixed $last_run): array
+{
+    return [
         'queue' => [
             'label' => __('Queue counts', 'post-mirror'),
             'value' => $counts !== [] ? (string) wp_json_encode($counts) : __('Empty', 'post-mirror'),
@@ -461,10 +493,15 @@ function pmir_debug_information(mixed $info): array
                 ? pmir_admin_time((int) $last_run['at']) : __('Never', 'post-mirror'),
         ],
     ];
-    $info['post-mirror'] = [
-        'label' => __('Post Mirror', 'post-mirror'),
-        'show_count' => false,
-        'fields' => $fields,
-    ];
-    return $info;
+}
+
+/** @return array<string, int> */
+function pmir_debug_queue_counts(): array
+{
+    global $wpdb;
+    $counts = [];
+    foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
+        $counts[(string) $row->state] = (int) $row->n;
+    }
+    return $counts;
 }

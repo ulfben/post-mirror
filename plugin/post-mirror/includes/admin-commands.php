@@ -218,6 +218,27 @@ function pmir_handle_list_bulk(): void
         $action = sanitize_key(wp_unslash($_POST['action2']));
     }
     $raw_urns = isset($_POST['urn']) ? (array) map_deep(wp_unslash($_POST['urn']), 'sanitize_text_field') : [];
+    $urns = pmir_bulk_urns($raw_urns);
+    if ($urns === []) {
+        pmir_set_fetch_result('error', [__('Select at least one post.', 'post-mirror')]);
+        pmir_redirect_back();
+    }
+    if ($action === 'retry') {
+        pmir_bulk_retry($urns);
+    }
+    if ($action === 'fetch') {
+        pmir_bulk_fetch($urns);
+    }
+    pmir_set_fetch_result('warning', [__('Choose a bulk action first.', 'post-mirror')]);
+    pmir_redirect_back();
+}
+
+/**
+ * @param array<int|string, mixed> $raw_urns
+ * @return list<string>
+ */
+function pmir_bulk_urns(array $raw_urns): array
+{
     $urns = [];
     foreach ($raw_urns as $urn) {
         $urn = trim((string) $urn);
@@ -225,39 +246,40 @@ function pmir_handle_list_bulk(): void
             $urns[] = $urn;
         }
     }
-    if ($urns === []) {
-        pmir_set_fetch_result('error', [__('Select at least one post.', 'post-mirror')]);
-        pmir_redirect_back();
-    }
-    if ($action === 'retry') {
-        $count = 0;
-        foreach ($urns as $urn) {
-            if (pmir_retry_job($urn)) {
-                $count++;
-            }
+    return $urns;
+}
+
+/** @param list<string> $urns */
+function pmir_bulk_retry(array $urns): void
+{
+    $count = 0;
+    foreach ($urns as $urn) {
+        if (pmir_retry_job($urn)) {
+            $count++;
         }
-        if ($count > 0) {
-            pmir_schedule_work();
-        }
-        $message = $count > 0
-            ? sprintf(
-                /* translators: %d: number of posts. */
-                _n('%d post was queued for retry.', '%d posts were queued for retry.', $count, 'post-mirror'),
-                $count,
-            )
-            : __('None of the selected posts is failed or blocked.', 'post-mirror');
-        pmir_set_fetch_result($count > 0 ? 'success' : 'warning', [$message]);
-        pmir_redirect_back();
     }
-    if ($action === 'fetch') {
-        $results = [];
-        foreach ($urns as $urn) {
-            $results[] = pmir_fetch_post($urn);
-        }
-        pmir_set_fetch_result(pmir_results_kind($results), array_column($results, 'message'));
-        pmir_redirect_back();
+    if ($count > 0) {
+        pmir_schedule_work();
     }
-    pmir_set_fetch_result('warning', [__('Choose a bulk action first.', 'post-mirror')]);
+    $message = $count > 0
+        ? sprintf(
+            /* translators: %d: number of posts. */
+            _n('%d post was queued for retry.', '%d posts were queued for retry.', $count, 'post-mirror'),
+            $count,
+        )
+        : __('None of the selected posts is failed or blocked.', 'post-mirror');
+    pmir_set_fetch_result($count > 0 ? 'success' : 'warning', [$message]);
+    pmir_redirect_back();
+}
+
+/** @param list<string> $urns */
+function pmir_bulk_fetch(array $urns): void
+{
+    $results = [];
+    foreach ($urns as $urn) {
+        $results[] = pmir_fetch_post($urn);
+    }
+    pmir_set_fetch_result(pmir_results_kind($results), array_column($results, 'message'));
     pmir_redirect_back();
 }
 

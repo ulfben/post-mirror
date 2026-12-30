@@ -21,8 +21,9 @@ function pmir_reshare_note(string $urn): string
         . 'Remove this line and "Reshare:" in the title before publishing.';
 }
 
-/** Serialize one block with the newlines the plugin has always written around its HTML. */
 /**
+ * Serialize one block with the newlines the plugin has always written around its HTML.
+ *
  * @param array<string, mixed> $attrs
  */
 function pmir_serialize_block(string $name, array $attrs, string $inner): string
@@ -52,39 +53,56 @@ function pmir_youtube_video_url(mixed $value): ?string
     if (!is_array($parts)) {
         return null;
     }
-    $scheme = strtolower($parts['scheme'] ?? '');
+    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
     if (!in_array($scheme, ['http', 'https'], true)
         || isset($parts['user']) || isset($parts['pass'])
         || array_key_exists('port', $parts)) {
         return null;
     }
-    $host = strtolower($parts['host'] ?? '');
+    $host = strtolower((string) ($parts['host'] ?? ''));
     if ($host === '') {
         return null;
     }
     $params = [];
-    parse_str($parts['query'] ?? '', $params);
-    $path = explode('/', trim($parts['path'] ?? '', '/'));
+    parse_str((string) ($parts['query'] ?? ''), $params);
+    $path = explode('/', trim((string) ($parts['path'] ?? ''), '/'));
+    $video = pmir_youtube_video_id($host, $path, $params);
+    if (!is_string($video) || preg_match('~^[A-Za-z0-9_-]{11}$~D', $video) !== 1) {
+        return null;
+    }
+    return 'https://www.youtube.com/watch?' . build_query(pmir_youtube_playback_params($video, $params));
+}
+
+/**
+ * @param list<string> $path
+ * @param array<int|string, array<mixed>|string> $params
+ */
+function pmir_youtube_video_id(string $host, array $path, array $params): mixed
+{
     $video = null;
     if ($host === 'youtu.be' && count($path) === 1) {
         $video = $path[0];
     } elseif (in_array($host, ['youtube.com', 'www.youtube.com', 'm.youtube.com'], true)) {
-        if ($path === ['watch']) {
-            $video = $params['v'] ?? null;
-        } elseif (count($path) === 2 && in_array($path[0], ['shorts', 'live', 'embed'], true)) {
-            $video = $path[1];
+        if ($path === ['watch'] || (count($path) === 2 && in_array($path[0], ['shorts', 'live', 'embed'], true))) {
+            $video = $path === ['watch'] ? ($params['v'] ?? null) : $path[1];
         }
     }
-    if (!is_string($video) || preg_match('~^[A-Za-z0-9_-]{11}$~D', $video) !== 1) {
-        return null;
-    }
+    return $video;
+}
+
+/**
+ * @param array<int|string, array<mixed>|string> $params
+ * @return array<string, mixed>
+ */
+function pmir_youtube_playback_params(string $video, array $params): array
+{
     $playback = ['v' => $video];
     foreach ($params as $key => $value) {
         if (in_array($key, ['t', 'start', 'end', 'list', 'index'], true)) {
             $playback[$key] = $value;
         }
     }
-    return 'https://www.youtube.com/watch?' . build_query($playback);
+    return $playback;
 }
 
 function pmir_youtube_embed_block(string $url): string
@@ -130,23 +148,7 @@ function pmir_paragraph_blocks(array $tokens, callable $resolver): array
 {
     $anchor_specs = [];
     $html = pmir_render_tokens($tokens, $resolver, $anchor_specs);
-    if ($anchor_specs === null) {
-        $anchor_specs = [];
-    }
-    $anchors = [];
-    $position = 0;
-    foreach ($anchor_specs as $spec) {
-        $start = strpos($html, $spec['markup'], $position);
-        if ($start === false) {
-            continue;
-        }
-        $end = $start + strlen($spec['markup']);
-        $position = $end;
-        $url = pmir_youtube_video_url($spec['href']);
-        if ($url !== null && $url !== '' && $url !== '0') {
-            $anchors[] = ['url' => $url, 'start' => $start, 'end' => $end];
-        }
-    }
+    $anchors = pmir_paragraph_anchors($html, $anchor_specs ?? []);
     $blocks = [];
     $embedded = [];
     $inline = [];
@@ -168,6 +170,41 @@ function pmir_paragraph_blocks(array $tokens, callable $resolver): array
         }
         $cursor = $trailing_end;
     }
+    return array_merge($blocks, pmir_paragraph_tail_blocks($html, $cursor, $inline, $embedded));
+}
+
+/**
+ * @param list<array{markup: string, href: string}> $anchor_specs
+ * @return list<array{url: string, start: int, end: int}>
+ */
+function pmir_paragraph_anchors(string $html, array $anchor_specs): array
+{
+    $anchors = [];
+    $position = 0;
+    foreach ($anchor_specs as $spec) {
+        $start = strpos($html, $spec['markup'], $position);
+        if ($start === false) {
+            continue;
+        }
+        $end = $start + strlen($spec['markup']);
+        $position = $end;
+        $url = pmir_youtube_video_url($spec['href']);
+        if ($url === null || $url === '' || $url === '0') {
+            continue;
+        }
+        $anchors[] = ['url' => $url, 'start' => $start, 'end' => $end];
+    }
+    return $anchors;
+}
+
+/**
+ * @param list<string> $inline
+ * @param array<string, true> $embedded
+ * @return list<string>
+ */
+function pmir_paragraph_tail_blocks(string $html, int $cursor, array $inline, array $embedded): array
+{
+    $blocks = [];
     if ($cursor !== 0) {
         $remaining = pmir_boundary_trim(substr($html, $cursor));
         if ($remaining !== '') {
@@ -221,36 +258,48 @@ function pmir_line_links(string $line): array
         return $links;
     }
     foreach ($matches[0] as $match) {
-        $url = $match[0];
         $start = $match[1];
-        if ($start > 0) {
-            $previous = mb_substr(substr($line, 0, $start), -1, 1, 'UTF-8');
-            if ($previous === '_' || $previous === '@' || preg_match('~^[\p{L}\p{N}]$~u', $previous) === 1) {
-                continue;
-            }
+        if (!pmir_link_has_valid_prefix($line, $start)) {
+            continue;
         }
-        $trailing = '';
-        while ($url !== '') {
-            $last = mb_substr($url, -1, 1, 'UTF-8');
-            $unbalanced = $last === ')' && substr_count($url, ')') > substr_count($url, '(');
-            if (in_array($last, ['.', ',', '!', '?', ';', ':'], true) || $unbalanced) {
-                $trailing = $last . $trailing;
-                $url = mb_substr($url, 0, -1, 'UTF-8');
-            } else {
-                break;
-            }
-        }
-        if ($url === '') {
+        $trimmed = pmir_trim_link_punctuation($match[0]);
+        if ($trimmed['url'] === '') {
             continue;
         }
         $links[] = [
-            'url' => $url,
+            'url' => $trimmed['url'],
             'start' => $start,
             'end' => $start + strlen($match[0]),
-            'trailing' => $trailing,
+            'trailing' => $trimmed['trailing'],
         ];
     }
     return $links;
+}
+
+function pmir_link_has_valid_prefix(string $line, int $start): bool
+{
+    if ($start <= 0) {
+        return true;
+    }
+    $previous = mb_substr(substr($line, 0, $start), -1, 1, 'UTF-8');
+    return $previous !== '_' && $previous !== '@' && preg_match('~^[\p{L}\p{N}]$~u', $previous) !== 1;
+}
+
+/** @return array{url: string, trailing: string} */
+function pmir_trim_link_punctuation(string $url): array
+{
+    $trailing = '';
+    while ($url !== '') {
+        $last = mb_substr($url, -1, 1, 'UTF-8');
+        $unbalanced = $last === ')' && substr_count($url, ')') > substr_count($url, '(');
+        if (in_array($last, ['.', ',', '!', '?', ';', ':'], true) || $unbalanced) {
+            $trailing = $last . $trailing;
+            $url = mb_substr($url, 0, -1, 'UTF-8');
+            continue;
+        }
+        break;
+    }
+    return ['url' => $url, 'trailing' => $trailing];
 }
 
 /**
@@ -296,41 +345,68 @@ function pmir_render_tokens(array $tokens, callable $resolver, ?array &$anchors 
     if ($anchors === null) {
         $anchors = [];
     }
-    $lines = [[]];
-    foreach ($tokens as $token) {
-        if (is_string($token)) {
-            $parts = explode("\n", $token);
-            $last = count($parts) - 1;
-            foreach ($parts as $index => $part) {
-                if ($part !== '') {
-                    $lines[count($lines) - 1][] = ['text', $part];
-                }
-                if ($index < $last) {
-                    $lines[] = [];
-                }
-            }
-        } elseif (preg_match('~^urn:li:organization:([0-9]+)$~D', $token['urn'], $match) === 1) {
-            $lines[count($lines) - 1][] = ['organization', $token['text'], $match[1]];
-        } else {
-            $lines[count($lines) - 1][] = ['plain', $token['text']];
-        }
-    }
+    $lines = pmir_token_lines($tokens);
     $html_lines = [];
     foreach ($lines as $line) {
         $parts = [];
         foreach ($line as $segment) {
             if ($segment[0] === 'text') {
                 $parts[] = pmir_linkify($segment[1], $resolver, $anchors);
-            } elseif ($segment[0] === 'organization') {
-                $parts[] = '<a href="https://www.linkedin.com/company/' . $segment[2] . '/">'
-                    . pmir_html_inline($segment[1]) . '</a>';
             } else {
-                $parts[] = pmir_html_inline($segment[1]);
+                $parts[] = pmir_render_plain_segment($segment);
             }
         }
         $html_lines[] = implode('', $parts);
     }
     return implode('<br />', $html_lines);
+}
+
+/**
+ * @param list<string|array{text: string, urn: string}> $tokens
+ * @return list<list<array{0: string, 1: string, 2?: string}>>
+ */
+function pmir_token_lines(array $tokens): array
+{
+    $lines = [[]];
+    foreach ($tokens as $token) {
+        if (is_string($token)) {
+            $lines = pmir_append_text_lines($lines, $token);
+        } elseif (preg_match('~^urn:li:organization:([0-9]+)$~D', $token['urn'], $match) === 1) {
+            $lines[count($lines) - 1][] = ['organization', $token['text'], $match[1]];
+        } else {
+            $lines[count($lines) - 1][] = ['plain', $token['text']];
+        }
+    }
+    return $lines;
+}
+
+/**
+ * @param list<list<array{0: string, 1: string, 2?: string}>> $lines
+ * @return list<list<array{0: string, 1: string, 2?: string}>>
+ */
+function pmir_append_text_lines(array $lines, string $text): array
+{
+    $parts = explode("\n", $text);
+    $last = count($parts) - 1;
+    foreach ($parts as $index => $part) {
+        if ($part !== '') {
+            $lines[count($lines) - 1][] = ['text', $part];
+        }
+        if ($index < $last) {
+            $lines[] = [];
+        }
+    }
+    return $lines;
+}
+
+/** @param array{0: string, 1: string, 2?: string} $segment */
+function pmir_render_plain_segment(array $segment): string
+{
+    if ($segment[0] === 'organization') {
+        return '<a href="https://www.linkedin.com/company/' . ($segment[2] ?? '') . '/">'
+            . pmir_html_inline($segment[1]) . '</a>';
+    }
+    return pmir_html_inline($segment[1]);
 }
 
 /**
@@ -349,40 +425,55 @@ function pmir_default_link_resolver(string $url): array
  */
 function pmir_post_title(array $paragraphs, string $prefix = ''): string
 {
+    $title = pmir_post_title_base($paragraphs);
+    return $prefix . pmir_truncate_title($title, 100 - mb_strlen($prefix, 'UTF-8'));
+}
+
+/** @param list<string> $paragraphs */
+function pmir_post_title_base(array $paragraphs): string
+{
     if ($paragraphs === []) {
-        $title = 'LinkedIn post';
-    } else {
-        $plain = pmir_parse_little($paragraphs[0]);
-        $lines = [];
-        foreach (explode("\n", $plain) as $line) {
-            $line = pmir_trim($line);
-            if ($line !== '') {
-                $lines[] = $line;
-            }
-        }
-        if ($lines === []) {
-            $title = 'LinkedIn post';
-        } else {
-            $title = $lines[0];
-            $starts_with_url = preg_match(pmir_url_pattern(), $lines[1] ?? '', $match, PREG_OFFSET_CAPTURE) === 1
-                && $match[0][1] === 0;
-            $words = preg_split('~(*UCP)\s+~u', $title, -1, PREG_SPLIT_NO_EMPTY);
-            $word_count = is_array($words) ? count($words) : 0;
-            if ($word_count <= 3 && count($lines) > 1 && mb_strlen($lines[1], 'UTF-8') >= 20 && !$starts_with_url) {
-                $title .= ' – ' . $lines[1];
-            }
+        return 'LinkedIn post';
+    }
+    $plain = pmir_parse_little($paragraphs[0]);
+    $lines = [];
+    foreach (explode("\n", $plain) as $line) {
+        $line = pmir_trim($line);
+        if ($line !== '') {
+            $lines[] = $line;
         }
     }
-    $limit = 100 - mb_strlen($prefix, 'UTF-8');
-    if (mb_strlen($title, 'UTF-8') > $limit) {
-        $short = mb_substr($title, 0, $limit, 'UTF-8');
-        $space = strrpos($short, ' ');
-        if ($space !== false) {
-            $short = substr($short, 0, $space);
-        }
-        $title = pmir_rtrim($short) . '…';
+    if ($lines === []) {
+        return 'LinkedIn post';
     }
-    return $prefix . $title;
+    return pmir_title_from_lines($lines);
+}
+
+/** @param non-empty-list<string> $lines */
+function pmir_title_from_lines(array $lines): string
+{
+    $title = $lines[0];
+    $starts_with_url = preg_match(pmir_url_pattern(), $lines[1] ?? '', $match, PREG_OFFSET_CAPTURE) === 1
+        && $match[0][1] === 0;
+    $words = preg_split('~(*UCP)\s+~u', $title, -1, PREG_SPLIT_NO_EMPTY);
+    $word_count = is_array($words) ? count($words) : 0;
+    if ($word_count <= 3 && count($lines) > 1 && mb_strlen($lines[1], 'UTF-8') >= 20 && !$starts_with_url) {
+        $title .= ' – ' . $lines[1];
+    }
+    return $title;
+}
+
+function pmir_truncate_title(string $title, int $limit): string
+{
+    if (mb_strlen($title, 'UTF-8') <= $limit) {
+        return $title;
+    }
+    $short = mb_substr($title, 0, $limit, 'UTF-8');
+    $space = strrpos($short, ' ');
+    if ($space !== false) {
+        $short = substr($short, 0, $space);
+    }
+    return pmir_rtrim($short) . '…';
 }
 
 /**

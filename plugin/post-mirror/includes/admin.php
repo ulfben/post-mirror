@@ -349,7 +349,6 @@ function pmir_render_settings_page(mixed $new_token = ''): void
     $images_url = set_url_scheme(rest_url('post-mirror/v1/images'), $scheme);
     $status_url = set_url_scheme(rest_url('post-mirror/v1/status'), $scheme);
     $token_set = (string) get_option('pmir_token_hash') !== '';
-    $counts = (array) $status['counts'];
     $list_counts = pmir_list_view_counts();
     $state_labels = [
         'pending' => __('Pending', 'post-mirror'),
@@ -359,17 +358,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
         'skipped' => __('Skipped', 'post-mirror'),
         'rejected' => __('Rejected', 'post-mirror'),
     ];
-    $rows = [];
-    foreach ($state_labels as $state => $label) {
-        $rows[$state] = (int) ($counts[$state] ?? 0);
-    }
-    foreach ($counts as $state => $count) {
-        if (!isset($rows[$state])) {
-            $rows[$state] = (int) $count;
-        }
-    }
-    $rows['skipped'] = $list_counts['skipped'];
-    $rows['rejected'] = $list_counts['rejected'];
+    $rows = pmir_queue_rows($status, $list_counts, $state_labels);
     ?>
     <div class="wrap">
         <h1><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></h1>
@@ -445,20 +434,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
 
         <h2><?php echo esc_html__('Status', 'post-mirror'); ?></h2>
         <p>
-            <?php
-            $last_run = $status['last_run'];
-    if (is_array($last_run) && !pmir_is_falsy($last_run['at'] ?? null)) {
-        echo esc_html(sprintf(
-            /* translators: 1: date and time, 2: number of steps, 3: seconds taken. */
-            __('Last worker run: %1$s (%2$d steps, %3$ss).', 'post-mirror'),
-            pmir_admin_time((int) $last_run['at']),
-            (int) ($last_run['steps'] ?? 0),
-            (float) ($last_run['seconds'] ?? 0),
-        ));
-    } else {
-        echo esc_html__('Last worker run: never.', 'post-mirror');
-    }
-    ?>
+            <?php echo esc_html(pmir_last_run_message($status['last_run'])); ?>
         </p>
         <p>
             <?php
@@ -492,4 +468,41 @@ function pmir_render_settings_page(mixed $new_token = ''): void
         </p>
     </div>
     <?php
+}
+
+/**
+ * @param array<string, mixed> $status
+ * @param array{skipped: int, rejected: int} $list_counts
+ * @param array<string, string> $state_labels
+ * @return array<string, int>
+ */
+function pmir_queue_rows(array $status, array $list_counts, array $state_labels): array
+{
+    $counts = (array) $status['counts'];
+    $rows = [];
+    foreach ($state_labels as $state => $label) {
+        $rows[$state] = (int) ($counts[$state] ?? 0);
+    }
+    foreach ($counts as $state => $count) {
+        if (!isset($rows[$state])) {
+            $rows[$state] = (int) $count;
+        }
+    }
+    $rows['skipped'] = $list_counts['skipped'];
+    $rows['rejected'] = $list_counts['rejected'];
+    return $rows;
+}
+
+function pmir_last_run_message(mixed $last_run): string
+{
+    if (is_array($last_run) && !pmir_is_falsy($last_run['at'] ?? null)) {
+        return sprintf(
+            /* translators: 1: date and time, 2: number of steps, 3: seconds taken. */
+            __('Last worker run: %1$s (%2$d steps, %3$ss).', 'post-mirror'),
+            pmir_admin_time((int) $last_run['at']),
+            (int) ($last_run['steps'] ?? 0),
+            (float) ($last_run['seconds'] ?? 0),
+        );
+    }
+    return __('Last worker run: never.', 'post-mirror');
 }
