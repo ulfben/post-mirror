@@ -85,6 +85,9 @@ AI models write most of the code. That makes these rules matter more:
 
 ## Before 1.0
 
+- [ ] **Quality is enforced automatically.** CI limits complexity, requires
+      types, and measures whether the tests catch bugs. One command runs every
+      quick check, and nothing merges unless CI passes.
 - [ ] **A trial on our own site.** The version to be released first imports
       real posts there for several nights.
 - [ ] **A tagged release.** A changelog, and install and upgrade instructions
