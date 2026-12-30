@@ -15,10 +15,10 @@ function pmir_valid_download_url(mixed $url): bool
 {
     $parts = is_string($url) ? wp_parse_url($url) : false;
     $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
-    return $parts && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
+    return is_array($parts) && $parts !== [] && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
         && in_array($parts['port'] ?? null, [null, 443], true)
         && ($parts['user'] ?? '') === '' && ($parts['pass'] ?? '') === ''
-        && preg_match('/\.licdn(-ei)?\.com$/D', $host);
+        && preg_match('/\.licdn(-ei)?\.com$/D', $host) === 1;
 }
 
 const PMIR_IMAGE_URL_MIN_LIFETIME = 30;
@@ -29,7 +29,7 @@ const PMIR_IMAGE_URL_DEFAULT_LIFETIME = 600;
 function pmir_image_status_text(mixed $status): string
 {
     if ($status === null || $status === false || $status === '' || $status === 0 || $status === 0.0 || $status === []
-        || ($status instanceof stdClass && !get_object_vars($status))) {
+        || ($status instanceof stdClass && get_object_vars($status) === [])) {
         return 'UNKNOWN';
     }
     $text = is_scalar($status) ? (string) $status : (string) wp_json_encode($status);
@@ -112,10 +112,10 @@ function pmir_pending_slug(mixed $urn): string
 /** The Media Library title for an imported LinkedIn image. */
 function pmir_media_title(mixed $post_urn, mixed $image_urn, mixed $position): string
 {
-    if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
+    if (!is_string($post_urn) || preg_match(PMIR_POST_URN, $post_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
-    if (!is_string($image_urn) || !preg_match(PMIR_IMAGE_URN, $image_urn) || (int) $position < 1) {
+    if (!is_string($image_urn) || preg_match(PMIR_IMAGE_URN, $image_urn) !== 1 || (int) $position < 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
     return 'linkedin-' . str_replace(':', '-', $post_urn) . '-' . (int) $position . '-'
@@ -130,10 +130,10 @@ function pmir_media_title(mixed $post_urn, mixed $image_urn, mixed $position): s
  */
 function pmir_find_media(mixed $post_urn, mixed $image_urn): array
 {
-    if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
+    if (!is_string($post_urn) || preg_match(PMIR_POST_URN, $post_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
-    if (!is_string($image_urn) || !preg_match(PMIR_IMAGE_URN, $image_urn)) {
+    if (!is_string($image_urn) || preg_match(PMIR_IMAGE_URN, $image_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
     $ids = get_posts([
@@ -155,12 +155,12 @@ function pmir_find_media(mixed $post_urn, mixed $image_urn): array
     if (count($ids) > 1) {
         throw new InvalidArgumentException(__('Multiple WordPress attachments match this LinkedIn image', 'post-mirror'));
     }
-    if (!$ids) {
+    if ($ids === []) {
         return ['id' => null];
     }
     $id = (int) $ids[0];
     $file = get_attached_file($id);
-    if (!$file || !is_readable($file) || !wp_attachment_is_image($id)) {
+    if (!is_string($file) || pmir_is_falsy($file) || !is_readable($file) || !wp_attachment_is_image($id)) {
         throw new InvalidArgumentException(__('Existing LinkedIn attachment does not have a readable local image', 'post-mirror'));
     }
     return ['id' => $id, 'url' => (string) wp_get_attachment_url($id)];
@@ -173,7 +173,7 @@ function pmir_import_image(stdClass $image): int
     require_once ABSPATH . 'wp-admin/includes/image.php';
     $source = ['_linkedin_mirror_image_source' => $image->urn, '_linkedin_mirror_post_source' => $image->post_urn];
     $existing = pmir_find_media((string) $image->post_urn, (string) $image->urn);
-    if ($existing['id']) {
+    if ($existing['id'] !== null && $existing['id'] !== 0) {
         $id = (int) $existing['id'];
         // A killed request can leave the file saved but its sizes unfinished.
         wp_update_image_subsizes($id);
@@ -208,7 +208,7 @@ function pmir_import_image(stdClass $image): int
         }
         $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp', 'image/avif' => 'avif'];
         $extension = $extensions[(string) wp_get_image_mime($path)] ?? null;
-        if (!$extension) {
+        if ($extension === null) {
             throw new RuntimeException(__('Unsupported image format', 'post-mirror'));
         }
         $title = pmir_media_title((string) $image->post_urn, (string) $image->urn, (int) $image->position);

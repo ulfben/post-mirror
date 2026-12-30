@@ -75,7 +75,7 @@ function pmir_youtube_video_url(mixed $value): ?string
             $video = $path[1];
         }
     }
-    if (!is_string($video) || !preg_match('~^[A-Za-z0-9_-]{11}$~D', $video)) {
+    if (!is_string($video) || preg_match('~^[A-Za-z0-9_-]{11}$~D', $video) !== 1) {
         return null;
     }
     $playback = ['v' => $video];
@@ -113,7 +113,7 @@ function pmir_boundary_trim(mixed $value): string
 /** The end of a link that is at the end of a line, or null when it is inline. */
 function pmir_line_end_at(string $html, int $offset): ?int
 {
-    if (preg_match('~(*UCP)\s*(?:[.,!?;:]\s*)?(?=<br\s*/?>|$)~', $html, $match, PREG_OFFSET_CAPTURE, $offset)
+    if (preg_match('~(*UCP)\s*(?:[.,!?;:]\s*)?(?=<br\s*/?>|$)~', $html, $match, PREG_OFFSET_CAPTURE, $offset) === 1
         && $match[0][1] === $offset) {
         return $offset + strlen($match[0][0]);
     }
@@ -143,7 +143,7 @@ function pmir_paragraph_blocks(array $tokens, callable $resolver): array
         $end = $start + strlen($spec['markup']);
         $position = $end;
         $url = pmir_youtube_video_url($spec['href']);
-        if ($url) {
+        if ($url !== null && $url !== '' && $url !== '0') {
             $anchors[] = ['url' => $url, 'start' => $start, 'end' => $end];
         }
     }
@@ -194,7 +194,7 @@ function pmir_image_block(array $attachment, mixed $alt): string
 {
     $id = (int) ($attachment['id'] ?? 0);
     $raw_url = (string) ($attachment['url'] ?? '');
-    if ($id <= 0 || !preg_match('~^https?://[^\s]+\z~iu', $raw_url)) {
+    if ($id <= 0 || preg_match('~^https?://[^\s]+\z~iu', $raw_url) !== 1) {
         throw new RuntimeException(__('Invalid WordPress media response', 'post-mirror'));
     }
     $url = pmir_html_url($raw_url);
@@ -225,7 +225,7 @@ function pmir_line_links(string $line): array
         $start = $match[1];
         if ($start > 0) {
             $previous = mb_substr(substr($line, 0, $start), -1, 1, 'UTF-8');
-            if ($previous === '_' || $previous === '@' || preg_match('~^[\p{L}\p{N}]$~u', $previous)) {
+            if ($previous === '_' || $previous === '@' || preg_match('~^[\p{L}\p{N}]$~u', $previous) === 1) {
                 continue;
             }
         }
@@ -309,7 +309,7 @@ function pmir_render_tokens(array $tokens, callable $resolver, ?array &$anchors 
                     $lines[] = [];
                 }
             }
-        } elseif (preg_match('~^urn:li:organization:([0-9]+)$~D', $token['urn'], $match)) {
+        } elseif (preg_match('~^urn:li:organization:([0-9]+)$~D', $token['urn'], $match) === 1) {
             $lines[count($lines) - 1][] = ['organization', $token['text'], $match[1]];
         } else {
             $lines[count($lines) - 1][] = ['plain', $token['text']];
@@ -349,7 +349,7 @@ function pmir_default_link_resolver(string $url): array
  */
 function pmir_post_title(array $paragraphs, string $prefix = ''): string
 {
-    if (!$paragraphs) {
+    if ($paragraphs === []) {
         $title = 'LinkedIn post';
     } else {
         $plain = pmir_parse_little($paragraphs[0]);
@@ -360,11 +360,11 @@ function pmir_post_title(array $paragraphs, string $prefix = ''): string
                 $lines[] = $line;
             }
         }
-        if (!$lines) {
+        if ($lines === []) {
             $title = 'LinkedIn post';
         } else {
             $title = $lines[0];
-            $starts_with_url = preg_match(pmir_url_pattern(), $lines[1] ?? '', $match, PREG_OFFSET_CAPTURE)
+            $starts_with_url = preg_match(pmir_url_pattern(), $lines[1] ?? '', $match, PREG_OFFSET_CAPTURE) === 1
                 && $match[0][1] === 0;
             $words = preg_split('~(*UCP)\s+~u', $title, -1, PREG_SPLIT_NO_EMPTY);
             $word_count = is_array($words) ? count($words) : 0;
@@ -402,7 +402,8 @@ function pmir_render_post(array $post, array $attachments, ?callable $resolver =
         $resolver = 'pmir_default_link_resolver';
     }
     $blocks = [];
-    if (!empty($post['is_reshare'])) {
+    $is_reshare = !pmir_is_falsy($post['is_reshare'] ?? null);
+    if ($is_reshare) {
         $blocks[] = pmir_paragraph_block(pmir_reshare_note($post['urn']));
     }
     foreach ($token_paragraphs as $tokens) {
@@ -415,6 +416,6 @@ function pmir_render_post(array $post, array $attachments, ?callable $resolver =
     }
     $blocks[] = pmir_paragraph_block('<em><a href="' . pmir_linkedin_post_url($post['urn']) . '">'
         . 'Originally posted on LinkedIn</a></em>');
-    $title = pmir_post_title($paragraphs, !empty($post['is_reshare']) ? 'Reshare: ' : '');
-    return [$title, implode("\n\n", $blocks), $attachments ? (int) $attachments[0]['id'] : null];
+    $title = pmir_post_title($paragraphs, $is_reshare ? 'Reshare: ' : '');
+    return [$title, implode("\n\n", $blocks), $attachments !== [] ? (int) $attachments[0]['id'] : null];
 }

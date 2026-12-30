@@ -44,22 +44,22 @@ function pmir_parse_fetch_input(mixed $value): array
         return ['urn' => null, 'error' => __('Enter a LinkedIn post URN or address.', 'post-mirror')];
     }
     $activity_error = __('A LinkedIn activity number cannot be used to fetch a post. Use the post\'s URN (urn:li:share:... or urn:li:ugcPost:...). You can find it in the post\'s address on LinkedIn, or in the Watch organization posts output in Make.', 'post-mirror');
-    if (preg_match(PMIR_POST_URN, $value)) {
+    if (preg_match(PMIR_POST_URN, $value) === 1) {
         return ['urn' => $value, 'error' => ''];
     }
-    if (preg_match('/^urn:li:activity:[0-9]+$/iD', $value)) {
+    if (preg_match('/^urn:li:activity:[0-9]+$/iD', $value) === 1) {
         return ['urn' => null, 'error' => $activity_error];
     }
     $decoded = rawurldecode($value);
-    if (preg_match('~/feed/update/(urn:li:(?:share|ugcPost):[0-9]+)(?:[/?#]|$)~', $decoded, $match)) {
+    if (preg_match('~/feed/update/(urn:li:(?:share|ugcPost):[0-9]+)(?:[/?#]|$)~', $decoded, $match) === 1) {
         return ['urn' => $match[1], 'error' => ''];
     }
-    if (preg_match('~linkedin\.com/posts/[^/?#]+-(share|ugcPost)-([0-9]+)(?:[-/?#]|$)~i', $decoded, $match)) {
+    if (preg_match('~linkedin\.com/posts/[^/?#]+-(share|ugcPost)-([0-9]+)(?:[-/?#]|$)~i', $decoded, $match) === 1) {
         $type = strtolower($match[1]) === 'share' ? 'share' : 'ugcPost';
         return ['urn' => 'urn:li:' . $type . ':' . $match[2], 'error' => ''];
     }
     if (stripos($decoded, 'urn:li:activity:') !== false
-        || preg_match('~activity-[0-9]+~i', $decoded)) {
+        || preg_match('~activity-[0-9]+~i', $decoded) === 1) {
         return ['urn' => null, 'error' => $activity_error];
     }
     return ['urn' => null, 'error' => __('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')];
@@ -75,7 +75,7 @@ function pmir_fetch_post(mixed $urn): array
 {
     global $wpdb;
     $urn = (string) $urn;
-    if (!preg_match(PMIR_POST_URN, $urn)) {
+    if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         return ['ok' => false, 'message' => __('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')];
     }
     if (pmir_is_requested($urn)) {
@@ -114,7 +114,7 @@ function pmir_fetch_post(mixed $urn): array
             $post = null;
             if ($job->wp_id !== null) {
                 $found = get_post((int) $job->wp_id);
-                if ($found) {
+                if ($found !== null) {
                     $post = ['id' => (int) $found->ID, 'status' => (string) $found->post_status,
                         'source' => (string) get_post_meta($found->ID, '_linkedin_mirror_source', true)];
                 }
@@ -130,7 +130,7 @@ function pmir_fetch_post(mixed $urn): array
                 $matches = [];
                 foreach ($ids as $id) {
                     $found = get_post((int) $id);
-                    if ($found) {
+                    if ($found !== null) {
                         $matches[] = ['id' => (int) $found->ID, 'status' => (string) $found->post_status,
                             'source' => (string) get_post_meta($found->ID, '_linkedin_mirror_source', true)];
                     }
@@ -141,7 +141,7 @@ function pmir_fetch_post(mixed $urn): array
                         break;
                     }
                 }
-                if ($post === null && $matches) {
+                if ($post === null && $matches !== []) {
                     $post = $matches[0];
                 }
             }
@@ -230,7 +230,7 @@ function pmir_reconcile(): array
     foreach (array_chunk($with_ids, 100) as $batch) {
         foreach ($batch as $job) {
             $post = get_post((int) $job['wp_id']);
-            if ($post) {
+            if ($post !== null) {
                 $posts_by_id[(int) $post->ID] = [
                     'id' => (int) $post->ID,
                     'status' => (string) $post->post_status,
@@ -286,7 +286,7 @@ function pmir_reconcile(): array
                     break;
                 }
             }
-            if ($post === null && $matches) {
+            if ($post === null && $matches !== []) {
                 $post = $matches[0];
             }
         }

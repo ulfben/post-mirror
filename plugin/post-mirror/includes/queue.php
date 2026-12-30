@@ -40,7 +40,7 @@ function pmir_mark_ready_if_done(mixed $urn): bool
         "SELECT links_ready, ready_at FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s AND state = 'pending'",
         $urn,
     ));
-    if (!$job || !(int) $job->links_ready || (int) $job->ready_at > 0) {
+    if ($job === null || (int) $job->links_ready === 0 || (int) $job->ready_at > 0) {
         return true;
     }
     $waiting = (int) $wpdb->get_var($wpdb->prepare(
@@ -118,7 +118,7 @@ function pmir_health(): array
         );
     }
     return [
-        'ok' => !$messages,
+        'ok' => $messages === [],
         'failed' => $failed,
         'blocked' => $blocked,
         'stalled' => $stalled,
@@ -132,7 +132,7 @@ function pmir_health(): array
 function pmir_schedule_work(): void
 {
     update_option('pmir_last_asked', time(), false);
-    if (!wp_next_scheduled('pmir_worker')) {
+    if (pmir_is_falsy(wp_next_scheduled('pmir_worker'))) {
         wp_schedule_single_event(time(), 'pmir_worker');
     }
     if (!wp_installing() && !(defined('DISABLE_WP_CRON') && DISABLE_WP_CRON)) {
@@ -155,7 +155,7 @@ function pmir_cron_on_shutdown(): void
     wp_cache_delete('cron', 'options');
     $next = wp_next_scheduled('pmir_worker');
     $gmt_time = microtime(true);
-    if (!$next || $next > $gmt_time) {
+    if ($next === false || $next === 0 || $next > $gmt_time) {
         return;
     }
     $lock = (float) (wp_using_ext_object_cache()
@@ -214,7 +214,7 @@ function pmir_work(): void
     $started = microtime(true);
     $steps = 0;
     $longest = 0;
-    while (microtime(true) - $started < PMIR_BUDGET && ($job = pmir_next_job())) {
+    while (microtime(true) - $started < PMIR_BUDGET && ($job = pmir_next_job()) !== null) {
         $step_started = microtime(true);
         pmir_step($job);
         $steps++;
@@ -320,7 +320,7 @@ function pmir_step(stdClass $job): void
     $image = null;
     try {
         $found = pmir_find_post((string) $job->urn, pmir_post_slug((string) $job->urn));
-        if ($found['id'] && $found['complete']) {
+        if (!pmir_is_falsy($found['id']) && $found['complete']) {
             $wpdb->delete($images, ['post_urn' => $job->urn]);
             $wpdb->delete($links, ['post_urn' => $job->urn]);
             $wpdb->update($jobs, [
@@ -345,7 +345,7 @@ function pmir_step(stdClass $job): void
                 ['attachment_id' => $id, 'url' => null, 'expires' => null],
                 ['post_urn' => $image->post_urn, 'position' => $image->position],
             );
-        } elseif (!(int) $job->links_ready) {
+        } elseif ((int) $job->links_ready === 0) {
             pmir_resolve_next_link($job);
         } else {
             $done = ['state' => 'imported', 'wp_id' => pmir_create_post($job), 'payload' => null] + $done;

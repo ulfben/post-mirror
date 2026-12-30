@@ -8,6 +8,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/**
+ * PHP's falsy values, written out because options, meta and JSON can hold any type.
+ * Includes "0" and [] exactly as empty() and loose checks did.
+ */
+function pmir_is_falsy(mixed $value): bool
+{
+    return $value === null
+        || $value === false
+        || $value === 0
+        || $value === 0.0
+        || $value === ''
+        || $value === '0'
+        || $value === [];
+}
+
 function pmir_html_text(mixed $value): string
 {
     $escaped = htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -104,7 +119,7 @@ function pmir_person_tag_list(array $tokens): bool
     $mentions = 0;
     foreach ($tokens as $token) {
         if (is_array($token)) {
-            if (!preg_match('~^urn:li:person:[A-Za-z0-9_-]+$~D', $token['urn'])) {
+            if (preg_match('~^urn:li:person:[A-Za-z0-9_-]+$~D', $token['urn']) !== 1) {
                 return false;
             }
             $mentions++;
@@ -135,7 +150,7 @@ function pmir_split_commentary(mixed $commentary, bool $omit_trailing_people = t
     }
     $tokens = array_map('pmir_little_tokens', $paragraphs);
     if ($omit_trailing_people) {
-        while ($tokens && pmir_person_tag_list($tokens[count($tokens) - 1])) {
+        while ($tokens !== [] && pmir_person_tag_list($tokens[count($tokens) - 1])) {
             array_pop($tokens);
             array_pop($paragraphs);
         }

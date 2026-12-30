@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) {
 function pmir_find_post(mixed $urn, string $slug): array
 {
     global $wpdb;
-    if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
+    if (!is_string($urn) || preg_match(PMIR_POST_URN, $urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     $url = 'https://www.linkedin.com/feed/update/';
@@ -51,7 +51,7 @@ function pmir_find_post(mixed $urn, string $slug): array
     $ids = [];
     foreach ($candidates as $candidate) {
         $post = get_post((int) $candidate);
-        if (!$post) {
+        if ($post === null) {
             // It was deleted after the query found it.
             continue;
         }
@@ -61,7 +61,7 @@ function pmir_find_post(mixed $urn, string $slug): array
         }
         // A reference to the source anywhere in another article is not an import marker.
         foreach (array_reverse(parse_blocks($post->post_content)) as $block) {
-            if (!$block['blockName'] && !trim($block['innerHTML'])) {
+            if (pmir_is_falsy($block['blockName'] ?? null) && pmir_is_falsy(trim($block['innerHTML']))) {
                 continue;
             }
             // Older importers placed the attribution immediately before their media.
@@ -70,7 +70,7 @@ function pmir_find_post(mixed $urn, string $slug): array
             }
             if ($block['blockName'] === 'core/paragraph'
                 && trim(wp_strip_all_tags($block['innerHTML'])) === 'Originally posted on LinkedIn'
-                && preg_match('/href=["\']([^"\']+)["\']/', $block['innerHTML'], $match)
+                && preg_match('/href=["\']([^"\']+)["\']/', $block['innerHTML'], $match) === 1
                 && rawurldecode(html_entity_decode($match[1])) === $url . $urn . '/') {
                 $ids[] = (int) $post->ID;
             }
@@ -80,7 +80,7 @@ function pmir_find_post(mixed $urn, string $slug): array
     if (count($ids) > 1) {
         throw new InvalidArgumentException(__('Multiple WordPress posts match this LinkedIn source', 'post-mirror'));
     }
-    if (!$ids) {
+    if ($ids === []) {
         return ['id' => null, 'complete' => false];
     }
     $id = (int) $ids[0];
@@ -114,22 +114,22 @@ function pmir_save_post(
     int $category,
     int $tag,
 ): int {
-    if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
+    if (!is_string($urn) || preg_match(PMIR_POST_URN, $urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     $found = pmir_find_post($urn, pmir_post_slug($urn));
     $existing = $found['id'];
-    if ($existing && $found['complete']) {
+    if (!pmir_is_falsy($existing) && $found['complete']) {
         return (int) $existing;
     }
     $author = (int) $author;
     $category = (int) $category;
     $tag = (int) $tag;
     $featured = (int) $featured;
-    if (!$author || !get_userdata($author)) {
+    if ($author === 0 || get_userdata($author) === false) {
         throw new RuntimeException(__('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.', 'post-mirror'));
     }
-    if ($category && !term_exists($category, 'category')) {
+    if ($category !== 0 && term_exists($category, 'category') === null) {
         // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain-text exception message; not printed as HTML.
         throw new RuntimeException(sprintf(
             /* translators: %d: category term ID. */
@@ -137,7 +137,7 @@ function pmir_save_post(
             $category,
         ));
     }
-    if ($tag && !term_exists($tag, 'post_tag')) {
+    if ($tag !== 0 && term_exists($tag, 'post_tag') === null) {
         // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain-text exception message; not printed as HTML.
         throw new RuntimeException(sprintf(
             /* translators: %d: tag term ID. */
@@ -145,7 +145,7 @@ function pmir_save_post(
             $tag,
         ));
     }
-    if ($featured && !wp_attachment_is_image($featured)) {
+    if ($featured !== 0 && !wp_attachment_is_image($featured)) {
         throw new RuntimeException(__('Invalid featured media ID', 'post-mirror'));
     }
     $data = [
@@ -155,7 +155,7 @@ function pmir_save_post(
         'post_name' => pmir_pending_slug($urn),
         'meta_input' => ['_linkedin_mirror_source' => $urn],
     ];
-    if ($existing) {
+    if (!pmir_is_falsy($existing)) {
         // Keep the existing row; its placeholder (or, from an older version,
         // its final slug) is cleared when the draft is marked complete.
         $data['ID'] = (int) $existing;
@@ -188,7 +188,7 @@ function pmir_save_post(
             $id->get_error_message(),
         )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
-    if ($category) {
+    if ($category !== 0) {
         $set = wp_set_post_terms($id, [$category], 'category');
         if (is_wp_error($set)) {
             throw new RuntimeException(sprintf(
@@ -198,7 +198,7 @@ function pmir_save_post(
             )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
         }
     }
-    if ($tag) {
+    if ($tag !== 0) {
         $set = wp_set_post_terms($id, [$tag], 'post_tag');
         if (is_wp_error($set)) {
             throw new RuntimeException(sprintf(
@@ -208,7 +208,7 @@ function pmir_save_post(
             )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
         }
     }
-    if ($featured) {
+    if ($featured !== 0) {
         set_post_thumbnail($id, $featured);
     } else {
         delete_post_thumbnail($id);
@@ -236,7 +236,7 @@ function pmir_create_post(stdClass $job): int
     global $wpdb;
     $urn = (string) $job->urn;
     $found = pmir_find_post($urn, pmir_post_slug($urn));
-    if ($found['id'] && $found['complete']) {
+    if (!pmir_is_falsy($found['id']) && $found['complete']) {
         return (int) $found['id'];
     }
     $raw = json_decode((string) $job->payload, true);
@@ -270,7 +270,7 @@ function pmir_create_post(stdClass $job): int
     $attachments = [];
     foreach ($rows as $index => $row) {
         $url = wp_get_attachment_url((int) $row->attachment_id);
-        if (!$url) {
+        if (!is_string($url) || pmir_is_falsy($url)) {
             throw new RuntimeException(sprintf(
                 /* translators: %d: attachment ID. */
                 __('Attachment %d is missing', 'post-mirror'),
@@ -304,11 +304,11 @@ function pmir_create_post(stdClass $job): int
     [$title, $content, $featured] = pmir_render_post($post, $attachments, $resolver, $omit_trailing_people);
     $date = gmdate('Y-m-d H:i:s', intdiv((int) $job->published_ms, 1000));
     $author = (int) get_option('pmir_author', 0);
-    if ($author <= 0 || !get_userdata($author)) {
+    if ($author <= 0 || get_userdata($author) === false) {
         throw new RuntimeException(__('Post Mirror is not set up: set an existing post author in Settings > Post Mirror before importing.', 'post-mirror')); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     $category = (int) get_option('pmir_category', 0);
-    if ($category > 0 && !term_exists($category, 'category')) {
+    if ($category > 0 && term_exists($category, 'category') === null) {
         throw new RuntimeException(sprintf(
             /* translators: %d: category term ID. */
             __('The configured category no longer exists (term %d)', 'post-mirror'),
@@ -316,7 +316,7 @@ function pmir_create_post(stdClass $job): int
         )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
     }
     $tag = (int) get_option('pmir_tag', 0);
-    if ($tag > 0 && !term_exists($tag, 'post_tag')) {
+    if ($tag > 0 && term_exists($tag, 'post_tag') === null) {
         throw new RuntimeException(sprintf(
             /* translators: %d: tag term ID. */
             __('The configured tag no longer exists (term %d)', 'post-mirror'),

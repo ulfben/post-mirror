@@ -30,7 +30,7 @@ function pmir_parse_post(mixed $raw, mixed $organization): ?array
         throw new InvalidArgumentException(__('LinkedIn post must be an object', 'post-mirror'));
     }
     $urn = $raw['id'] ?? '';
-    if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
+    if (!is_string($urn) || preg_match(PMIR_POST_URN, $urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if (($raw['author'] ?? null) !== $organization) {
@@ -86,7 +86,7 @@ function pmir_parse_post(mixed $raw, mixed $organization): ?array
             throw new InvalidArgumentException(__('Invalid LinkedIn media item', 'post-mirror'));
         }
         $image_urn = $item['id'] ?? '';
-        if (is_string($image_urn) && preg_match(PMIR_IMAGE_URN, $image_urn)) {
+        if (is_string($image_urn) && preg_match(PMIR_IMAGE_URN, $image_urn) === 1) {
             $alt = $item['altText'] ?? '';
             if (!$alt) {
                 $alt = '';

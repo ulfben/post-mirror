@@ -91,13 +91,14 @@ function pmir_authorized(mixed $request): bool|WP_Error
     // Only a hash is stored. Some hosts drop Authorization before PHP sees it,
     // so the same value is accepted in a header of our own.
     $stored = (string) get_option('pmir_token_hash');
-    $sent = (string) ($request->get_header('authorization') ?: $request->get_header('x_post_mirror_token'));
+    $auth = $request->get_header('authorization');
+    $sent = (string) (pmir_is_falsy($auth) ? $request->get_header('x_post_mirror_token') : $auth);
     $token = (string) preg_replace('/^Bearer\s+/i', '', $sent);
     $valid = false;
     if ($stored !== '' && $token !== '') {
         if (strpos($stored, '$generic$') === 0) {
             $valid = wp_verify_fast_hash($token, $stored);
-        } elseif (preg_match('/^[0-9a-f]{64}$/D', $stored)) {
+        } elseif (preg_match('/^[0-9a-f]{64}$/D', $stored) === 1) {
             $valid = hash_equals($stored, hash('sha256', $token));
         }
     }
@@ -275,7 +276,7 @@ function pmir_status_code_text(mixed $status): string
 function pmir_busy_or_internal(wpdb $wpdb): WP_REST_Response
 {
     $error = (string) $wpdb->last_error;
-    if ($error !== '' && preg_match('/deadlock|lock wait timeout|locked|busy/i', $error)) {
+    if ($error !== '' && preg_match('/deadlock|lock wait timeout|locked|busy/i', $error) === 1) {
         return new WP_REST_Response(['error' => __('The queue is busy. Try again.', 'post-mirror')], 503);
     }
     return new WP_REST_Response(['error' => __('Internal server error', 'post-mirror')], 500);
@@ -501,7 +502,7 @@ function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array
             $raw = $entry['raw'];
             $parsed = $entry['parsed'];
             $old_state = $wpdb->get_var($wpdb->prepare("SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s", $urn));
-            if (!empty($parsed['is_reshare'])
+            if ($parsed['is_reshare']
                 && mb_strlen(pmir_visible_text($parsed['commentary']), 'UTF-8') < PMIR_RESHARE_MIN_CHARS
                 && !isset($operator_requested[$urn])
                 && $old_state === null) {
@@ -693,7 +694,7 @@ function pmir_supply_images_request(WP_REST_Request $request): array
     foreach ($results as $urn => $image) {
         $urn = (string) $urn;
         $answered[$urn] = true;
-        if (!preg_match(PMIR_IMAGE_URN, $urn)
+        if (preg_match(PMIR_IMAGE_URN, $urn) !== 1
             || !is_array($image)
             || ($image !== [] && array_is_list($image))
             || ($image['id'] ?? null) !== $urn) {
@@ -745,7 +746,7 @@ function pmir_supply_images_request(WP_REST_Request $request): array
             )
             : __('LinkedIn image lookup failed', 'post-mirror');
         $rejected[] = ['id' => $urn, 'reason' => $reason];
-        if (preg_match(PMIR_IMAGE_URN, $urn)) {
+        if (preg_match(PMIR_IMAGE_URN, $urn) === 1) {
             if (pmir_transient_image_status($status)) {
                 $transient[] = [$urn, $status];
             } else {
@@ -851,12 +852,13 @@ function pmir_route_status(): array
             'requested_at' => pmir_iso_time($row->requested_at),
         ];
     }
+    $asked = get_option('pmir_last_asked', null);
     return [
         'counts' => (object) $counts,
         'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE attachment_id IS NULL"),
         'problems' => $wpdb->get_results("SELECT urn, state, attempts, error FROM {$wpdb->prefix}pmir_jobs WHERE error IS NOT NULL ORDER BY urn"),
         'last_run' => get_option('pmir_last_run', null),
-        'last_asked' => ($asked = get_option('pmir_last_asked', null)) ? pmir_iso_time($asked) : null,
+        'last_asked' => !pmir_is_falsy($asked) ? pmir_iso_time($asked) : null,
         'health' => pmir_health(),
         'rejected' => $rejected,
         'skipped_reshares' => $skipped_reshares,

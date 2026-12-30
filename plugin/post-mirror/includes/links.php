@@ -37,19 +37,21 @@ function pmir_clean_url(mixed $value): string
     $value = (string) $value;
     $candidate = stripos($value, 'www.') === 0 ? 'https://' . $value : $value;
     $parts = wp_parse_url($candidate);
-    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])
-        || !in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+    $scheme = is_array($parts) ? ($parts['scheme'] ?? null) : null;
+    $host = is_array($parts) ? ($parts['host'] ?? null) : null;
+    if (!is_string($scheme) || pmir_is_falsy($scheme) || !is_string($host) || pmir_is_falsy($host)
+        || !in_array(strtolower($scheme), ['http', 'https'], true)) {
         return $value;
     }
     $params = [];
     wp_parse_str((string) ($parts['query'] ?? ''), $params);
     $tracking = [];
     foreach (array_keys($params) as $key) {
-        if (preg_match('~' . PMIR_TRACKING_PATTERN . '~Di', (string) $key)) {
+        if (preg_match('~' . PMIR_TRACKING_PATTERN . '~Di', (string) $key) === 1) {
             $tracking[] = (string) $key;
         }
     }
-    if (!$tracking) {
+    if ($tracking === []) {
         return $candidate;
     }
     return remove_query_arg($tracking, $candidate);
@@ -192,7 +194,7 @@ function pmir_interstitial_target(mixed $html): ?string
             $equiv = $processor->get_attribute('http-equiv');
             if (is_string($equiv) && strtolower(trim($equiv)) === 'refresh') {
                 $content = $processor->get_attribute('content');
-                if (is_string($content) && preg_match('~(*UCP)\burl\s*=\s*(.+)~iu', $content, $match)) {
+                if (is_string($content) && preg_match('~(*UCP)\burl\s*=\s*(.+)~iu', $content, $match) === 1) {
                     $refresh = trim($match[1], " '\"");
                 }
             }
@@ -213,11 +215,12 @@ function pmir_interstitial_js_target(mixed $body): ?string
         '~(?:window\.)?location(?:\.href)?\s*=\s*[\'"]([^\'"]+)[\'"]|(?:window\.)?location\.(?:replace|assign)\s*\(\s*[\'"]([^\'"]+)[\'"]~iu',
         (string) $body,
         $match,
-    )) {
-        if (!empty($match[1])) {
+        PREG_UNMATCHED_AS_NULL,
+    ) === 1) {
+        if (is_string($match[1]) && !pmir_is_falsy($match[1])) {
             return $match[1];
         }
-        if (!empty($match[2])) {
+        if (is_string($match[2] ?? null) && !pmir_is_falsy($match[2])) {
             return $match[2];
         }
     }
@@ -227,11 +230,13 @@ function pmir_interstitial_js_target(mixed $body): ?string
 function pmir_valid_fetch_url(mixed $url): bool
 {
     $parts = wp_parse_url((string) $url);
-    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])
+    $scheme = is_array($parts) ? ($parts['scheme'] ?? null) : null;
+    $host = is_array($parts) ? ($parts['host'] ?? null) : null;
+    if (!is_string($scheme) || pmir_is_falsy($scheme) || !is_string($host) || pmir_is_falsy($host)
         || isset($parts['user']) || isset($parts['pass'])) {
         return false;
     }
-    $scheme = strtolower($parts['scheme']);
+    $scheme = strtolower($scheme);
     if (!in_array($scheme, ['http', 'https'], true)) {
         return false;
     }
@@ -297,7 +302,7 @@ function pmir_remote_header(array $response, string $name): string
 function pmir_decode_body(mixed $body, mixed $content_type = ''): string
 {
     $encoding = 'UTF-8';
-    if (preg_match('~charset\s*=\s*["\']?([^\s;"\']+)~i', (string) $content_type, $match)) {
+    if (preg_match('~charset\s*=\s*["\']?([^\s;"\']+)~i', (string) $content_type, $match) === 1) {
         $encoding = strtoupper(trim($match[1]));
     }
     if ($encoding === 'UTF-8' || $encoding === 'UTF8') {
@@ -369,12 +374,14 @@ function pmir_resolve_url(mixed $value, ?callable $fetch = null, float|int|null 
     try {
         for ($i = 0; $i < 5; $i++) {
             $parts = wp_parse_url($current);
-            if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])
-                || !in_array(strtolower($parts['scheme']), ['http', 'https'], true)
+            $scheme = is_array($parts) ? ($parts['scheme'] ?? null) : null;
+            $host_part = is_array($parts) ? ($parts['host'] ?? null) : null;
+            if (!is_string($scheme) || pmir_is_falsy($scheme) || !is_string($host_part) || pmir_is_falsy($host_part)
+                || !in_array(strtolower($scheme), ['http', 'https'], true)
                 || isset($parts['user']) || isset($parts['pass'])) {
                 break;
             }
-            $host = strtolower($parts['host']);
+            $host = strtolower($host_part);
             $path = $parts['path'] ?? '';
             $safety = in_array($host, ['linkedin.com', 'www.linkedin.com'], true)
                 && strpos($path, '/safety/go') === 0;

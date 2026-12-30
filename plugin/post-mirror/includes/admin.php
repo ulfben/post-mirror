@@ -36,7 +36,7 @@ function pmir_admin_menu(): void
 function pmir_admin_url(array $args = []): string
 {
     $url = admin_url('options-general.php?page=post-mirror');
-    return $args ? add_query_arg($args, $url) : $url;
+    return $args !== [] ? add_query_arg($args, $url) : $url;
 }
 
 /** Tell administrators in wp-admin when work is stuck. */
@@ -46,7 +46,7 @@ function pmir_admin_notice(): void
         return;
     }
     $health = pmir_health();
-    if (!$health['messages']) {
+    if ($health['messages'] === []) {
         return;
     }
     $url = pmir_admin_url();
@@ -62,7 +62,7 @@ function pmir_admin_notice(): void
 function pmir_normalize_organization(mixed $value): ?string
 {
     $value = trim((string) $value);
-    if (!preg_match('/^(?:urn:li:organization:)?([0-9]+)$/i', $value, $matches)) {
+    if (preg_match('/^(?:urn:li:organization:)?([0-9]+)$/i', $value, $matches) !== 1) {
         return null;
     }
     return 'urn:li:organization:' . $matches[1];
@@ -76,10 +76,10 @@ function pmir_setup_message(): string
         $missing[] = __('the LinkedIn organisation', 'post-mirror');
     }
     $author = (int) get_option('pmir_author', 0);
-    if ($author <= 0 || !get_userdata($author)) {
+    if ($author <= 0 || get_userdata($author) === false) {
         $missing[] = __('an existing post author', 'post-mirror');
     }
-    if (!$missing) {
+    if ($missing === []) {
         return '';
     }
     $missing_text = count($missing) === 2
@@ -89,7 +89,7 @@ function pmir_setup_message(): string
             $missing[0],
             $missing[1],
         )
-        : (string) reset($missing);
+        : reset($missing);
     return sprintf(
         /* translators: %s: missing settings. */
         __('Post Mirror is not set up: set %s in Settings > Post Mirror before importing.', 'post-mirror'),
@@ -136,7 +136,7 @@ function pmir_sanitize_organization(mixed $value): string
 function pmir_sanitize_author(mixed $value): int
 {
     $author = absint($value);
-    if ($author <= 0 || !get_userdata($author)) {
+    if ($author <= 0 || get_userdata($author) === false) {
         add_settings_error('post-mirror', 'pmir_author', esc_html__('Choose an author who exists on this site.', 'post-mirror'));
         return (int) get_option('pmir_author', 0);
     }
@@ -146,7 +146,7 @@ function pmir_sanitize_author(mixed $value): int
 function pmir_sanitize_category(mixed $value): int
 {
     $category = absint($value);
-    if ($category > 0 && !term_exists($category, 'category')) {
+    if ($category > 0 && term_exists($category, 'category') === null) {
         add_settings_error('post-mirror', 'pmir_category', esc_html__('The chosen category does not exist.', 'post-mirror'));
         return (int) get_option('pmir_category', 0);
     }
@@ -156,7 +156,7 @@ function pmir_sanitize_category(mixed $value): int
 function pmir_sanitize_tag(mixed $value): int
 {
     $tag = absint($value);
-    if ($tag > 0 && !term_exists($tag, 'post_tag')) {
+    if ($tag > 0 && term_exists($tag, 'post_tag') === null) {
         add_settings_error('post-mirror', 'pmir_tag', esc_html__('The chosen tag does not exist.', 'post-mirror'));
         return (int) get_option('pmir_tag', 0);
     }
@@ -315,7 +315,7 @@ function pmir_handle_retry(): void
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- check_admin_referer() below verifies the _wpnonce query argument.
     $urn = isset($_REQUEST['urn']) ? sanitize_text_field(wp_unslash($_REQUEST['urn'])) : '';
     check_admin_referer('pmir_retry_' . $urn);
-    if (!preg_match(PMIR_POST_URN, $urn) || !pmir_retry_job($urn)) {
+    if (preg_match(PMIR_POST_URN, $urn) !== 1 || !pmir_retry_job($urn)) {
         pmir_set_fetch_result('error', [__('That post is no longer failed or blocked.', 'post-mirror')]);
         pmir_redirect_back();
     }
@@ -368,13 +368,13 @@ function pmir_render_settings_page(mixed $new_token = ''): void
             $rows[$state] = (int) $count;
         }
     }
-    $rows['skipped'] = (int) $list_counts['skipped'];
-    $rows['rejected'] = (int) $list_counts['rejected'];
+    $rows['skipped'] = $list_counts['skipped'];
+    $rows['rejected'] = $list_counts['rejected'];
     ?>
     <div class="wrap">
         <h1><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></h1>
 
-        <?php if ($health['messages']) : ?>
+        <?php if ($health['messages'] !== []) : ?>
             <div class="notice notice-error">
                 <p><strong><?php echo esc_html__('Post Mirror needs attention', 'post-mirror'); ?></strong></p>
                 <ul>
@@ -447,7 +447,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
         <p>
             <?php
             $last_run = $status['last_run'];
-    if (is_array($last_run) && !empty($last_run['at'])) {
+    if (is_array($last_run) && !pmir_is_falsy($last_run['at'] ?? null)) {
         echo esc_html(sprintf(
             /* translators: 1: date and time, 2: number of steps, 3: seconds taken. */
             __('Last worker run: %1$s (%2$d steps, %3$ss).', 'post-mirror'),
@@ -463,11 +463,11 @@ function pmir_render_settings_page(mixed $new_token = ''): void
         <p>
             <?php
     $last_asked = $status['last_asked'];
-    echo $last_asked
+    echo !pmir_is_falsy($last_asked)
         ? esc_html(sprintf(
             /* translators: %s: date and time. */
             __('Work last asked for: %s.', 'post-mirror'),
-            pmir_admin_time((string) $last_asked),
+            pmir_admin_time($last_asked),
         ))
         : esc_html__('Work has not been asked for yet.', 'post-mirror');
     ?>
@@ -483,7 +483,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
                 <?php endforeach; ?>
                 <tr>
                     <td><?php echo esc_html__('Images waiting', 'post-mirror'); ?></td>
-                    <td><?php echo esc_html((string) (int) $status['images_waiting']); ?></td>
+                    <td><?php echo esc_html((string) $status['images_waiting']); ?></td>
                 </tr>
             </tbody>
         </table>

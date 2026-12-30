@@ -47,7 +47,7 @@ function pmir_register_command_pages(): void
 function pmir_admin_page_url(mixed $page, array $args = []): string
 {
     $url = admin_url('options-general.php?page=' . rawurlencode((string) $page));
-    return $args ? add_query_arg($args, $url) : $url;
+    return $args !== [] ? add_query_arg($args, $url) : $url;
 }
 
 /** Keep a fetch command's result briefly for this user and redirect back. */
@@ -66,7 +66,7 @@ function pmir_results_kind(array $results): string
 {
     $any_bad = false;
     foreach ($results as $result) {
-        if (empty($result['ok'])) {
+        if (pmir_is_falsy($result['ok'])) {
             $any_bad = true;
         }
     }
@@ -79,7 +79,8 @@ function pmir_results_kind(array $results): string
 /** The current admin page address, or an empty string outside a request. */
 function pmir_referer_url(): string
 {
-    if (empty($_SERVER['REQUEST_URI'])) {
+    // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Presence check; sanitize_url(wp_unslash()) runs below.
+    if (pmir_is_falsy($_SERVER['REQUEST_URI'] ?? null)) {
         return '';
     }
     return remove_query_arg('_wp_http_referer', home_url(sanitize_url(wp_unslash($_SERVER['REQUEST_URI']))));
@@ -90,7 +91,8 @@ function pmir_redirect_back(): void
 {
     $target = wp_get_referer();
     $admin_path = (string) wp_parse_url(admin_url(), PHP_URL_PATH);
-    if (!$target || (strpos($target, admin_url()) !== 0 && ($admin_path === '' || strpos($target, $admin_path) !== 0))) {
+    if (!is_string($target) || pmir_is_falsy($target)
+        || (strpos($target, admin_url()) !== 0 && ($admin_path === '' || strpos($target, $admin_path) !== 0))) {
         $target = pmir_admin_url();
     }
     wp_safe_redirect($target);
@@ -114,7 +116,7 @@ function pmir_render_fetch_result(): void
 {
     $key = 'pmir_fetch_results_' . get_current_user_id();
     $flash = get_transient($key);
-    if (!is_array($flash) || empty($flash['messages'])) {
+    if (!is_array($flash) || pmir_is_falsy($flash['messages'] ?? null)) {
         return;
     }
     delete_transient($key);
@@ -180,7 +182,7 @@ function pmir_retry_all_jobs(): int
 {
     global $wpdb;
     $urns = $wpdb->get_col("SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('failed', 'blocked') ORDER BY urn");
-    if (!$urns) {
+    if ($urns === []) {
         return 0;
     }
     $updated = $wpdb->query("UPDATE {$wpdb->prefix}pmir_jobs SET state = 'pending', attempts = 0, error = NULL, retry_at = 0 WHERE state IN ('failed', 'blocked')");
@@ -197,7 +199,8 @@ function pmir_retry_all_jobs(): int
 function pmir_handle_list_bulk(): void
 {
     $method = sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? ''));
-    if ($method !== 'POST' || empty($_POST['pmir_table'])) {
+    // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Presence check; sanitize_key(wp_unslash()) runs after the capability check.
+    if ($method !== 'POST' || pmir_is_falsy($_POST['pmir_table'] ?? null)) {
         return;
     }
     if (!current_user_can('manage_options')) {
@@ -206,7 +209,7 @@ function pmir_handle_list_bulk(): void
     $which = sanitize_key(wp_unslash($_POST['pmir_table']));
     pmir_require_list_tables();
     $table = pmir_list_table_for($which);
-    if (!$table) {
+    if ($table === null) {
         return;
     }
     check_admin_referer('bulk-' . $table->pmir_plural());
@@ -218,11 +221,11 @@ function pmir_handle_list_bulk(): void
     $urns = [];
     foreach ($raw_urns as $urn) {
         $urn = trim((string) $urn);
-        if (preg_match(PMIR_POST_URN, $urn)) {
+        if (preg_match(PMIR_POST_URN, $urn) === 1) {
             $urns[] = $urn;
         }
     }
-    if (!$urns) {
+    if ($urns === []) {
         pmir_set_fetch_result('error', [__('Select at least one post.', 'post-mirror')]);
         pmir_redirect_back();
     }
@@ -285,7 +288,7 @@ function pmir_handle_fetch_urn(): void
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- check_admin_referer() below verifies the _wpnonce query argument.
     $urn = isset($_REQUEST['urn']) ? sanitize_text_field(wp_unslash($_REQUEST['urn'])) : '';
     check_admin_referer('pmir_fetch_' . $urn);
-    if (!preg_match(PMIR_POST_URN, $urn)) {
+    if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         pmir_set_fetch_result('error', [__('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')]);
         pmir_redirect_back();
     }
