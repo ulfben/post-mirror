@@ -37,6 +37,8 @@ foreach ($test_urns as $urn) {
 $saved_last_run = get_option('pmir_last_run', null);
 $saved_last_asked = get_option('pmir_last_asked', null);
 $saved_last_make = get_option('pmir_last_make_contact', null);
+$saved_cron = _get_cron_array();
+$saved_no_loopback = get_option('pmir_test_no_loopback', null);
 $saved_user = get_current_user_id();
 delete_option('pmir_last_run');
 delete_option('pmir_last_asked');
@@ -79,7 +81,8 @@ $text = implode(' ', $health['messages']);
 pmir_check(strpos($text, 'failed to import') !== false, 'message explains failed posts');
 pmir_check(strpos($text, 'blocked') !== false, 'message explains blocked posts');
 pmir_check(strpos($text, 'more than 15 minutes') !== false, 'message explains stalled ready posts');
-pmir_check(strpos($text, 'Settings > Post Mirror') !== false, 'message says where to go');
+pmir_check(strpos($text, 'Settings > Post Mirror') !== false, 'message says where to go for failed and blocked posts');
+pmir_check(strpos($text, 'Site Health') !== false, 'stalled message points to Site Health');
 
 $status = pmir_route_status();
 pmir_check_same($status['health'], $health, 'status exposes the same health');
@@ -107,16 +110,19 @@ pmir_check_same($after_run['stalled'], 0, 'a worker run after the post was ready
 pmir_check(strpos(implode(' ', $after_run['messages']), 'more than 15 minutes') === false, 'stall message gone after worker run');
 pmir_check_same($after_run['failed'], 1, 'failed post still reported');
 
-// A kick records when work was last asked for, even when the self-request is blocked.
+// Scheduling records when work was last asked for and queues a single WP-Cron event.
 $paused = $wpdb->get_col("SELECT urn FROM $jobs WHERE state = 'pending'");
 $wpdb->query("UPDATE $jobs SET state = 'test_paused' WHERE state = 'pending'");
 delete_option('pmir_last_run');
+wp_clear_scheduled_hook('pmir_worker');
+delete_transient('doing_cron');
 update_option('pmir_test_no_loopback', 1, false);
-add_filter('pmir_inline_fallback', '__return_false');
-pmir_kick(true);
-pmir_check(is_int(get_option('pmir_last_asked', null)) || ctype_digit((string) get_option('pmir_last_asked', '')), 'kick records when work was last asked for');
-pmir_check(get_option('pmir_last_make_contact', null) === null, 'kick does not count as contact from Make');
-pmir_check(get_option('pmir_last_run', null) === null, 'blocked self-request does not run a worker');
+pmir_schedule_work();
+pmir_check(is_int(get_option('pmir_last_asked', null)) || ctype_digit((string) get_option('pmir_last_asked', '')), 'scheduling records when work was last asked for');
+pmir_check(get_option('pmir_last_make_contact', null) === null, 'scheduling does not count as contact from Make');
+pmir_check(wp_next_scheduled('pmir_worker') !== false, 'scheduling creates the single pmir_worker event');
+pmir_check(get_option('pmir_last_run', null) === null, 'scheduling alone does not run a worker');
+delete_transient('doing_cron');
 // A worker run with no eligible jobs still records last_run.
 pmir_work();
 $zero = get_option('pmir_last_run', null);
@@ -129,6 +135,15 @@ if ($paused) {
     }
 }
 update_option('pmir_test_no_loopback', 0, false);
+wp_clear_scheduled_hook('pmir_worker');
+if ($saved_no_loopback === null) {
+    delete_option('pmir_test_no_loopback');
+} else {
+    update_option('pmir_test_no_loopback', $saved_no_loopback, false);
+}
+if ($saved_cron !== false) {
+    _set_cron_array($saved_cron);
+}
 
 // Clean up test rows and restore options.
 foreach ($test_urns as $urn) {
@@ -213,7 +228,8 @@ $setup_response = static function () use ($setup_payload) {
     $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
     $request->set_header('content-type', 'application/json');
     $request->set_body(wp_json_encode($setup_payload));
-    return pmir_route_prepare($request);
+    require_once '/tests/rest_route_helper.php';
+    return pmir_test_route_prepare($request);
 };
 pmir_check_same($setup_counts(), [0, 0, 0, 0], 'setup test starts clean');
 

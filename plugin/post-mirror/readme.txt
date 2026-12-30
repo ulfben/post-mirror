@@ -47,7 +47,8 @@ No. Make sends the batches straight to WordPress.
 = Is content from LinkedIn trusted? =
 
 No. Text and links are escaped, images are downloaded only from LinkedIn's
-HTTPS image hosts, and page titles are fetched only from public addresses.
+HTTPS image hosts, and page titles are fetched through WordPress's safe HTTP
+API, which refuses private addresses.
 
 == Changelog ==
 

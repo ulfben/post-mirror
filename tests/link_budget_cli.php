@@ -24,7 +24,7 @@ function pmir_check_same($actual, $expected, $message)
 }
 
 global $wpdb;
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 $jobs = pmir_table('jobs');
 $links = pmir_table('links');
 $urn_wait = 'urn:li:share:6201';
@@ -84,7 +84,8 @@ function pmir_budget_prepare($urn, $commentary)
     $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
     $request->set_header('content-type', 'application/json');
     $request->set_body(wp_json_encode(['results' => [$urn => $raw]]));
-    $response = pmir_route_prepare($request);
+    require_once '/tests/rest_route_helper.php';
+    $response = pmir_test_route_prepare($request);
     pmir_check(is_array($response) && $response['accepted'] === 1, "prepare accepted $urn");
     return $wpdb->get_row($wpdb->prepare("SELECT * FROM " . pmir_table('jobs') . " WHERE urn = %s", $urn));
 }

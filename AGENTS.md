@@ -21,7 +21,7 @@ WordPress for what you can find yourself, and confirm it. Don't guess.
 - **Ask before you** change the site's configuration or file permissions,
   create a new token, retry a failed or blocked post, or remove anything. A
   missing post may have been deleted on purpose.
-- **Don't edit the queue tables.** Use **Settings > Post Mirror** and its
+- **Don't edit the queue tables.** Use **Settings > Post Mirror Lists** and its
   Retry button. Don't work around a permission error by opening files to
   everyone or running WordPress as root.
 - **WordPress first.** When WordPress has a function, class or screen for
@@ -37,7 +37,8 @@ WordPress for what you can find yourself, and confirm it. Don't guess.
 - After saving the settings: **Settings > Post Mirror** no longer lists a setup
   message under **Post Mirror needs attention**.
 - After connecting Make: `/wp-json/post-mirror/v1/status` answers `401`
-  without a token, and **Check the site can reach itself** says the site
-  answered its own status address.
+  without a token, and **Tools > Site Health** says **Your site can perform
+  loopback requests** passed. The plugin starts work through WP-Cron's
+  loopback request to `wp-cron.php`.
 - Before turning on a schedule: a test with a few posts has worked, and the
   person has looked at the result in WordPress.

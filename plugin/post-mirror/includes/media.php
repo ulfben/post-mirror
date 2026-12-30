@@ -9,6 +9,7 @@ if (!defined('ABSPATH')) {
 }
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
 function pmir_valid_download_url($url)
 {
@@ -24,91 +25,6 @@ const PMIR_IMAGE_URL_MIN_LIFETIME = 30;
 const PMIR_IMAGE_URL_MAX_LIFETIME = 365 * 24 * 60 * 60;
 const PMIR_IMAGE_URL_DEFAULT_LIFETIME = 600;
 
-/** A scalar as Python's str() prints it, or its repr() for a list or map. */
-function pmir_scalar_text($value)
-{
-    if (is_bool($value)) {
-        return $value ? 'True' : 'False';
-    }
-    if (is_float($value)) {
-        if (!is_finite($value)) {
-            return is_nan($value) ? 'nan' : ($value > 0 ? 'inf' : '-inf');
-        }
-        if (floor($value) === $value && abs($value) < 1e16) {
-            return sprintf('%.1f', $value);
-        }
-        return (string) $value;
-    }
-    if (is_int($value) || is_string($value)) {
-        return (string) $value;
-    }
-    if ($value instanceof stdClass || is_array($value)) {
-        return pmir_python_repr($value);
-    }
-    return '';
-}
-
-/** A decoded JSON value as Python's repr() prints it. */
-function pmir_python_repr($value)
-{
-    if ($value === null) {
-        return 'None';
-    }
-    if (is_bool($value)) {
-        return $value ? 'True' : 'False';
-    }
-    if (is_int($value)) {
-        return (string) $value;
-    }
-    if (is_float($value)) {
-        if (!is_finite($value)) {
-            return is_nan($value) ? 'nan' : ($value > 0 ? 'inf' : '-inf');
-        }
-        if (floor($value) === $value && abs($value) < 1e16) {
-            return sprintf('%.1f', $value);
-        }
-        return (string) $value;
-    }
-    if (is_string($value)) {
-        $escaped = str_replace(
-            ['\\', "'", "\n", "\r", "\t"],
-            ['\\\\', "\\'", '\\n', '\\r', '\\t'],
-            $value,
-        );
-        return "'" . $escaped . "'";
-    }
-    if ($value instanceof stdClass) {
-        $parts = [];
-        foreach (get_object_vars($value) as $key => $item) {
-            $parts[] = pmir_python_repr((string) $key) . ': ' . pmir_python_repr($item);
-        }
-        return '{' . implode(', ', $parts) . '}';
-    }
-    if (is_array($value)) {
-        if (array_is_list($value)) {
-            return '[' . implode(', ', array_map('pmir_python_repr', $value)) . ']';
-        }
-        $parts = [];
-        foreach ($value as $key => $item) {
-            $parts[] = pmir_python_repr((string) $key) . ': ' . pmir_python_repr($item);
-        }
-        return '{' . implode(', ', $parts) . '}';
-    }
-    return '';
-}
-
-/** A value as Python's str() prints it. */
-function pmir_python_str($value)
-{
-    if ($value === null) {
-        return 'None';
-    }
-    if ($value instanceof stdClass || is_array($value)) {
-        return pmir_python_repr($value);
-    }
-    return pmir_scalar_text($value);
-}
-
 /** The status as LinkedIn's reason text prints it. */
 function pmir_image_status_text($status)
 {
@@ -116,7 +32,7 @@ function pmir_image_status_text($status)
         || ($status instanceof stdClass && !get_object_vars($status))) {
         return 'UNKNOWN';
     }
-    $text = pmir_scalar_text($status);
+    $text = is_scalar($status) ? (string) $status : (string) wp_json_encode($status);
     return $text !== '' ? $text : 'UNKNOWN';
 }
 
@@ -127,7 +43,7 @@ function pmir_image_expiry($value, $now)
     if ($value === null) {
         return $now + PMIR_IMAGE_URL_DEFAULT_LIFETIME;
     }
-    if (is_bool($value) || (!is_int($value) && !is_float($value))) {
+    if (!is_int($value) && !is_float($value)) {
         return null;
     }
     if (is_float($value) && (!is_finite($value) || $value >= PHP_INT_MAX || $value <= PHP_INT_MIN)) {
@@ -146,22 +62,12 @@ function pmir_transient_image_status($status)
     if ($status === null) {
         return true;
     }
-    if (is_bool($status)) {
-        return false;
-    }
     if (is_int($status)) {
         $code = $status;
-    } elseif (is_float($status)) {
-        if (!is_finite($status)) {
-            return false;
-        }
+    } elseif (is_float($status) && is_finite($status)) {
         $code = (int) $status;
-    } elseif (is_string($status)) {
-        $trimmed = trim($status);
-        if (!preg_match('/^[+-]?\d(?:_?\d)*$/D', $trimmed)) {
-            return false;
-        }
-        $code = (int) str_replace('_', '', $trimmed);
+    } elseif (is_string($status) && is_numeric($status)) {
+        $code = (int) $status;
     } else {
         return false;
     }
@@ -207,10 +113,10 @@ function pmir_pending_slug($urn)
 function pmir_media_title($post_urn, $image_urn, $position)
 {
     if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+        throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if (!is_string($image_urn) || !preg_match(PMIR_IMAGE_URN, $image_urn) || (int) $position < 1) {
-        throw new InvalidArgumentException('Invalid LinkedIn image identity');
+        throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
     return 'linkedin-' . str_replace(':', '-', $post_urn) . '-' . (int) $position . '-'
         . substr(hash('sha256', $image_urn), 0, 12);
@@ -223,10 +129,10 @@ function pmir_media_title($post_urn, $image_urn, $position)
 function pmir_find_media($post_urn, $image_urn)
 {
     if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+        throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if (!is_string($image_urn) || !preg_match(PMIR_IMAGE_URN, $image_urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn image identity');
+        throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
     $ids = get_posts([
         'post_type' => 'attachment',
@@ -245,7 +151,7 @@ function pmir_find_media($post_urn, $image_urn)
     ]);
     $ids = array_values(array_unique(array_map('intval', $ids)));
     if (count($ids) > 1) {
-        throw new InvalidArgumentException('Multiple WordPress attachments match this LinkedIn image');
+        throw new InvalidArgumentException(__('Multiple WordPress attachments match this LinkedIn image', 'post-mirror'));
     }
     if (!$ids) {
         return ['id' => null];
@@ -253,7 +159,7 @@ function pmir_find_media($post_urn, $image_urn)
     $id = (int) $ids[0];
     $file = get_attached_file($id);
     if (!$file || !is_readable($file) || !wp_attachment_is_image($id)) {
-        throw new InvalidArgumentException('Existing LinkedIn attachment does not have a readable local image');
+        throw new InvalidArgumentException(__('Existing LinkedIn attachment does not have a readable local image', 'post-mirror'));
     }
     return ['id' => $id, 'url' => (string) wp_get_attachment_url($id)];
 }
@@ -272,7 +178,7 @@ function pmir_import_image($image)
         return $id;
     }
     if (!pmir_valid_download_url($image->url)) {
-        throw new RuntimeException('Image URL is outside the permitted LinkedIn hosts');
+        throw new RuntimeException(__('Image URL is outside the permitted LinkedIn hosts', 'post-mirror'));
     }
     $path = wp_tempnam('pmir');
     try {
@@ -281,26 +187,38 @@ function pmir_import_image($image)
             'limit_response_size' => PMIR_IMAGE_LIMIT + 1,
         ]);
         if (is_wp_error($response)) {
-            throw new RuntimeException('Image download failed: ' . $response->get_error_message());
+            throw new RuntimeException(sprintf(
+                /* translators: %s: HTTP error message. */
+                __('Image download failed: %s', 'post-mirror'),
+                $response->get_error_message(),
+            ));
         }
         if (wp_remote_retrieve_response_code($response) !== 200) {
-            throw new RuntimeException('Image download returned status ' . wp_remote_retrieve_response_code($response));
+            throw new RuntimeException(sprintf(
+                /* translators: %d: HTTP status code. */
+                __('Image download returned status %d', 'post-mirror'),
+                wp_remote_retrieve_response_code($response),
+            ));
         }
         clearstatcache(true, $path);
         if (filesize($path) > PMIR_IMAGE_LIMIT) {
-            throw new RuntimeException('Image is larger than the download limit');
+            throw new RuntimeException(__('Image is larger than the download limit', 'post-mirror'));
         }
         $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp', 'image/avif' => 'avif'];
         $extension = $extensions[(string) wp_get_image_mime($path)] ?? null;
         if (!$extension) {
-            throw new RuntimeException('Unsupported image format');
+            throw new RuntimeException(__('Unsupported image format', 'post-mirror'));
         }
         $title = pmir_media_title((string) $image->post_urn, (string) $image->urn, (int) $image->position);
         $id = media_handle_sideload(['name' => "$title.$extension", 'tmp_name' => $path], 0, null, [
             'post_title' => $title, 'meta_input' => $source,
         ]);
         if (is_wp_error($id)) {
-            throw new RuntimeException('Media upload failed: ' . $id->get_error_message());
+            throw new RuntimeException(sprintf(
+                /* translators: %s: WordPress media error message. */
+                __('Media upload failed: %s', 'post-mirror'),
+                $id->get_error_message(),
+            ));
         }
         update_post_meta($id, '_wp_attachment_image_alt', wp_slash((string) $image->alt));
         return (int) $id;

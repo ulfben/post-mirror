@@ -76,11 +76,12 @@ $wpdb->insert(pmir_table('images'), ['post_urn' => $urn, 'position' => 1, 'urn' 
 $wpdb->insert(pmir_table('links'), ['post_urn' => $urn, 'position' => 1, 'url' => 'https://example.org/']);
 $wpdb->insert(pmir_table('seen_posts'), ['urn' => 'urn:li:share:6602', 'outcome' => 'skipped', 'reason' => 'test', 'first_seen' => 1, 'last_seen' => 2]);
 $wpdb->insert(pmir_table('requests'), ['urn' => 'urn:li:share:6603', 'requested_at' => 1]);
-set_transient('pmir_reachability_1', ['ok' => true], 60);
+set_transient('pmir_fetch_results_1', ['kind' => 'success', 'messages' => ['test']], 60);
 update_option('pmir_last_make_contact', 1700000000, false);
 if (!wp_next_scheduled('pmir_tick')) {
     wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
 }
+wp_schedule_single_event(time() + 60, 'pmir_worker');
 
 if (!defined('WP_UNINSTALL_PLUGIN')) {
     define('WP_UNINSTALL_PLUGIN', 'post-mirror/post-mirror.php');
@@ -92,7 +93,8 @@ foreach (['pmir_worker_key', 'pmir_token_hash', 'pmir_organization', 'pmir_autho
     pmir_check_same(get_option($name, false), false, "uninstall removes the $name option");
 }
 pmir_check_same(wp_next_scheduled('pmir_tick'), false, 'uninstall clears the scheduled tick');
-pmir_check_same(get_transient('pmir_reachability_1'), false, 'uninstall removes plugin transients');
+pmir_check_same(wp_next_scheduled('pmir_worker'), false, 'uninstall clears the single worker event');
+pmir_check_same(get_transient('pmir_fetch_results_1'), false, 'uninstall removes plugin transients');
 foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
     $table = $wpdb->prefix . 'pmir_' . $name;
     $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));

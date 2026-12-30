@@ -24,7 +24,7 @@ function pmir_check_same($actual, $expected, $message)
 }
 
 global $wpdb;
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 $jobs = pmir_table('jobs');
 $seen = pmir_table('seen_posts');
 $GLOBALS['pmir_test_org'] = (string) get_option('pmir_organization');
@@ -66,7 +66,8 @@ function prepare_batch($results, $errors = [])
     $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
     $request->set_header('content-type', 'application/json');
     $request->set_body(wp_json_encode(['results' => $results, 'errors' => $errors]));
-    return pmir_route_prepare($request);
+    require_once '/tests/rest_route_helper.php';
+    return pmir_test_route_prepare($request);
 }
 
 update_option('pmir_test_no_loopback', 1, false);

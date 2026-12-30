@@ -31,15 +31,6 @@ def main():
     summary = json.loads(result.stdout.strip().splitlines()[-1])
     assert summary.get("ok") is True, summary
 
-    no_curl = php_json(
-        'require "/var/www/html/wp-load.php"; echo json_encode(pmir_site_health_curl());',
-        "-d",
-        "disable_functions=curl_init,curl_version",
-    )
-    assert no_curl["status"] == "critical", no_curl
-    assert "not available" in no_curl["label"], no_curl
-    assert no_curl["test"] == "pmir_curl" and no_curl["badge"]["color"] == "red", no_curl
-
     # A real system cron usually sets DISABLE_WP_CRON. The event is healthy
     # when scheduled; only an overdue event needs attention.
     try:
@@ -67,7 +58,7 @@ def main():
             'wp_schedule_event(time() + 60, "pmir_minute", "pmir_tick"); echo json_encode(true);'
         )
 
-    print(f"PASS commands ({summary['checks']} checks + disabled cURL and system-cron states)")
+    print(f"PASS commands ({summary['checks']} checks + system-cron states)")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored as rejected reasons and escaped for display.
+
 const PMIR_RESHARE_MIN_CHARS = 200;
 const PMIR_SHORT_RESHARE_REASON = 'reshare with under 200 characters of its own text';
 const PMIR_LEGACY_RESHARE_REASON = 'post became a reshare';
@@ -23,11 +25,11 @@ class PmirPermanentImportException extends RuntimeException {}
 function pmir_parse_post($raw, $organization)
 {
     if (!is_array($raw)) {
-        throw new InvalidArgumentException('LinkedIn post must be an object');
+        throw new InvalidArgumentException(__('LinkedIn post must be an object', 'post-mirror'));
     }
     $urn = $raw['id'] ?? '';
     if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
-        throw new InvalidArgumentException('Invalid LinkedIn post URN');
+        throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if (($raw['author'] ?? null) !== $organization) {
         return null;
@@ -37,35 +39,35 @@ function pmir_parse_post($raw, $organization)
     }
     $published = $raw['publishedAt'] ?? null;
     if ((!is_int($published) && !is_float($published)) || (is_float($published) && !is_finite($published))) {
-        throw new InvalidArgumentException('LinkedIn post is missing its publication date');
+        throw new InvalidArgumentException(__('LinkedIn post is missing its publication date', 'post-mirror'));
     }
     $seconds = $published / 1000;
     if (!is_finite($seconds) || $seconds < -62135596800 || $seconds > 253402300799) {
-        throw new InvalidArgumentException('Invalid LinkedIn publication date');
+        throw new InvalidArgumentException(__('Invalid LinkedIn publication date', 'post-mirror'));
     }
     $commentary = array_key_exists('commentary', $raw) ? $raw['commentary'] : '';
     if (!is_string($commentary)) {
-        throw new InvalidArgumentException('LinkedIn commentary must be text');
+        throw new InvalidArgumentException(__('LinkedIn commentary must be text', 'post-mirror'));
     }
     $content = array_key_exists('content', $raw) ? $raw['content'] : [];
     if (!$content) {
         $content = [];
     }
     if (!is_array($content) || (array_is_list($content) && $content !== [])) {
-        throw new InvalidArgumentException('Invalid LinkedIn content metadata');
+        throw new InvalidArgumentException(__('Invalid LinkedIn content metadata', 'post-mirror'));
     }
     if (array_key_exists('multiImage', $content)) {
         $multi = $content['multiImage'];
         if ($multi === null) {
             $media = [];
         } elseif (!is_array($multi) || (array_is_list($multi) && $multi !== [])) {
-            throw new InvalidArgumentException('Invalid LinkedIn multi-image metadata');
+            throw new InvalidArgumentException(__('Invalid LinkedIn multi-image metadata', 'post-mirror'));
         } else {
             $raw_media = $multi['images'] ?? null;
             if ($raw_media === null) {
                 $media = [];
             } elseif (!is_array($raw_media) || !array_is_list($raw_media)) {
-                throw new InvalidArgumentException('LinkedIn image list must be an array');
+                throw new InvalidArgumentException(__('LinkedIn image list must be an array', 'post-mirror'));
             } else {
                 $media = $raw_media;
             }
@@ -79,7 +81,7 @@ function pmir_parse_post($raw, $organization)
             continue;
         }
         if (!is_array($item) || (array_is_list($item) && $item !== [])) {
-            throw new InvalidArgumentException('Invalid LinkedIn media item');
+            throw new InvalidArgumentException(__('Invalid LinkedIn media item', 'post-mirror'));
         }
         $image_urn = $item['id'] ?? '';
         if (is_string($image_urn) && preg_match(PMIR_IMAGE_URN, $image_urn)) {
@@ -88,7 +90,7 @@ function pmir_parse_post($raw, $organization)
                 $alt = '';
             }
             if (!is_string($alt)) {
-                throw new InvalidArgumentException('Image alternative text must be text');
+                throw new InvalidArgumentException(__('Image alternative text must be text', 'post-mirror'));
             }
             $images[] = ['urn' => $image_urn, 'alt' => $alt];
         }

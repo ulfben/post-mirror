@@ -1,12 +1,14 @@
 <?php
 
 /**
- * Render a parsed LinkedIn post as Gutenberg blocks, matching the Python rules.
+ * Render a parsed LinkedIn post as Gutenberg blocks.
  */
 
 if (!defined('ABSPATH')) {
     exit;
 }
+
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
 function pmir_linkedin_post_url($urn)
 {
@@ -19,9 +21,22 @@ function pmir_reshare_note($urn)
         . 'Remove this line and "Reshare:" in the title before publishing.';
 }
 
+/** Serialize one block with the newlines the plugin has always written around its HTML. */
+function pmir_serialize_block($name, $attrs, $inner)
+{
+    $content = $inner === '' ? '' : "\n" . $inner . "\n";
+    return serialize_block([
+        'blockName' => $name,
+        'attrs' => $attrs,
+        'innerBlocks' => [],
+        'innerHTML' => $content,
+        'innerContent' => [$content],
+    ]);
+}
+
 function pmir_paragraph_block($html)
 {
-    return "<!-- wp:paragraph -->\n<p>" . $html . "</p>\n<!-- /wp:paragraph -->";
+    return pmir_serialize_block('paragraph', [], '<p>' . $html . '</p>');
 }
 
 /**
@@ -45,9 +60,7 @@ function pmir_youtube_video_url($value)
         return null;
     }
     $params = [];
-    foreach (pmir_url_pairs($parts['query'] ?? '') as $pair) {
-        $params[$pair[0]] = $pair[1];
-    }
+    parse_str($parts['query'] ?? '', $params);
     $path = explode('/', trim($parts['path'] ?? '', '/'));
     $video = null;
     if ($host === 'youtu.be' && count($path) === 1) {
@@ -62,13 +75,13 @@ function pmir_youtube_video_url($value)
     if (!is_string($video) || !preg_match('~^[A-Za-z0-9_-]{11}$~D', $video)) {
         return null;
     }
-    $playback = [];
+    $playback = ['v' => $video];
     foreach ($params as $key => $value) {
         if (in_array($key, ['t', 'start', 'end', 'list', 'index'], true)) {
-            $playback[] = [$key, $value];
+            $playback[$key] = $value;
         }
     }
-    return 'https://www.youtube.com/watch?' . pmir_url_encode_pairs(array_merge([['v', $video]], $playback));
+    return 'https://www.youtube.com/watch?' . build_query($playback);
 }
 
 function pmir_youtube_embed_block($url)
@@ -81,12 +94,11 @@ function pmir_youtube_embed_block($url)
         'responsive' => true,
         'className' => $aspect,
     ];
-    $serialized = str_replace('&', '\u0026', json_encode($attrs, JSON_UNESCAPED_SLASHES));
-    return "<!-- wp:embed " . $serialized . " -->\n"
-        . '<figure class="wp-block-embed is-type-video is-provider-youtube wp-block-embed-youtube ' . $aspect . '">'
+    $inner = '<figure class="wp-block-embed is-type-video is-provider-youtube wp-block-embed-youtube ' . $aspect . '">'
         . '<div class="wp-block-embed__wrapper">' . "\n"
         . pmir_html_inline($url) . "\n"
-        . "</div></figure>\n<!-- /wp:embed -->";
+        . '</div></figure>';
+    return pmir_serialize_block('embed', $attrs, $inner);
 }
 
 function pmir_boundary_trim($value)
@@ -105,74 +117,63 @@ function pmir_line_end_at($html, $offset)
     return null;
 }
 
-/** Convert YouTube anchors inside ordinary imported paragraph blocks. */
-function pmir_embed_youtube_links($content)
+/** Build a paragraph's blocks, lifting line-end YouTube links into embed blocks. */
+function pmir_paragraph_blocks($tokens, $resolver)
 {
-    $existing = [];
-    if (preg_match_all('~<!-- wp:embed (\{.*?\}) -->~s', $content, $embeds)) {
-        foreach ($embeds[1] as $serialized) {
-            $attrs = json_decode($serialized, true);
-            if (!is_array($attrs)) {
-                continue;
-            }
-            $url = pmir_youtube_video_url($attrs['url'] ?? '');
-            if ($url) {
-                $existing[$url] = true;
-            }
+    $anchor_specs = [];
+    $html = pmir_render_tokens($tokens, $resolver, $anchor_specs);
+    $anchors = [];
+    $position = 0;
+    foreach ($anchor_specs as $spec) {
+        $start = strpos($html, $spec['markup'], $position);
+        if ($start === false) {
+            continue;
+        }
+        $end = $start + strlen($spec['markup']);
+        $position = $end;
+        $url = pmir_youtube_video_url($spec['href']);
+        if ($url) {
+            $anchors[] = ['url' => $url, 'start' => $start, 'end' => $end];
         }
     }
-
-    $replaced = preg_replace_callback('~<!-- wp:paragraph -->\n<p>(.*?)</p>\n<!-- /wp:paragraph -->~s', function ($match) use ($existing) {
-        $html = $match[1];
-        $blocks = [];
-        $embedded = [];
-        $inline = [];
-        $cursor = 0;
-        $links = [];
-        $count = preg_match_all('~<a href="([^"]+)">[^<]*</a>~', $html, $links, PREG_OFFSET_CAPTURE);
-        for ($i = 0; $i < $count; $i++) {
-            $full = $links[0][$i][0];
-            $start = $links[0][$i][1];
-            $end = $start + strlen($full);
-            $href = html_entity_decode($links[1][$i][0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            $url = pmir_youtube_video_url($href);
-            if (!$url || isset($existing[$url])) {
-                continue;
-            }
-            $trailing_end = pmir_line_end_at($html, $end);
-            if ($trailing_end === null) {
-                $inline[] = $url;
-                continue;
-            }
-            $text = pmir_boundary_trim(substr($html, $cursor, $start - $cursor));
-            if ($text !== '') {
-                $blocks[] = pmir_paragraph_block($text);
-            }
-            if (!isset($embedded[$url])) {
-                $blocks[] = pmir_youtube_embed_block($url);
-                $embedded[$url] = true;
-            }
-            $cursor = $trailing_end;
+    $blocks = [];
+    $embedded = [];
+    $inline = [];
+    $cursor = 0;
+    foreach ($anchors as $anchor) {
+        $url = $anchor['url'];
+        $trailing_end = pmir_line_end_at($html, $anchor['end']);
+        if ($trailing_end === null) {
+            $inline[] = $url;
+            continue;
         }
-        if ($cursor !== 0) {
-            $remaining = pmir_boundary_trim(substr($html, $cursor));
-            if ($remaining !== '') {
-                $blocks[] = pmir_paragraph_block($remaining);
-            }
-        } else {
-            $blocks[] = $match[0];
+        $text = pmir_boundary_trim(substr($html, $cursor, $anchor['start'] - $cursor));
+        if ($text !== '') {
+            $blocks[] = pmir_paragraph_block($text);
         }
-        $seen_inline = [];
-        foreach ($inline as $url) {
-            if (isset($seen_inline[$url]) || isset($embedded[$url])) {
-                continue;
-            }
-            $seen_inline[$url] = true;
+        if (!isset($embedded[$url])) {
             $blocks[] = pmir_youtube_embed_block($url);
+            $embedded[$url] = true;
         }
-        return implode("\n\n", $blocks);
-    }, $content);
-    return $replaced === null ? $content : $replaced;
+        $cursor = $trailing_end;
+    }
+    if ($cursor !== 0) {
+        $remaining = pmir_boundary_trim(substr($html, $cursor));
+        if ($remaining !== '') {
+            $blocks[] = pmir_paragraph_block($remaining);
+        }
+    } else {
+        $blocks[] = pmir_paragraph_block($html);
+    }
+    $seen_inline = [];
+    foreach ($inline as $url) {
+        if (isset($seen_inline[$url]) || isset($embedded[$url])) {
+            continue;
+        }
+        $seen_inline[$url] = true;
+        $blocks[] = pmir_youtube_embed_block($url);
+    }
+    return $blocks;
 }
 
 function pmir_image_block($attachment, $alt)
@@ -180,13 +181,16 @@ function pmir_image_block($attachment, $alt)
     $id = (int) ($attachment['id'] ?? 0);
     $raw_url = (string) ($attachment['url'] ?? '');
     if ($id <= 0 || !preg_match('~^https?://[^\s]+\z~iu', $raw_url)) {
-        throw new RuntimeException('Invalid WordPress media response');
+        throw new RuntimeException(__('Invalid WordPress media response', 'post-mirror'));
     }
     $url = pmir_html_url($raw_url);
-    return '<!-- wp:image {"id":' . $id . ',"sizeSlug":"full","linkDestination":"media"} -->' . "\n"
-        . '<figure class="wp-block-image size-full"><a href="' . $url . '"><img src="' . $url . '" '
-        . 'alt="' . pmir_html_inline($alt) . '" class="wp-image-' . $id . '"/></a></figure>' . "\n"
-        . '<!-- /wp:image -->';
+    $inner = '<figure class="wp-block-image size-full"><a href="' . $url . '"><img src="' . $url . '" '
+        . 'alt="' . pmir_html_inline($alt) . '" class="wp-image-' . $id . '"/></a></figure>';
+    return pmir_serialize_block('image', [
+        'id' => $id,
+        'sizeSlug' => 'full',
+        'linkDestination' => 'media',
+    ], $inner);
 }
 
 /** Find the links on one line, applying the Python punctuation rules. */
@@ -232,7 +236,7 @@ function pmir_line_links($line)
 }
 
 /** Turn one line into HTML links, applying the Python punctuation rules. */
-function pmir_linkify($line, $resolver)
+function pmir_linkify($line, $resolver, &$anchors = null)
 {
     $parts = [];
     $cursor = 0;
@@ -250,32 +254,57 @@ function pmir_linkify($line, $resolver)
             $destination = $url;
             $label = $url;
         }
-        $parts[] = '<a href="' . pmir_html_url($destination) . '">' . pmir_html_inline($label) . '</a>'
-            . pmir_html_inline($link['trailing']);
+        $anchor = '<a href="' . pmir_html_url($destination) . '">' . pmir_html_inline($label) . '</a>';
+        if ($anchors !== null) {
+            $anchors[] = ['markup' => $anchor, 'href' => $destination];
+        }
+        $parts[] = $anchor . pmir_html_inline($link['trailing']);
         $cursor = $link['end'];
     }
     $parts[] = pmir_html_inline(substr($line, $cursor));
     return implode('', $parts);
 }
 
-function pmir_render_tokens($tokens, $resolver)
+function pmir_render_tokens($tokens, $resolver, &$anchors = null)
 {
-    $parts = [];
+    if ($anchors === null) {
+        $anchors = [];
+    }
+    $lines = [[]];
     foreach ($tokens as $token) {
         if (is_string($token)) {
-            $lines = [];
-            foreach (explode("\n", $token) as $line) {
-                $lines[] = pmir_linkify($line, $resolver);
+            $parts = explode("\n", $token);
+            $last = count($parts) - 1;
+            foreach ($parts as $index => $part) {
+                if ($part !== '') {
+                    $lines[count($lines) - 1][] = ['text', $part];
+                }
+                if ($index < $last) {
+                    $lines[] = [];
+                }
             }
-            $parts[] = implode('<br />', $lines);
         } elseif (preg_match('~^urn:li:organization:([0-9]+)$~D', $token['urn'], $match)) {
-            $parts[] = '<a href="https://www.linkedin.com/company/' . $match[1] . '/">'
-                . pmir_html_inline($token['text']) . '</a>';
+            $lines[count($lines) - 1][] = ['organization', $token['text'], $match[1]];
         } else {
-            $parts[] = pmir_html_inline($token['text']);
+            $lines[count($lines) - 1][] = ['plain', $token['text']];
         }
     }
-    return implode('', $parts);
+    $html_lines = [];
+    foreach ($lines as $line) {
+        $parts = [];
+        foreach ($line as $segment) {
+            if ($segment[0] === 'text') {
+                $parts[] = pmir_linkify($segment[1], $resolver, $anchors);
+            } elseif ($segment[0] === 'organization') {
+                $parts[] = '<a href="https://www.linkedin.com/company/' . $segment[2] . '/">'
+                    . pmir_html_inline($segment[1]) . '</a>';
+            } else {
+                $parts[] = pmir_html_inline($segment[1]);
+            }
+        }
+        $html_lines[] = implode('', $parts);
+    }
+    return implode('<br />', $html_lines);
 }
 
 function pmir_default_link_resolver($url)
@@ -328,7 +357,7 @@ function pmir_render_post($post, $attachments, $resolver = null, $omit_trailing_
     $image_urns = array_map(static fn($image) => $image['urn'], $post['images']);
     $attachment_urns = array_map(static fn($attachment) => $attachment['urn'], $attachments);
     if ($image_urns !== $attachment_urns) {
-        throw new RuntimeException('Imported images are incomplete or out of order');
+        throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
     }
     [$paragraphs, $token_paragraphs] = pmir_split_commentary($post['commentary'], $omit_trailing_people);
     if ($resolver === null) {
@@ -339,14 +368,15 @@ function pmir_render_post($post, $attachments, $resolver = null, $omit_trailing_
         $blocks[] = pmir_paragraph_block(pmir_reshare_note($post['urn']));
     }
     foreach ($token_paragraphs as $tokens) {
-        $html = pmir_render_tokens($tokens, $resolver);
-        $blocks[] = pmir_embed_youtube_links(pmir_paragraph_block($html));
+        foreach (pmir_paragraph_blocks($tokens, $resolver) as $block) {
+            $blocks[] = $block;
+        }
     }
     foreach ($attachments as $index => $attachment) {
         $blocks[] = pmir_image_block($attachment, $post['images'][$index]['alt'] ?? '');
     }
-    $blocks[] = "<!-- wp:paragraph -->\n<p><em><a href=\"" . pmir_linkedin_post_url($post['urn']) . '">'
-        . "Originally posted on LinkedIn</a></em></p>\n<!-- /wp:paragraph -->";
+    $blocks[] = pmir_paragraph_block('<em><a href="' . pmir_linkedin_post_url($post['urn']) . '">'
+        . 'Originally posted on LinkedIn</a></em>');
     $title = pmir_post_title($paragraphs, !empty($post['is_reshare']) ? 'Reshare: ' : '');
     return [$title, implode("\n\n", $blocks), $attachments ? (int) $attachments[0]['id'] : null];
 }

@@ -43,7 +43,7 @@ foreach ($option_names as $name) {
 $urn_a = 'urn:li:share:7900000001';
 $urn_b = 'urn:li:share:7900000002';
 $created = [];
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 
 register_shutdown_function(function () use ($tables, $saved_rows, $saved_options, &$created) {
     global $wpdb;
@@ -125,7 +125,8 @@ $post_b = [
 $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
 $request->set_header('content-type', 'application/json');
 $request->set_body(wp_json_encode(['results' => [$urn_a => $post_a, $urn_b => $post_b]]));
-$response = pmir_route_prepare($request);
+require_once '/tests/rest_route_helper.php';
+$response = pmir_test_route_prepare($request);
 $status = $response instanceof WP_REST_Response ? $response->get_status() : 200;
 $data = $response instanceof WP_REST_Response ? $response->get_data() : $response;
 pmir_check_same($status, 200, 'prepare accepts the refetched post and the second post');

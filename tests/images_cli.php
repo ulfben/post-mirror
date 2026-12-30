@@ -27,7 +27,8 @@ function pmir_images_post($body)
     $request = new WP_REST_Request('POST', '/post-mirror/v1/images');
     $request->set_header('content-type', 'application/json');
     $request->set_body(wp_json_encode($body));
-    return pmir_route_images($request);
+    require_once '/tests/rest_route_helper.php';
+    return pmir_test_route_images($request);
 }
 function pmir_images_seed($post_urn, $image_urn, $alt = '')
 {
@@ -57,7 +58,7 @@ function pmir_images_job($post_urn)
 }
 
 global $wpdb;
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 update_option('pmir_test_no_loopback', 1, false);
 update_option('pmir_test_http', [], false);
 $test_urns = [

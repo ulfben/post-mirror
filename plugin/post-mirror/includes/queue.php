@@ -89,14 +89,26 @@ function pmir_health()
         $messages[] = $setup;
     }
     if ($failed > 0) {
-        $messages[] = $failed . ' post(s) failed to import. Open Settings > Post Mirror to see the reason and retry.';
+        $messages[] = sprintf(
+            /* translators: %d: number of posts. */
+            __('%d post(s) failed to import. Open Settings > Post Mirror to see the reason and retry.', 'post-mirror'),
+            $failed,
+        );
     }
     if ($blocked > 0) {
-        $messages[] = $blocked . ' post(s) are blocked because LinkedIn keeps reporting an image as unavailable. Open Settings > Post Mirror to retry.';
+        $messages[] = sprintf(
+            /* translators: %d: number of posts. */
+            __('%d post(s) are blocked because LinkedIn keeps reporting an image as unavailable. Open Settings > Post Mirror to retry.', 'post-mirror'),
+            $blocked,
+        );
     }
     if ($stalled > 0) {
-        $messages[] = $stalled . ' post(s) have been ready to import for more than 15 minutes, and the worker has not run since '
-            . pmir_iso_time($oldest_ready) . '. Check that the site can reach itself in Settings > Post Mirror.';
+        $messages[] = sprintf(
+            /* translators: 1: number of posts, 2: date and time. */
+            __('%1$d post(s) have been ready to import for more than 15 minutes, and the worker has not run since %2$s. Check WP-Cron and the loopback test under Tools > Site Health.', 'post-mirror'),
+            $stalled,
+            pmir_iso_time($oldest_ready),
+        );
     }
     return [
         'ok' => !$messages,
@@ -109,29 +121,64 @@ function pmir_health()
     ];
 }
 
-/** Ask for a worker; on a Make request, do the work here if the site cannot reach itself. */
-function pmir_kick($wait = false)
+/** Ask WP-Cron for a worker, and let it start a non-blocking request when the site allows it. */
+function pmir_schedule_work()
 {
     update_option('pmir_last_asked', time(), false);
-    // Behind a proxy, rest_url() takes https from the visitor's request even
-    // when the site itself only answers on http. Use the configured scheme.
-    $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
-    $response = wp_remote_post(set_url_scheme(rest_url('post-mirror/v1/work'), $scheme), [
-        'timeout' => $wait ? 1 : 0.5,
-        'blocking' => $wait,
-        'redirection' => 0,
-        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
-        'sslverify' => apply_filters('https_local_ssl_verify', false),
-        'headers' => ['X-Pmir-Worker' => (string) get_option('pmir_worker_key')],
-    ]);
-    $code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
-    $failed = is_wp_error($response) || $code < 200 || $code >= 300;
-    if ($wait && $failed && apply_filters('pmir_inline_fallback', true)) {
-        // The self-request was blocked, refused, or took longer than the short
-        // wait. The MySQL lock makes this a no-op if that worker is running.
+    if (!wp_next_scheduled('pmir_worker')) {
+        wp_schedule_single_event(time(), 'pmir_worker');
+    }
+    if (!wp_installing() && !(defined('DISABLE_WP_CRON') && DISABLE_WP_CRON)) {
+        spawn_cron();
+    }
+}
+
+/**
+ * When any WP-Cron run ends with our work still due, ask wp-cron.php for another
+ * round. spawn_cron() does nothing inside WP-Cron, and it is refused while another
+ * plugin's job runs, so without this the work would wait for a visit.
+ */
+function pmir_cron_on_shutdown()
+{
+    if (!wp_doing_cron()) {
+        return;
+    }
+    // This request read the events when it began. Another may have added ours since.
+    wp_cache_delete('alloptions', 'options');
+    wp_cache_delete('cron', 'options');
+    $next = wp_next_scheduled('pmir_worker');
+    $gmt_time = microtime(true);
+    if (!$next || $next > $gmt_time) {
+        return;
+    }
+    $lock = (float) (wp_using_ext_object_cache()
+        ? wp_cache_get('doing_cron', 'transient', true) : get_transient('doing_cron'));
+    if ($lock + (int) constant('WP_CRON_LOCK_TIMEOUT') > $gmt_time) {
+        return; // Another run is going, and does this when it ends.
+    }
+    $doing_wp_cron = sprintf('%.22F', $gmt_time);
+    set_transient('doing_cron', $doing_wp_cron);
+    $cron_url = add_query_arg('doing_wp_cron', $doing_wp_cron, site_url('wp-cron.php'));
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
+    $cron_request = apply_filters('cron_request', [
+        'url' => $cron_url,
+        'key' => $doing_wp_cron,
+        'args' => [
+            'timeout' => 0.01,
+            'blocking' => false,
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
+            'sslverify' => apply_filters('https_local_ssl_verify', false, $cron_url),
+        ],
+    ], $doing_wp_cron);
+    wp_remote_post($cron_request['url'], $cron_request['args']);
+}
+
+/** Do one bounded round in this request, for sites that cannot call themselves. */
+function pmir_run_inline_work()
+{
+    if (apply_filters('pmir_inline_work', true)) {
         pmir_work();
     }
-    return $response;
 }
 
 function pmir_next_job()
@@ -175,7 +222,7 @@ function pmir_work()
     $more = (bool) pmir_next_job();
     $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     if ($more) {
-        pmir_kick(false);
+        pmir_schedule_work();
     }
 }
 
@@ -260,7 +307,7 @@ function pmir_step($job)
         'attempts' => $attempt,
         'retry_at' => $last ? 0 : time() + min(60 * 2 ** ($attempt - 1), 3600),
         'state' => $last ? 'failed' : 'pending',
-        'error' => 'The request was stopped before this step finished',
+        'error' => __('The request was stopped before this step finished', 'post-mirror'),
     ], ['urn' => $job->urn]);
     $image = null;
     try {
@@ -303,7 +350,11 @@ function pmir_step($job)
             'attempts' => PMIR_MAX_ATTEMPTS,
             'retry_at' => 0,
             'state' => 'failed',
-            'error' => 'parse stored post: ' . mb_substr($message, 0, 300),
+            'error' => sprintf(
+                /* translators: %s: error message. */
+                __('parse stored post: %s', 'post-mirror'),
+                mb_substr($message, 0, 300),
+            ),
         ], ['urn' => $job->urn]);
     } catch (Throwable $e) {
         if ($image) {

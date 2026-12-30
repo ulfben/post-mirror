@@ -70,11 +70,21 @@ function pmir_results_kind($results)
     return 'success';
 }
 
+/** The current admin page address, or an empty string outside a request. */
+function pmir_referer_url()
+{
+    if (empty($_SERVER['REQUEST_URI'])) {
+        return '';
+    }
+    return remove_query_arg('_wp_http_referer', home_url(sanitize_url(wp_unslash($_SERVER['REQUEST_URI']))));
+}
+
 /** Redirect back to the page that made the request, within wp-admin. */
 function pmir_redirect_back()
 {
     $target = wp_get_referer();
-    if (!$target || strpos($target, admin_url()) !== 0) {
+    $admin_path = (string) wp_parse_url(admin_url(), PHP_URL_PATH);
+    if (!$target || (strpos($target, admin_url()) !== 0 && ($admin_path === '' || strpos($target, $admin_path) !== 0))) {
         $target = pmir_admin_url();
     }
     wp_safe_redirect($target);
@@ -139,6 +149,10 @@ function pmir_fetch_link($urn)
 function pmir_retry_link($urn)
 {
     $url = admin_url('admin-post.php?action=pmir_retry&urn=' . rawurlencode((string) $urn));
+    $referer = pmir_referer_url();
+    if ($referer !== '') {
+        $url = add_query_arg('_wp_http_referer', $referer, $url);
+    }
     return wp_nonce_url($url, 'pmir_retry_' . $urn);
 }
 
@@ -149,6 +163,7 @@ function pmir_retry_all_form()
     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="pmir-retry-all">
         <input type="hidden" name="action" value="pmir_retry_all" />
         <?php wp_nonce_field('pmir_retry_all', 'pmir_retry_all_nonce'); ?>
+        <?php wp_referer_field(); ?>
         <button type="submit" class="button"><?php esc_html_e('Retry all failed and blocked posts', 'post-mirror'); ?></button>
     </form>
     <?php
@@ -213,7 +228,7 @@ function pmir_handle_list_bulk()
             }
         }
         if ($count > 0) {
-            pmir_kick(true);
+            pmir_schedule_work();
         }
         $message = $count > 0
             ? sprintf(
@@ -282,7 +297,7 @@ function pmir_handle_retry_all()
     check_admin_referer('pmir_retry_all', 'pmir_retry_all_nonce');
     $count = pmir_retry_all_jobs();
     if ($count > 0) {
-        pmir_kick(true);
+        pmir_schedule_work();
     }
     $message = $count > 0
         ? sprintf(

@@ -13,7 +13,7 @@ if (!is_array($cases)) {
 }
 
 global $wpdb;
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 $saved_no_loopback = get_option('pmir_test_no_loopback', null);
 $saved_org = get_option('pmir_organization', null);
 $saved_author = get_option('pmir_author', null);
@@ -106,7 +106,8 @@ foreach ($cases as $case) {
         $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
         $request->set_header('content-type', 'application/json');
         $request->set_body($step['body']);
-        $response = pmir_route_prepare($request);
+        require_once '/tests/rest_route_helper.php';
+        $response = pmir_test_route_prepare($request);
         if ($response instanceof WP_REST_Response) {
             $responses[] = ['status' => $response->get_status(), 'data' => $response->get_data()];
         } else {

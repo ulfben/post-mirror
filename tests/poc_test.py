@@ -300,7 +300,7 @@ def contract():
     track(1, 2, 3)
     assert call("status", token="x" * 64)[0] == 401
     assert call("status", header="X-Post-Mirror-Token")[0] == 200
-    assert call("work", {})[0] == 401, "worker endpoint must refuse the Make token"
+    assert call("work", {})[0] == 404, "the old worker endpoint is gone"
     assert call_raw("prepare", b"{}", "text/plain")[0] == 415
     status, reply = call_raw("prepare", b"{", "application/json")
     assert status == 400 and "Invalid JSON" in json.dumps(reply), (status, reply)
@@ -313,7 +313,28 @@ def contract():
     status, reply = call_raw("prepare", b" " * (4 * 1024 * 1024 + 1), "application/json; charset=utf-8")
     assert (status, reply) == (413, {"error": "Invalid request size"}), (status, reply)
     assert call_raw("images", b"{}", "text/plain")[0] == 415
-    assert call("prepare", {"nonsense": 1})[0] == 400
+    assert (call("prepare", {"nonsense": 1}), call_raw("prepare", b"{}", "application/json", token="wrong")) == (
+        (400, {"error": "Expected a LinkedIn batch posts response with results"}),
+        (401, {"error": "Unauthorized"}),
+    )
+    assert call_raw("prepare", b"{", "application/json") == (400, {"error": "Invalid JSON payload"})
+    assert call("prepare", {"requested_ids": []}) == (
+        400,
+        {"error": "Expected a LinkedIn batch posts response with results"},
+    )
+    assert call("prepare", {"response": {"results": {}}}) == (
+        400,
+        {"error": "Missing requested LinkedIn post IDs"},
+    )
+    assert call("prepare", {"results": {}, "statuses": "x"}) == (
+        400,
+        {"error": "Expected LinkedIn status and error maps"},
+    )
+    assert call("images", {}) == (400, {"error": "Expected a LinkedIn batch images response with results"})
+    assert call("images", {"results": {}, "errors": "x"}) == (
+        400,
+        {"error": "Expected a LinkedIn image error map"},
+    )
     assert call("prepare", {"results": {}})[0] == 200
     text = (
         "Hello \\#world and @[Uni \\[X\\]](urn:li:organization:99) by @[Ann](urn:li:person:abc)\nline two "
@@ -452,13 +473,13 @@ def quiet():
 
 
 def noloopback():
-    """A host that blocks the site from calling itself: visits and WP-Cron carry the work."""
+    """A host that blocks the site from calling itself: Make's requests finish the import inline."""
     track(500)
     php("update_option('pmir_test_no_loopback',1);echo 1;")
     try:
-        assert supply(prepare([post(500, 1)])[1]) == 1
-        print(wait(imported([500]), 150))
-        check_posts([500], 1)
+        assert supply(prepare([post(500, 2)])[1]) == 2
+        assert php_jobs([500]) == ["imported"], php_jobs([500])
+        check_posts([500], 2)
     finally:
         php("delete_option('pmir_test_no_loopback');echo 1;")
 

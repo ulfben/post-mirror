@@ -44,7 +44,7 @@ require_once __DIR__ . '/includes/admin-commands.php';
 
 register_activation_hook(__FILE__, function () {
     pmir_install_schema();
-    add_option('pmir_worker_key', wp_generate_password(48, false), '', false);
+    delete_option('pmir_worker_key');
     if (!wp_next_scheduled('pmir_tick')) {
         wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
     }
@@ -54,28 +54,32 @@ add_action('plugins_loaded', 'pmir_maybe_upgrade_schema');
 
 register_deactivation_hook(__FILE__, function () {
     wp_clear_scheduled_hook('pmir_tick');
+    wp_clear_scheduled_hook('pmir_worker');
+    delete_option('pmir_worker_key');
 });
 
 add_filter('cron_schedules', function ($schedules) {
-    $schedules['pmir_minute'] = ['interval' => 60, 'display' => 'Every minute (Post Mirror)'];
+    $schedules['pmir_minute'] = ['interval' => 60, 'display' => __('Every minute (Post Mirror)', 'post-mirror')];
     return $schedules;
 });
 
-// The safety net: WP-Cron resumes work when a chained request was lost.
+// The safety net and the single-event worker requested by Make and wp-admin.
 add_action('pmir_tick', 'pmir_work');
+add_action('pmir_worker', 'pmir_work');
+add_action('shutdown', 'pmir_cron_on_shutdown');
 
 add_action('rest_api_init', 'pmir_register_routes');
 add_filter('rest_pre_dispatch', 'pmir_rest_pre_dispatch', 10, 3);
+add_filter('rest_request_after_callbacks', 'pmir_rest_validation_response', 10, 3);
 add_filter('site_status_tests', 'pmir_site_status_tests');
 add_filter('debug_information', 'pmir_debug_information');
 
 add_action('admin_menu', 'pmir_admin_menu');
 add_action('admin_menu', 'pmir_register_command_pages');
+add_action('admin_init', 'pmir_register_settings');
 add_action('admin_init', 'pmir_handle_list_bulk');
 add_action('admin_notices', 'pmir_admin_notice');
-add_action('admin_post_pmir_save_settings', 'pmir_handle_save_settings');
 add_action('admin_post_pmir_new_token', 'pmir_handle_new_token');
-add_action('admin_post_pmir_check_reachability', 'pmir_handle_check_reachability');
 add_action('admin_post_pmir_retry', 'pmir_handle_retry');
 add_action('admin_post_pmir_retry_all', 'pmir_handle_retry_all');
 add_action('admin_post_pmir_fetch_input', 'pmir_handle_fetch_input');

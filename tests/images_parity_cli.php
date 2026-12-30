@@ -12,7 +12,7 @@ if (!is_array($payload) || !isset($payload['prepare'], $payload['images'])) {
 }
 
 global $wpdb;
-add_filter('pmir_inline_fallback', '__return_false');
+add_filter('pmir_inline_work', '__return_false');
 update_option('pmir_test_no_loopback', 1, false);
 update_option('pmir_test_http', [], false);
 $jobs = pmir_table('jobs');
@@ -36,12 +36,13 @@ foreach ($prepared_urns as $urn) {
 $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
 $request->set_header('content-type', 'application/json');
 $request->set_body(wp_json_encode($payload['prepare']));
-$prepared = pmir_route_prepare($request);
+require_once '/tests/rest_route_helper.php';
+$prepared = pmir_test_route_prepare($request);
 
 $request = new WP_REST_Request('POST', '/post-mirror/v1/images');
 $request->set_header('content-type', 'application/json');
 $request->set_body(wp_json_encode($payload['images']));
-$supplied = pmir_route_images($request);
+$supplied = pmir_test_route_images($request);
 
 $image_rows = [];
 foreach ($prepared_urns as $urn) {

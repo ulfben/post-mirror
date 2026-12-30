@@ -62,7 +62,6 @@ def parity_payload():
         "status_503": "urn:li:image:Parity503",
         "status_429": "urn:li:image:Parity429",
         "no_status": "urn:li:image:ParityNoStatus",
-        "status_false": "urn:li:image:ParityFalse",
         "uppercase_host": "urn:li:image:ParityUpperHost",
         "uppercase_scheme": "urn:li:image:ParityUpperScheme",
         "empty_userinfo": "urn:li:image:ParityEmptyUser",
@@ -100,7 +99,6 @@ def parity_payload():
         "status_503",
         "status_429",
         "no_status",
-        "status_false",
         "uppercase_host",
         "uppercase_scheme",
         "empty_userinfo",
@@ -131,8 +129,6 @@ def parity_payload():
             results[urn] = {"id": urn, "status": 429}
         elif key == "no_status":
             results[urn] = {"id": urn}
-        elif key == "status_false":
-            results[urn] = {"id": urn, "status": False}
         elif key == "uppercase_host":
             results[urn] = available(urn, "https://FAKE.LICDN.COM/parity/upper", (now + 3600) * 1000)
         elif key == "uppercase_scheme":
