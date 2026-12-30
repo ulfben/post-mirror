@@ -166,8 +166,8 @@ function pmir_cron_on_shutdown(): void
     $doing_wp_cron = sprintf('%.22F', $gmt_time);
     set_transient('doing_cron', $doing_wp_cron);
     $cron_url = add_query_arg('doing_wp_cron', $doing_wp_cron, site_url('wp-cron.php'));
-    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
     /** @var array{url: string, args: array<string, mixed>} $cron_request */
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
     $cron_request = apply_filters('cron_request', [
         'url' => $cron_url,
         'key' => $doing_wp_cron,
