@@ -12,8 +12,15 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names come from pmir_table(); no user input is interpolated.
 
 /** Site Health test definitions. */
-function pmir_site_status_tests($tests)
+/**
+ * @param mixed $tests
+ * @return array<mixed>
+ */
+function pmir_site_status_tests(mixed $tests): array
 {
+    if (!is_array($tests)) {
+        $tests = [];
+    }
     $tests['direct']['pmir_organization'] = [
         'label' => __('Post Mirror: LinkedIn organisation', 'post-mirror'),
         'test' => 'pmir_site_health_organization',
@@ -54,7 +61,11 @@ function pmir_site_status_tests($tests)
 }
 
 /** Build one Site Health result. */
-function pmir_site_health_result($label, $status, $description, $actions = [], $test = '')
+/**
+ * @param list<string> $actions
+ * @return array{label: string, status: string, badge: array{label: string, color: string}, description: string, actions: string, test: string}
+ */
+function pmir_site_health_result(string $label, string $status, string $description, array $actions = [], string $test = ''): array
 {
     $colors = ['good' => 'green', 'recommended' => 'orange', 'critical' => 'red'];
     return [
@@ -71,7 +82,7 @@ function pmir_site_health_result($label, $status, $description, $actions = [], $
 }
 
 /** A link back to the Post Mirror settings page, for Site Health actions. */
-function pmir_site_health_settings_action()
+function pmir_site_health_settings_action(): string
 {
     return sprintf(
         '<p><a href="%s">%s</a></p>',
@@ -80,7 +91,8 @@ function pmir_site_health_settings_action()
     );
 }
 
-function pmir_site_health_organization()
+/** @return array<string, mixed> */
+function pmir_site_health_organization(): array
 {
     $organization = pmir_normalize_organization(get_option('pmir_organization'));
     if ($organization === null) {
@@ -105,7 +117,8 @@ function pmir_site_health_organization()
     );
 }
 
-function pmir_site_health_author()
+/** @return array<string, mixed> */
+function pmir_site_health_author(): array
 {
     $author = (int) get_option('pmir_author', 0);
     $user = $author > 0 ? get_userdata($author) : false;
@@ -131,7 +144,8 @@ function pmir_site_health_author()
     );
 }
 
-function pmir_site_health_category()
+/** @return array<string, mixed> */
+function pmir_site_health_category(): array
 {
     $category = (int) get_option('pmir_category', 0);
     if ($category <= 0) {
@@ -166,7 +180,8 @@ function pmir_site_health_category()
     );
 }
 
-function pmir_site_health_tag()
+/** @return array<string, mixed> */
+function pmir_site_health_tag(): array
 {
     $tag = (int) get_option('pmir_tag', 0);
     if ($tag <= 0) {
@@ -201,7 +216,8 @@ function pmir_site_health_tag()
     );
 }
 
-function pmir_site_health_token()
+/** @return array<string, mixed> */
+function pmir_site_health_token(): array
 {
     if ((string) get_option('pmir_token_hash') === '') {
         return pmir_site_health_result(
@@ -221,7 +237,8 @@ function pmir_site_health_token()
     );
 }
 
-function pmir_site_health_uploads()
+/** @return array<string, mixed> */
+function pmir_site_health_uploads(): array
 {
     $uploads = wp_get_upload_dir();
     if (!empty($uploads['error']) || empty($uploads['basedir']) || !wp_is_writable($uploads['basedir'])) {
@@ -242,7 +259,8 @@ function pmir_site_health_uploads()
     );
 }
 
-function pmir_site_health_tables()
+/** @return array<string, mixed> */
+function pmir_site_health_tables(): array
 {
     global $wpdb;
     $expected = ['jobs', 'images', 'links', 'seen_posts', 'requests'];
@@ -294,7 +312,8 @@ function pmir_site_health_tables()
     );
 }
 
-function pmir_site_health_cron()
+/** @return array<string, mixed> */
+function pmir_site_health_cron(): array
 {
     $next = wp_next_scheduled('pmir_tick');
     if (!$next) {
@@ -332,7 +351,8 @@ function pmir_site_health_cron()
     );
 }
 
-function pmir_site_health_last_contact()
+/** @return array<string, mixed> */
+function pmir_site_health_last_contact(): array
 {
     $last_contact = (int) get_option('pmir_last_make_contact', 0);
     if ($last_contact <= 0) {
@@ -358,8 +378,15 @@ function pmir_site_health_last_contact()
 }
 
 /** Add a Post Mirror section to Site Health's debug information. */
-function pmir_debug_information($info)
+/**
+ * @param mixed $info
+ * @return array<mixed>
+ */
+function pmir_debug_information(mixed $info): array
 {
+    if (!is_array($info)) {
+        $info = [];
+    }
     global $wpdb;
     $organization = pmir_normalize_organization(get_option('pmir_organization'));
     $author = (int) get_option('pmir_author', 0);

@@ -8,44 +8,46 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-function pmir_html_text($value)
+function pmir_html_text(mixed $value): string
 {
     $escaped = htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     return str_replace('&#039;', '&#39;', $escaped);
 }
 
 /** Text inside HTML: square brackets must not become a WordPress shortcode. */
-function pmir_html_inline($value)
+function pmir_html_inline(mixed $value): string
 {
     return str_replace(['[', ']'], ['&#91;', '&#93;'], pmir_html_text($value));
 }
 
 /** An HTML attribute value: brackets are percent-encoded first. */
-function pmir_html_url($value)
+function pmir_html_url(mixed $value): string
 {
     return pmir_html_text(str_replace(['[', ']'], ['%5B', '%5D'], (string) $value));
 }
 
-function pmir_trim($value)
+function pmir_trim(mixed $value): string
 {
-    return preg_replace('~(*UCP)\A[\s\p{Z}]+|[\s\p{Z}]+\z~u', '', (string) $value);
+    return (string) preg_replace('~(*UCP)\A[\s\p{Z}]+|[\s\p{Z}]+\z~u', '', (string) $value);
 }
 
-function pmir_rtrim($value)
+function pmir_rtrim(mixed $value): string
 {
-    return preg_replace('~(*UCP)\s+\z~u', '', (string) $value);
+    return (string) preg_replace('~(*UCP)\s+\z~u', '', (string) $value);
 }
 
 /** Undo the backslash escapes LinkedIn puts in little markup. */
-function pmir_unescape_little($value)
+function pmir_unescape_little(mixed $value): string
 {
-    return preg_replace('!\\\\([|{}@\[\]()<>#\\\\*_~])!u', '$1', (string) $value);
+    return (string) preg_replace('!\\\\([|{}@\[\]()<>#\\\\*_~])!u', '$1', (string) $value);
 }
 
 /**
  * LinkedIn's little markup as plain strings and ['text' => ..., 'urn' => ...] mentions.
+ *
+ * @return list<string|array{text: string, urn: string}>
  */
-function pmir_little_tokens($value)
+function pmir_little_tokens(mixed $value): array
 {
     $value = (string) $value;
     $pattern = '!\\\\([|{}@\[\]()<>#\\\\*_~])|@(?:\[((?:\\\\.|[^\\\\\]])*)\]\s*)?\((urn:li:[^)]+)\)|\{hashtag\|\\\\?([#＃])\|((?:\\\\.|[^\\\\}])*)\}!u';
@@ -74,7 +76,7 @@ function pmir_little_tokens($value)
         } else {
             $text .= $match[4][0] . pmir_unescape_little($match[5][0]);
         }
-        $cursor = $match[0][1] + strlen($match[0][0]);
+        $cursor = $match[0][1] + strlen((string) $match[0][0]);
     }
     $text .= substr($value, $cursor);
     if ($text !== '') {
@@ -83,7 +85,7 @@ function pmir_little_tokens($value)
     return $tokens;
 }
 
-function pmir_parse_little($value)
+function pmir_parse_little(mixed $value): string
 {
     $plain = '';
     foreach (pmir_little_tokens($value) as $token) {
@@ -92,8 +94,12 @@ function pmir_parse_little($value)
     return $plain;
 }
 
-/** Only a standalone paragraph of recognized person mentions and whitespace. */
-function pmir_person_tag_list($tokens)
+/**
+ * Only a standalone paragraph of recognized person mentions and whitespace.
+ *
+ * @param list<string|array{text: string, urn: string}> $tokens
+ */
+function pmir_person_tag_list(array $tokens): bool
 {
     $mentions = 0;
     foreach ($tokens as $token) {
@@ -114,7 +120,10 @@ function pmir_person_tag_list($tokens)
  *
  * With $omit_trailing_people, drop trailing paragraphs that only tag people.
  */
-function pmir_split_commentary($commentary, $omit_trailing_people = true)
+/**
+ * @return array{0: list<string>, 1: list<list<string|array{text: string, urn: string}>>}
+ */
+function pmir_split_commentary(mixed $commentary, bool $omit_trailing_people = true): array
 {
     $normalized = str_replace(["\r\n", "\r"], "\n", (string) $commentary);
     $raw = preg_split('~(*UCP)\n(?:[^\S\n]*\n)+~u', $normalized);
@@ -135,7 +144,7 @@ function pmir_split_commentary($commentary, $omit_trailing_people = true)
 }
 
 /** The text a reader sees, without trailing paragraphs that only tag people. */
-function pmir_visible_text($commentary)
+function pmir_visible_text(mixed $commentary): string
 {
     [$paragraphs] = pmir_split_commentary($commentary, true);
     $visible = [];
@@ -145,7 +154,7 @@ function pmir_visible_text($commentary)
     return pmir_trim(implode("\n\n", $visible));
 }
 
-function pmir_url_pattern()
+function pmir_url_pattern(): string
 {
     return '~(*UCP)(?:https?://|www\.)[^\s<>"\']+~iu';
 }

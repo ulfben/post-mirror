@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names come from $wpdb->prefix and fixed suffixes; all values are prepared.
 
 /** Register the Post Mirror command pages under Settings. */
-function pmir_register_command_pages()
+function pmir_register_command_pages(): void
 {
     add_submenu_page(
         'options-general.php',
@@ -41,14 +41,17 @@ function pmir_register_command_pages()
 }
 
 /** A link to a Post Mirror page under Settings. */
-function pmir_admin_page_url($page, $args = [])
+/**
+ * @param array<string, mixed> $args
+ */
+function pmir_admin_page_url(mixed $page, array $args = []): string
 {
     $url = admin_url('options-general.php?page=' . rawurlencode((string) $page));
     return $args ? add_query_arg($args, $url) : $url;
 }
 
 /** Keep a fetch command's result briefly for this user and redirect back. */
-function pmir_set_fetch_result($kind, $messages)
+function pmir_set_fetch_result(mixed $kind, mixed $messages): void
 {
     set_transient('pmir_fetch_results_' . get_current_user_id(), [
         'kind' => (string) $kind,
@@ -56,7 +59,10 @@ function pmir_set_fetch_result($kind, $messages)
     ], 60);
 }
 
-function pmir_results_kind($results)
+/**
+ * @param list<array{ok: bool, message: string}> $results
+ */
+function pmir_results_kind(array $results): string
 {
     $any_bad = false;
     foreach ($results as $result) {
@@ -71,7 +77,7 @@ function pmir_results_kind($results)
 }
 
 /** The current admin page address, or an empty string outside a request. */
-function pmir_referer_url()
+function pmir_referer_url(): string
 {
     if (empty($_SERVER['REQUEST_URI'])) {
         return '';
@@ -80,7 +86,7 @@ function pmir_referer_url()
 }
 
 /** Redirect back to the page that made the request, within wp-admin. */
-function pmir_redirect_back()
+function pmir_redirect_back(): void
 {
     $target = wp_get_referer();
     $admin_path = (string) wp_parse_url(admin_url(), PHP_URL_PATH);
@@ -92,7 +98,7 @@ function pmir_redirect_back()
 }
 
 /** A GET search form around WP_List_Table::search_box(), carrying the page and view. */
-function pmir_render_search_form($page, $view, $table)
+function pmir_render_search_form(mixed $page, mixed $view, WP_List_Table $table): void
 {
     ?>
     <form method="get" action="<?php echo esc_url(admin_url('options-general.php')); ?>" class="pmir-search-form">
@@ -104,7 +110,7 @@ function pmir_render_search_form($page, $view, $table)
 }
 
 /** Show and clear the short-lived result of a fetch or retry action. */
-function pmir_render_fetch_result()
+function pmir_render_fetch_result(): void
 {
     $key = 'pmir_fetch_results_' . get_current_user_id();
     $flash = get_transient($key);
@@ -123,7 +129,7 @@ function pmir_render_fetch_result()
 }
 
 /** The form for fetching a post by URN or LinkedIn address. */
-function pmir_render_fetch_form()
+function pmir_render_fetch_form(): void
 {
     ?>
     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="pmir-fetch-form">
@@ -139,14 +145,14 @@ function pmir_render_fetch_form()
 }
 
 /** Fetch link for one post, for a list table's row actions. */
-function pmir_fetch_link($urn)
+function pmir_fetch_link(mixed $urn): string
 {
     $url = admin_url('admin-post.php?action=pmir_fetch_urn&urn=' . rawurlencode((string) $urn));
     return wp_nonce_url($url, 'pmir_fetch_' . $urn);
 }
 
 /** Retry link beside one failed or blocked post, for a list table's row actions. */
-function pmir_retry_link($urn)
+function pmir_retry_link(mixed $urn): string
 {
     $url = admin_url('admin-post.php?action=pmir_retry&urn=' . rawurlencode((string) $urn));
     $referer = pmir_referer_url();
@@ -157,7 +163,7 @@ function pmir_retry_link($urn)
 }
 
 /** The button that retries every failed and blocked post. */
-function pmir_retry_all_form()
+function pmir_retry_all_form(): void
 {
     ?>
     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="pmir-retry-all">
@@ -170,7 +176,7 @@ function pmir_retry_all_form()
 }
 
 /** Reset every failed and blocked job. Returns how many jobs were reset. */
-function pmir_retry_all_jobs()
+function pmir_retry_all_jobs(): int
 {
     global $wpdb;
     $urns = $wpdb->get_col("SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('failed', 'blocked') ORDER BY urn");
@@ -188,7 +194,7 @@ function pmir_retry_all_jobs()
 }
 
 /** Apply a bulk action selected in one of the list tables. */
-function pmir_handle_list_bulk()
+function pmir_handle_list_bulk(): void
 {
     $method = sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? ''));
     if ($method !== 'POST' || empty($_POST['pmir_table'])) {
@@ -253,7 +259,7 @@ function pmir_handle_list_bulk()
 }
 
 /** Fetch a post typed into the fetch field. */
-function pmir_handle_fetch_input()
+function pmir_handle_fetch_input(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
@@ -271,7 +277,7 @@ function pmir_handle_fetch_input()
 }
 
 /** Fetch one post from the button beside a list row. */
-function pmir_handle_fetch_urn()
+function pmir_handle_fetch_urn(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
@@ -289,7 +295,7 @@ function pmir_handle_fetch_urn()
 }
 
 /** Retry every failed and blocked post. */
-function pmir_handle_retry_all()
+function pmir_handle_retry_all(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
@@ -311,7 +317,7 @@ function pmir_handle_retry_all()
 }
 
 /** Reconcile page: the four differences between the queue and WordPress. */
-function pmir_render_reconcile_page()
+function pmir_render_reconcile_page(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
@@ -330,7 +336,7 @@ function pmir_render_reconcile_page()
     if (!isset($sections[$view])) {
         $view = 'missing';
     }
-    $table = new Pmir_Reconcile_Table($view, $report[$view] ?? [], $report['counts'] ?? []);
+    $table = new Pmir_Reconcile_Table($view, $report[$view], $report['counts']);
     $table->prepare_items();
     ?>
     <div class="wrap">
@@ -352,7 +358,7 @@ function pmir_render_reconcile_page()
 }
 
 /** Lists page: failed and blocked, skipped, and rejected posts, one list at a time. */
-function pmir_render_lists_page()
+function pmir_render_lists_page(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
@@ -370,6 +376,9 @@ function pmir_render_lists_page()
         $view = 'problems';
     }
     $table = pmir_list_table_for($view);
+    if ($table === null) {
+        return;
+    }
     $table->prepare_items();
     ?>
     <div class="wrap">
@@ -391,7 +400,7 @@ function pmir_render_lists_page()
 }
 
 /** Report page: counts of every post seen and the reasons for skipped and rejected posts. */
-function pmir_render_report_page()
+function pmir_render_report_page(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
@@ -438,7 +447,7 @@ function pmir_render_report_page()
                 <?php foreach ($counts as $key => $label) : ?>
                     <tr>
                         <th scope="row"><?php echo esc_html($label); ?></th>
-                        <td><?php echo esc_html((string) (int) ($report[$key] ?? 0)); ?></td>
+                        <td><?php echo esc_html((string) $report[$key]); ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>

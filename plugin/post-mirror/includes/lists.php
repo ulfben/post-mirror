@@ -16,20 +16,23 @@ if (!defined('ABSPATH')) {
 if (!class_exists('Pmir_List_Table')) {
     abstract class Pmir_List_Table extends WP_List_Table
     {
-        protected $per_page = 20;
+        protected int $per_page = 20;
 
-        public function __construct($args = [])
+        public function __construct(mixed $args = [])
         {
             parent::__construct($args);
         }
 
-        public function pmir_plural()
+        public function pmir_plural(): string
         {
             return (string) $this->_args['plural'];
         }
 
         /** Read paging, sorting and search inputs shared by these lists. */
-        protected function paging_args()
+        /**
+         * @return array{0: int, 1: string, 2: string, 3: string}
+         */
+        protected function paging_args(): array
         {
             // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only list controls; no action is taken here.
             $paged = isset($_REQUEST['paged']) ? max(1, absint($_REQUEST['paged'])) : 1;
@@ -40,7 +43,7 @@ if (!class_exists('Pmir_List_Table')) {
             return [$paged, $orderby, $order, $search];
         }
 
-        protected function item_urn($item)
+        protected function item_urn(mixed $item): string
         {
             if (is_object($item)) {
                 return (string) ($item->urn ?? '');
@@ -48,7 +51,7 @@ if (!class_exists('Pmir_List_Table')) {
             return (string) ($item['urn'] ?? '');
         }
 
-        protected function checkbox($item)
+        protected function checkbox(mixed $item): string
         {
             return sprintf(
                 '<input type="checkbox" name="urn[]" value="%s" />',
@@ -56,13 +59,13 @@ if (!class_exists('Pmir_List_Table')) {
             );
         }
 
-        protected function like_placeholder($search)
+        protected function like_placeholder(string $search): string
         {
             global $wpdb;
             return '%' . $wpdb->esc_like($search) . '%';
         }
 
-        protected function pagination_args($total)
+        protected function pagination_args(int $total): void
         {
             $this->set_pagination_args([
                 'total_items' => (int) $total,
@@ -72,7 +75,7 @@ if (!class_exists('Pmir_List_Table')) {
         }
 
         /** Cache this table's columns without relying on the screen's column cache. */
-        protected function set_column_headers()
+        protected function set_column_headers(): void
         {
             $columns = $this->get_columns();
             $hidden = get_hidden_columns($this->screen);
@@ -84,7 +87,7 @@ if (!class_exists('Pmir_List_Table')) {
             ];
         }
 
-        protected function view_link($page, $key, $label, $count, $current)
+        protected function view_link(string $page, string $key, string $label, int $count, string $current): string
         {
             $url = pmir_admin_page_url($page, ['view' => $key]);
             return sprintf(
@@ -96,7 +99,10 @@ if (!class_exists('Pmir_List_Table')) {
             );
         }
 
-        protected function lists_views($current)
+        /**
+         * @return array<string, string>
+         */
+        protected function lists_views(string $current): array
         {
             $counts = pmir_list_view_counts();
             return [
@@ -124,7 +130,10 @@ if (!class_exists('Pmir_List_Table')) {
             ];
         }
 
-        protected function report_views($current)
+        /**
+         * @return array<string, string>
+         */
+        protected function report_views(string $current): array
         {
             $counts = pmir_report_view_counts();
             return [
@@ -166,7 +175,7 @@ class Pmir_Problems_Table extends Pmir_List_Table
         ]);
     }
 
-    public function get_columns()
+    public function get_columns(): array
     {
         return [
             'cb' => '<input type="checkbox" />',
@@ -177,7 +186,7 @@ class Pmir_Problems_Table extends Pmir_List_Table
         ];
     }
 
-    public function get_sortable_columns()
+    public function get_sortable_columns(): array
     {
         return [
             'urn' => ['urn', false],
@@ -186,17 +195,17 @@ class Pmir_Problems_Table extends Pmir_List_Table
         ];
     }
 
-    public function get_bulk_actions()
+    public function get_bulk_actions(): array
     {
         return ['retry' => esc_html__('Retry selected', 'post-mirror')];
     }
 
-    protected function get_views()
+    protected function get_views(): array
     {
         return $this->lists_views('problems');
     }
 
-    public function prepare_items()
+    public function prepare_items(): void
     {
         global $wpdb;
         [$paged, $orderby, $order, $search] = $this->paging_args();
@@ -221,17 +230,18 @@ class Pmir_Problems_Table extends Pmir_List_Table
         $this->set_column_headers();
     }
 
-    public function no_items()
+    public function no_items(): void
     {
         esc_html_e('No failed or blocked posts.', 'post-mirror');
     }
 
-    public function column_cb($item)
+    /** @param mixed $item */
+    public function column_cb(mixed $item): string
     {
         return $this->checkbox($item);
     }
 
-    public function column_urn($item)
+    public function column_urn(mixed $item): string
     {
         $actions = [
             'retry' => sprintf(
@@ -243,17 +253,17 @@ class Pmir_Problems_Table extends Pmir_List_Table
         return '<code>' . esc_html((string) $item->urn) . '</code>' . $this->row_actions($actions);
     }
 
-    public function column_state($item)
+    public function column_state(mixed $item): string
     {
         return esc_html((string) $item->state);
     }
 
-    public function column_attempts($item)
+    public function column_attempts(mixed $item): string
     {
         return esc_html((string) (int) $item->attempts);
     }
 
-    public function column_error($item)
+    public function column_error(mixed $item): string
     {
         return esc_html((string) $item->error);
     }
@@ -263,10 +273,11 @@ class Pmir_Problems_Table extends Pmir_List_Table
 /** Skipped or rejected posts in seen_posts that have no job row. */
 class Pmir_Seen_Table extends Pmir_List_Table
 {
-    private $outcome;
-    private $reasons;
+    private string $outcome;
+    /** @var list<string>|null */
+    private ?array $reasons;
 
-    public function __construct($outcome, $reasons = null)
+    public function __construct(mixed $outcome, mixed $reasons = null)
     {
         $this->outcome = (string) $outcome;
         $this->reasons = is_array($reasons) ? array_values(array_map('strval', $reasons)) : null;
@@ -277,7 +288,7 @@ class Pmir_Seen_Table extends Pmir_List_Table
         ]);
     }
 
-    public function get_columns()
+    public function get_columns(): array
     {
         return [
             'cb' => '<input type="checkbox" />',
@@ -289,7 +300,7 @@ class Pmir_Seen_Table extends Pmir_List_Table
         ];
     }
 
-    public function get_sortable_columns()
+    public function get_sortable_columns(): array
     {
         return [
             'urn' => ['urn', false],
@@ -300,12 +311,12 @@ class Pmir_Seen_Table extends Pmir_List_Table
         ];
     }
 
-    public function get_bulk_actions()
+    public function get_bulk_actions(): array
     {
         return ['fetch' => esc_html__('Fetch selected', 'post-mirror')];
     }
 
-    protected function get_views()
+    protected function get_views(): array
     {
         if ($this->reasons !== null) {
             return $this->report_views('skipped_reshares');
@@ -313,7 +324,7 @@ class Pmir_Seen_Table extends Pmir_List_Table
         return $this->lists_views($this->outcome);
     }
 
-    public function prepare_items()
+    public function prepare_items(): void
     {
         global $wpdb;
         [$paged, $orderby, $order, $search] = $this->paging_args();
@@ -345,7 +356,7 @@ class Pmir_Seen_Table extends Pmir_List_Table
         $this->set_column_headers();
     }
 
-    public function no_items()
+    public function no_items(): void
     {
         if ($this->outcome === 'rejected') {
             esc_html_e('No rejected posts.', 'post-mirror');
@@ -356,12 +367,13 @@ class Pmir_Seen_Table extends Pmir_List_Table
         }
     }
 
-    public function column_cb($item)
+    /** @param mixed $item */
+    public function column_cb(mixed $item): string
     {
         return $this->checkbox($item);
     }
 
-    public function column_urn($item)
+    public function column_urn(mixed $item): string
     {
         $urn = (string) $item->urn;
         $action = sprintf(
@@ -379,22 +391,22 @@ class Pmir_Seen_Table extends Pmir_List_Table
         return '<code>' . esc_html($urn) . '</code>' . $this->row_actions(['fetch' => $action]);
     }
 
-    public function column_reason($item)
+    public function column_reason(mixed $item): string
     {
         return esc_html((string) $item->reason);
     }
 
-    public function column_first_seen($item)
+    public function column_first_seen(mixed $item): string
     {
         return esc_html(pmir_admin_time((string) $item->first_seen));
     }
 
-    public function column_last_seen($item)
+    public function column_last_seen(mixed $item): string
     {
         return esc_html(pmir_admin_time((string) $item->last_seen));
     }
 
-    public function column_seen($item)
+    public function column_seen(mixed $item): string
     {
         return esc_html((string) (int) $item->seen);
     }
@@ -404,15 +416,21 @@ class Pmir_Seen_Table extends Pmir_List_Table
 /** One of the four reconcile differences, built from pmir_reconcile(). */
 class Pmir_Reconcile_Table extends Pmir_List_Table
 {
-    private $kind;
-    private $rows;
-    private $counts;
+    private string $kind;
+    /** @var list<array<string, mixed>> */
+    private array $rows;
+    /** @var array<string, int> */
+    private array $counts;
 
-    public function __construct($kind, $rows, $counts = null)
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @param array<string, int>|null $counts
+     */
+    public function __construct(mixed $kind, array $rows, ?array $counts = null)
     {
         $this->kind = (string) $kind;
-        $this->rows = is_array($rows) ? array_values($rows) : [];
-        $this->counts = is_array($counts) ? $counts : [$this->kind => count($this->rows)];
+        $this->rows = $rows;
+        $this->counts = $counts ?? [$this->kind => count($this->rows)];
         parent::__construct([
             'singular' => 'post',
             'plural' => 'post-mirror-reconcile-' . $this->kind,
@@ -420,7 +438,7 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         ]);
     }
 
-    public function get_columns()
+    public function get_columns(): array
     {
         $columns = [
             'cb' => '<input type="checkbox" />',
@@ -433,7 +451,7 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         return $columns;
     }
 
-    public function get_sortable_columns()
+    public function get_sortable_columns(): array
     {
         $columns = ['urn' => ['urn', false], 'wp_id' => ['wp_id', false]];
         if ($this->kind === 'reassigned') {
@@ -442,12 +460,12 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         return $columns;
     }
 
-    public function get_bulk_actions()
+    public function get_bulk_actions(): array
     {
         return ['fetch' => esc_html__('Fetch selected', 'post-mirror')];
     }
 
-    protected function get_views()
+    protected function get_views(): array
     {
         $labels = [
             'missing' => __('Missing from WordPress', 'post-mirror'),
@@ -468,12 +486,12 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         return $views;
     }
 
-    public function prepare_items()
+    public function prepare_items(): void
     {
         [$paged, $orderby, $order, $search] = $this->paging_args();
         $rows = $this->rows;
         if ($search !== '') {
-            $rows = array_values(array_filter($rows, static function ($row) use ($search) {
+            $rows = array_values(array_filter($rows, static function (array $row) use ($search): bool {
                 foreach (['urn', 'wp_id', 'wordpress_source'] as $field) {
                     if (stripos((string) ($row[$field] ?? ''), $search) !== false) {
                         return true;
@@ -484,7 +502,7 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         }
         $sortable = ['urn', 'wp_id', 'wordpress_source'];
         if (in_array($orderby, $sortable, true)) {
-            usort($rows, static function ($left, $right) use ($orderby, $order) {
+            usort($rows, static function (array $left, array $right) use ($orderby, $order): int {
                 $a = $left[$orderby] ?? '';
                 $b = $right[$orderby] ?? '';
                 if ($a === $b) {
@@ -501,17 +519,18 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         $this->set_column_headers();
     }
 
-    public function no_items()
+    public function no_items(): void
     {
         esc_html_e('Nothing found.', 'post-mirror');
     }
 
-    public function column_cb($item)
+    /** @param mixed $item */
+    public function column_cb(mixed $item): string
     {
         return $this->checkbox($item);
     }
 
-    public function column_urn($item)
+    public function column_urn(mixed $item): string
     {
         $actions = [
             'fetch' => sprintf(
@@ -523,7 +542,7 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         return '<code>' . esc_html((string) ($item['urn'] ?? '')) . '</code>' . $this->row_actions($actions);
     }
 
-    public function column_wp_id($item)
+    public function column_wp_id(mixed $item): string
     {
         if (!isset($item['wp_id'])) {
             return esc_html__('No WordPress ID', 'post-mirror');
@@ -531,7 +550,7 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         return esc_html((string) (int) $item['wp_id']);
     }
 
-    public function column_wordpress_source($item)
+    public function column_wordpress_source(mixed $item): string
     {
         return '<code>' . esc_html((string) ($item['wordpress_source'] ?? '')) . '</code>';
     }
@@ -541,9 +560,9 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
 /** Grouped skipped or rejected reasons for the report page. */
 class Pmir_Reasons_Table extends Pmir_List_Table
 {
-    private $outcome;
+    private string $outcome;
 
-    public function __construct($outcome)
+    public function __construct(mixed $outcome)
     {
         $this->outcome = (string) $outcome;
         parent::__construct([
@@ -553,7 +572,7 @@ class Pmir_Reasons_Table extends Pmir_List_Table
         ]);
     }
 
-    public function get_columns()
+    public function get_columns(): array
     {
         return [
             'reason' => esc_html__('Reason', 'post-mirror'),
@@ -561,7 +580,7 @@ class Pmir_Reasons_Table extends Pmir_List_Table
         ];
     }
 
-    public function get_sortable_columns()
+    public function get_sortable_columns(): array
     {
         return [
             'reason' => ['reason', false],
@@ -569,17 +588,17 @@ class Pmir_Reasons_Table extends Pmir_List_Table
         ];
     }
 
-    public function get_bulk_actions()
+    public function get_bulk_actions(): array
     {
         return [];
     }
 
-    protected function get_views()
+    protected function get_views(): array
     {
         return $this->report_views('reasons_' . $this->outcome);
     }
 
-    public function prepare_items()
+    public function prepare_items(): void
     {
         global $wpdb;
         [$paged, $orderby, $order, $search] = $this->paging_args();
@@ -600,7 +619,7 @@ class Pmir_Reasons_Table extends Pmir_List_Table
         $this->set_column_headers();
     }
 
-    public function no_items()
+    public function no_items(): void
     {
         if ($this->outcome === 'rejected') {
             esc_html_e('No rejected reasons recorded.', 'post-mirror');
@@ -609,19 +628,22 @@ class Pmir_Reasons_Table extends Pmir_List_Table
         }
     }
 
-    public function column_reason($item)
+    public function column_reason(mixed $item): string
     {
         return esc_html((string) $item->reason);
     }
 
-    public function column_count($item)
+    public function column_count(mixed $item): string
     {
         return esc_html((string) (int) $item->count);
     }
 }
 
 /** Counts for the failed/blocked, skipped and rejected list views. */
-function pmir_list_view_counts()
+/**
+ * @return array{problems: int, skipped: int, rejected: int}
+ */
+function pmir_list_view_counts(): array
 {
     global $wpdb;
     return [
@@ -640,10 +662,13 @@ function pmir_list_view_counts()
 }
 
 /** Counts for the report page's three views. */
-function pmir_report_view_counts()
+/**
+ * @return array{reasons_rejected: int, reasons_skipped: int, skipped_reshares: int}
+ */
+function pmir_report_view_counts(): array
 {
     global $wpdb;
-    $reason_count = static function ($outcome) use ($wpdb) {
+    $reason_count = static function (string $outcome) use ($wpdb): int {
         return (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM (SELECT 1 FROM {$wpdb->prefix}pmir_seen_posts s
              WHERE s.outcome = %s
@@ -666,7 +691,7 @@ function pmir_report_view_counts()
 }
 
 /** Return the list table for a bulk action identifier, or null. */
-function pmir_list_table_for($which)
+function pmir_list_table_for(mixed $which): ?Pmir_List_Table
 {
     pmir_require_list_tables();
     switch ((string) $which) {

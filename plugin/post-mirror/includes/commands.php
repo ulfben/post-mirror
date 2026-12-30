@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each command.
 
 /** Record an open fetch request; return false when one is already open. */
-function pmir_request_post($urn)
+function pmir_request_post(mixed $urn): bool
 {
     global $wpdb;
     $added = $wpdb->query($wpdb->prepare(
@@ -22,7 +22,7 @@ function pmir_request_post($urn)
     return $added !== false && (int) $added > 0;
 }
 
-function pmir_is_requested($urn)
+function pmir_is_requested(mixed $urn): bool
 {
     global $wpdb;
     return (bool) $wpdb->get_var($wpdb->prepare(
@@ -34,8 +34,10 @@ function pmir_is_requested($urn)
 /**
  * Turn what a person typed into a post URN, or explain why it can't be used.
  * Returns ['urn' => string|null, 'error' => string].
+ *
+ * @return array{urn: string|null, error: string}
  */
-function pmir_parse_fetch_input($value)
+function pmir_parse_fetch_input(mixed $value): array
 {
     $value = trim((string) $value);
     if ($value === '') {
@@ -66,8 +68,10 @@ function pmir_parse_fetch_input($value)
 /**
  * Apply the fetch rules, changing only the requests table.
  * Returns ['ok' => bool, 'message' => string].
+ *
+ * @return array{ok: bool, message: string}
  */
-function pmir_fetch_post($urn)
+function pmir_fetch_post(mixed $urn): array
 {
     global $wpdb;
     $urn = (string) $urn;
@@ -194,8 +198,12 @@ function pmir_fetch_post($urn)
     )];
 }
 
-/** Compare the import queue with WordPress without changing either side. */
-function pmir_reconcile()
+/**
+ * Compare the import queue with WordPress without changing either side.
+ *
+ * @return array{missing: list<array{urn: string, wp_id: int|null}>, in_trash: list<array{urn: string, wp_id: int}>, reassigned: list<array{urn: string, wp_id: int, wordpress_source: mixed}>, unknown_imports: list<array{urn: string, wp_id: int}>, counts: array{missing: int, in_trash: int, reassigned: int, unknown_imports: int}}
+ */
+function pmir_reconcile(): array
 {
     global $wpdb;
     $jobs = $wpdb->get_results(
@@ -332,8 +340,12 @@ function pmir_reconcile()
     ];
 }
 
-/** Count every post seen and group the reasons for skipped and rejected ones. */
-function pmir_report()
+/**
+ * Count every post seen and group the reasons for skipped and rejected ones.
+ *
+ * @return array{total: int, imported: int, failed: int, blocked: int, pending: int, processing: int, rejected: int, skipped: int, reasons: list<array{outcome: string, reason: string, count: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>}
+ */
+function pmir_report(): array
 {
     global $wpdb;
     $total = (int) $wpdb->get_var(

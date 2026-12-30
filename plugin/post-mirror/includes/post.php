@@ -15,8 +15,10 @@ if (!defined('ABSPATH')) {
  * Find the WordPress post that already holds a LinkedIn source, by metadata,
  * deterministic slug, or the older attribution paragraph.
  * Returns ['id' => int|null, 'complete' => bool] or throws when ambiguous.
+ *
+ * @return array{id: int|null, complete: bool}
  */
-function pmir_find_post($urn, $slug)
+function pmir_find_post(mixed $urn, string $slug): array
 {
     global $wpdb;
     if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
@@ -102,8 +104,16 @@ function pmir_find_post($urn, $slug)
  * get the reserved placeholder slug, and completion clears the slug and marks
  * the post Pending Review.
  */
-function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $category, $tag)
-{
+function pmir_save_post(
+    mixed $urn,
+    string $title,
+    string $content,
+    string $date_gmt,
+    int $featured,
+    int $author,
+    int $category,
+    int $tag,
+): int {
     if (!is_string($urn) || !preg_match(PMIR_POST_URN, $urn)) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
@@ -153,9 +163,13 @@ function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $
     }
     // The block editor treats identical publication and modification dates as
     // an unset ("Immediately") publication date for a draft.
-    $stamp_modified = static function ($post_data, $postarr) use ($urn) {
+    $stamp_modified = static function (mixed $post_data, mixed $postarr) use ($urn): mixed {
+        if (!is_array($post_data) || !is_array($postarr)) {
+            return $post_data;
+        }
+        $meta = $postarr['meta_input'] ?? null;
         if (($post_data['post_type'] ?? '') === 'post' && ($post_data['post_status'] ?? '') === 'draft'
-            && ($postarr['meta_input']['_linkedin_mirror_source'] ?? null) === $urn) {
+            && is_array($meta) && ($meta['_linkedin_mirror_source'] ?? null) === $urn) {
             $post_data['post_modified_gmt'] = current_time('mysql', true);
             $post_data['post_modified'] = get_date_from_gmt($post_data['post_modified_gmt']);
         }
@@ -217,7 +231,7 @@ function pmir_save_post($urn, $title, $content, $date_gmt, $featured, $author, $
     return (int) $id;
 }
 
-function pmir_create_post($job)
+function pmir_create_post(stdClass $job): int
 {
     global $wpdb;
     $urn = (string) $job->urn;

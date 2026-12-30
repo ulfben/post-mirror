@@ -42,7 +42,7 @@ require_once __DIR__ . '/includes/doctor.php';
 require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/admin-commands.php';
 
-register_activation_hook(__FILE__, function () {
+register_activation_hook(__FILE__, function (): void {
     pmir_install_schema();
     delete_option('pmir_worker_key');
     if (!wp_next_scheduled('pmir_tick')) {
@@ -52,13 +52,20 @@ register_activation_hook(__FILE__, function () {
 
 add_action('plugins_loaded', 'pmir_maybe_upgrade_schema');
 
-register_deactivation_hook(__FILE__, function () {
+register_deactivation_hook(__FILE__, function (): void {
     wp_clear_scheduled_hook('pmir_tick');
     wp_clear_scheduled_hook('pmir_worker');
     delete_option('pmir_worker_key');
 });
 
-add_filter('cron_schedules', function ($schedules) {
+/**
+ * @param mixed $schedules
+ * @return array<string, mixed>
+ */
+add_filter('cron_schedules', function (mixed $schedules): array {
+    if (!is_array($schedules)) {
+        $schedules = [];
+    }
     $schedules['pmir_minute'] = ['interval' => 60, 'display' => __('Every minute (Post Mirror)', 'post-mirror')];
     return $schedules;
 });

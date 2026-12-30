@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
-function pmir_valid_download_url($url)
+function pmir_valid_download_url(mixed $url): bool
 {
     $parts = is_string($url) ? wp_parse_url($url) : false;
     $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
@@ -26,7 +26,7 @@ const PMIR_IMAGE_URL_MAX_LIFETIME = 365 * 24 * 60 * 60;
 const PMIR_IMAGE_URL_DEFAULT_LIFETIME = 600;
 
 /** The status as LinkedIn's reason text prints it. */
-function pmir_image_status_text($status)
+function pmir_image_status_text(mixed $status): string
 {
     if ($status === null || $status === false || $status === '' || $status === 0 || $status === 0.0 || $status === []
         || ($status instanceof stdClass && !get_object_vars($status))) {
@@ -37,7 +37,7 @@ function pmir_image_status_text($status)
 }
 
 /** Convert LinkedIn's millisecond expiry to seconds, or null when invalid. */
-function pmir_image_expiry($value, $now)
+function pmir_image_expiry(mixed $value, int $now): ?int
 {
     $now = (int) $now;
     if ($value === null) {
@@ -57,7 +57,7 @@ function pmir_image_expiry($value, $now)
 }
 
 /** Whether an image status asks for a later retry rather than blocking the post. */
-function pmir_transient_image_status($status)
+function pmir_transient_image_status(mixed $status): bool
 {
     if ($status === null) {
         return true;
@@ -75,7 +75,7 @@ function pmir_transient_image_status($status)
 }
 
 /** Defer every pending post waiting for this image instead of counting a strike. */
-function pmir_defer_transient_image($urn, $status, $now)
+function pmir_defer_transient_image(mixed $urn, mixed $status, int $now): void
 {
     global $wpdb;
     $reason = 'image: ' . $urn . ' is temporarily unavailable (LinkedIn status '
@@ -96,7 +96,7 @@ function pmir_defer_transient_image($urn, $status, $now)
 }
 
 /** The deterministic slug older imports used for a LinkedIn post. */
-function pmir_post_slug($urn)
+function pmir_post_slug(mixed $urn): string
 {
     $lower = strtolower((string) $urn);
     $slug = preg_replace('/urn:li:/', 'linkedin-', $lower, 1);
@@ -104,13 +104,13 @@ function pmir_post_slug($urn)
 }
 
 /** The reserved placeholder slug for an unfinished draft. */
-function pmir_pending_slug($urn)
+function pmir_pending_slug(mixed $urn): string
 {
     return 'linkedin-mirror-pending-' . substr(hash('sha256', (string) $urn), 0, 20);
 }
 
 /** The Media Library title for an imported LinkedIn image. */
-function pmir_media_title($post_urn, $image_urn, $position)
+function pmir_media_title(mixed $post_urn, mixed $image_urn, mixed $position): string
 {
     if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
@@ -125,8 +125,10 @@ function pmir_media_title($post_urn, $image_urn, $position)
 /**
  * Find an imported image by both source metadata keys.
  * Returns ['id' => int|null, 'url' => string] or throws when ambiguous or broken.
+ *
+ * @return array{id: int|null, url?: string}
  */
-function pmir_find_media($post_urn, $image_urn)
+function pmir_find_media(mixed $post_urn, mixed $image_urn): array
 {
     if (!is_string($post_urn) || !preg_match(PMIR_POST_URN, $post_urn)) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
@@ -164,7 +166,7 @@ function pmir_find_media($post_urn, $image_urn)
     return ['id' => $id, 'url' => (string) wp_get_attachment_url($id)];
 }
 
-function pmir_import_image($image)
+function pmir_import_image(stdClass $image): int
 {
     require_once ABSPATH . 'wp-admin/includes/file.php';
     require_once ABSPATH . 'wp-admin/includes/media.php';
@@ -182,7 +184,7 @@ function pmir_import_image($image)
     }
     $path = wp_tempnam('pmir');
     try {
-        $response = wp_safe_remote_get($image->url, [
+        $response = wp_safe_remote_get((string) $image->url, [
             'timeout' => 20, 'redirection' => 0, 'stream' => true, 'filename' => $path,
             'limit_response_size' => PMIR_IMAGE_LIMIT + 1,
         ]);

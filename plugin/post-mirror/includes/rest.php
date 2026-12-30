@@ -9,8 +9,9 @@ if (!defined('ABSPATH')) {
 }
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text; the route handlers turn a malformed direct call into a generic 500 response.
 
-function pmir_register_routes()
+function pmir_register_routes(): void
 {
     register_rest_route('post-mirror/v1', '/prepare', [
         'methods' => 'POST',
@@ -77,18 +78,21 @@ function pmir_register_routes()
     ]);
 }
 
-function pmir_passthrough($value)
+function pmir_passthrough(mixed $value): mixed
 {
     return $value;
 }
 
-function pmir_authorized($request)
+function pmir_authorized(mixed $request): bool|WP_Error
 {
+    if (!$request instanceof WP_REST_Request) {
+        return new WP_Error('pmir_unauthorized', __('Unauthorized', 'post-mirror'), ['status' => 401]);
+    }
     // Only a hash is stored. Some hosts drop Authorization before PHP sees it,
     // so the same value is accepted in a header of our own.
     $stored = (string) get_option('pmir_token_hash');
     $sent = (string) ($request->get_header('authorization') ?: $request->get_header('x_post_mirror_token'));
-    $token = preg_replace('/^Bearer\s+/i', '', $sent);
+    $token = (string) preg_replace('/^Bearer\s+/i', '', $sent);
     $valid = false;
     if ($stored !== '' && $token !== '') {
         if (strpos($stored, '$generic$') === 0) {
@@ -103,12 +107,12 @@ function pmir_authorized($request)
     return true;
 }
 
-function pmir_bad_request($message)
+function pmir_bad_request(string $message): WP_Error
 {
     return new WP_Error('pmir_bad_request', $message, ['status' => 400]);
 }
 
-function pmir_decode_json_body($request)
+function pmir_decode_json_body(WP_REST_Request $request): mixed
 {
     $object = json_decode((string) $request->get_body(), false);
     if (json_last_error() !== JSON_ERROR_NONE) {
@@ -117,25 +121,26 @@ function pmir_decode_json_body($request)
     return $object;
 }
 
-function pmir_valid_optional_json_map($object, $name)
+function pmir_valid_optional_json_map(stdClass $object, string $name): bool
 {
-    if (!property_exists($object, $name)) {
+    $properties = get_object_vars($object);
+    if (!array_key_exists($name, $properties)) {
         return true;
     }
-    $value = $object->{$name};
+    $value = $properties[$name];
     if ($value === null || $value === false || $value === 0 || $value === 0.0 || $value === '' || $value === []) {
         return true;
     }
     return $value instanceof stdClass;
 }
 
-function pmir_validate_prepare_route($request)
+function pmir_validate_prepare_route(WP_REST_Request $request): bool|WP_Error
 {
     $object = pmir_decode_json_body($request);
     if (is_wp_error($object)) {
         return $object;
     }
-    if (!is_object($object)) {
+    if (!$object instanceof stdClass) {
         return pmir_bad_request(__('Expected a LinkedIn batch posts response with results', 'post-mirror'));
     }
     $inner = $object;
@@ -155,7 +160,7 @@ function pmir_validate_prepare_route($request)
         }
         $inner = $object->response;
     }
-    if (!is_object($inner) || !property_exists($inner, 'results') || !($inner->results instanceof stdClass)) {
+    if (!$inner instanceof stdClass || !property_exists($inner, 'results') || !($inner->results instanceof stdClass)) {
         return pmir_bad_request(__('Expected a LinkedIn batch posts response with results', 'post-mirror'));
     }
     if (!pmir_valid_optional_json_map($inner, 'statuses') || !pmir_valid_optional_json_map($inner, 'errors')) {
@@ -164,13 +169,13 @@ function pmir_validate_prepare_route($request)
     return true;
 }
 
-function pmir_validate_images_route($request)
+function pmir_validate_images_route(WP_REST_Request $request): bool|WP_Error
 {
     $object = pmir_decode_json_body($request);
     if (is_wp_error($object)) {
         return $object;
     }
-    if (!is_object($object)) {
+    if (!$object instanceof stdClass) {
         return pmir_bad_request(__('Expected a LinkedIn batch images response with results', 'post-mirror'));
     }
     if (!property_exists($object, 'results') || !($object->results instanceof stdClass)) {
@@ -183,9 +188,12 @@ function pmir_validate_images_route($request)
 }
 
 /** Turn WordPress's schema errors on Make's routes back into Make's error envelope. */
-function pmir_rest_validation_response($response, $handler, $request)
+function pmir_rest_validation_response(mixed $response, mixed $handler, mixed $request): mixed
 {
     if (!($response instanceof WP_Error)) {
+        return $response;
+    }
+    if (!$request instanceof WP_REST_Request) {
         return $response;
     }
     $route = (string) $request->get_route();
@@ -220,10 +228,11 @@ function pmir_rest_validation_response($response, $handler, $request)
     } else {
         return $response;
     }
-    return new WP_REST_Response(['error' => $message], $status > 0 ? $status : 400);
+    $status = $status >= 100 && $status <= 599 ? $status : 400;
+    return new WP_REST_Response(['error' => $message], $status);
 }
 
-function pmir_status_text($value)
+function pmir_status_text(mixed $value): string
 {
     if (is_string($value) || is_int($value) || is_float($value)) {
         return (string) $value;
@@ -233,7 +242,7 @@ function pmir_status_text($value)
 }
 
 /** The status field of an errors map entry, whether decoded as an object or array. */
-function pmir_error_status($error)
+function pmir_error_status(mixed $error): mixed
 {
     if (is_array($error)) {
         return array_key_exists('status', $error) ? $error['status'] : null;
@@ -241,17 +250,21 @@ function pmir_error_status($error)
     return null;
 }
 
-/** Read an optional map field; falsy values mean an empty map. */
-function pmir_optional_json_map($body, $name)
+/**
+ * Read an optional map field; falsy values mean an empty map.
+ *
+ * @return array<mixed>
+ */
+function pmir_optional_json_map(mixed $body, string $name): array
 {
-    $value = array_key_exists($name, $body) ? $body[$name] : null;
+    $value = is_array($body) && array_key_exists($name, $body) ? $body[$name] : null;
     if ($value === null || $value === false || $value === 0 || $value === 0.0 || $value === '' || $value === []) {
         return [];
     }
     return is_array($value) ? $value : [];
 }
 
-function pmir_status_code_text($status)
+function pmir_status_code_text(mixed $status): string
 {
     if (is_string($status) || is_int($status) || is_float($status)) {
         return (string) $status;
@@ -259,7 +272,7 @@ function pmir_status_code_text($status)
     return '';
 }
 
-function pmir_busy_or_internal($wpdb)
+function pmir_busy_or_internal(wpdb $wpdb): WP_REST_Response
 {
     $error = (string) $wpdb->last_error;
     if ($error !== '' && preg_match('/deadlock|lock wait timeout|locked|busy/i', $error)) {
@@ -268,7 +281,11 @@ function pmir_busy_or_internal($wpdb)
     return new WP_REST_Response(['error' => __('Internal server error', 'post-mirror')], 500);
 }
 
-function pmir_request_batches($urns)
+/**
+ * @param array<mixed> $urns
+ * @return list<array{ids_query: string, ids: list<string>}>
+ */
+function pmir_request_batches(array $urns): array
 {
     $batches = [];
     foreach (array_chunk(array_values(array_map('strval', $urns)), 20) as $ids) {
@@ -280,7 +297,11 @@ function pmir_request_batches($urns)
     return $batches;
 }
 
-function pmir_image_batches($urns)
+/**
+ * @param array<mixed> $urns
+ * @return list<array{ids_query: string}>
+ */
+function pmir_image_batches(array $urns): array
 {
     $batches = [];
     foreach (array_chunk(array_values(array_map('strval', $urns)), 20) as $ids) {
@@ -292,8 +313,11 @@ function pmir_image_batches($urns)
 }
 
 /** Validate the request body the way Python's receiver does. */
-function pmir_rest_pre_dispatch($result, $server, $request)
+function pmir_rest_pre_dispatch(mixed $result, mixed $server, mixed $request): mixed
 {
+    if (!$request instanceof WP_REST_Request) {
+        return $result;
+    }
     $route = (string) $request->get_route();
     if (!in_array($route, ['/post-mirror/v1/prepare', '/post-mirror/v1/images'], true)
         || $request->get_method() !== 'POST') {
@@ -320,7 +344,8 @@ function pmir_rest_pre_dispatch($result, $server, $request)
     return $result;
 }
 
-function pmir_route_prepare($request)
+/** @return WP_REST_Response|array<string, mixed> */
+function pmir_route_prepare(WP_REST_Request $request): WP_REST_Response|array
 {
     global $wpdb;
     try {
@@ -330,7 +355,10 @@ function pmir_route_prepare($request)
     }
 }
 
-function pmir_prepare_request($request)
+/**
+ * @return WP_REST_Response|array<string, mixed>
+ */
+function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array
 {
     global $wpdb;
     $setup = pmir_setup_message();
@@ -338,16 +366,28 @@ function pmir_prepare_request($request)
         return new WP_REST_Response(['error' => $setup], 503);
     }
     $assoc = $request->get_json_params();
+    if (!is_array($assoc)) {
+        throw new InvalidArgumentException(__('Expected a LinkedIn batch posts response with results', 'post-mirror'));
+    }
     $requested = null;
     $inner = $assoc;
     if (array_key_exists('response', $assoc)) {
-        /** @var list<string> $requested */
-        $requested = $assoc['requested_ids'];
-        $inner = $assoc['response'];
+        $raw_requested = $assoc['requested_ids'] ?? null;
+        if (!is_array($raw_requested)) {
+            throw new InvalidArgumentException(__('Missing requested LinkedIn post IDs', 'post-mirror'));
+        }
+        $requested = $raw_requested;
+        $inner = $assoc['response'] ?? null;
+    }
+    if (!is_array($inner)) {
+        throw new InvalidArgumentException(__('Expected a LinkedIn batch posts response with results', 'post-mirror'));
     }
     $statuses = pmir_optional_json_map($inner, 'statuses');
     $errors = pmir_optional_json_map($inner, 'errors');
-    $results = $inner['results'];
+    $results = $inner['results'] ?? null;
+    if (!is_array($results)) {
+        throw new InvalidArgumentException(__('Expected a LinkedIn batch posts response with results', 'post-mirror'));
+    }
     $jobs = pmir_table('jobs');
     $images = pmir_table('images');
     $links = pmir_table('links');
@@ -588,7 +628,7 @@ function pmir_prepare_request($request)
 }
 
 /** Count one unavailable image answer and block posts after three strikes. */
-function pmir_count_unavailable_image($urn, $status)
+function pmir_count_unavailable_image(mixed $urn, mixed $status): void
 {
     global $wpdb;
     $wpdb->query($wpdb->prepare(
@@ -617,7 +657,8 @@ function pmir_count_unavailable_image($urn, $status)
     }
 }
 
-function pmir_route_images($request)
+/** @return WP_REST_Response|array<string, mixed> */
+function pmir_route_images(WP_REST_Request $request): WP_REST_Response|array
 {
     global $wpdb;
     try {
@@ -627,12 +668,21 @@ function pmir_route_images($request)
     }
 }
 
-function pmir_supply_images_request($request)
+/**
+ * @return array{supplied_references: int, unavailable_images: int, rejected: list<array{id: string, reason: string}>}
+ */
+function pmir_supply_images_request(WP_REST_Request $request): array
 {
     global $wpdb;
     $assoc = $request->get_json_params();
+    if (!is_array($assoc)) {
+        throw new InvalidArgumentException(__('Expected a LinkedIn batch images response with results', 'post-mirror'));
+    }
     $errors = pmir_optional_json_map($assoc, 'errors');
-    $results = $assoc['results'];
+    $results = $assoc['results'] ?? null;
+    if (!is_array($results)) {
+        throw new InvalidArgumentException(__('Expected a LinkedIn batch images response with results', 'post-mirror'));
+    }
     $now = time();
     $updates = [];
     $unavailable = [];
@@ -753,7 +803,10 @@ function pmir_supply_images_request($request)
     ];
 }
 
-function pmir_route_status()
+/**
+ * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string}>}
+ */
+function pmir_route_status(): array
 {
     global $wpdb;
     $counts = [];

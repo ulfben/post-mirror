@@ -10,19 +10,22 @@ if (!defined('ABSPATH')) {
 
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
-function pmir_linkedin_post_url($urn)
+function pmir_linkedin_post_url(string $urn): string
 {
     return 'https://www.linkedin.com/feed/update/' . $urn . '/';
 }
 
-function pmir_reshare_note($urn)
+function pmir_reshare_note(string $urn): string
 {
     return 'Reshare: see <a href="' . pmir_linkedin_post_url($urn) . '">the shared post on LinkedIn</a>. '
         . 'Remove this line and "Reshare:" in the title before publishing.';
 }
 
 /** Serialize one block with the newlines the plugin has always written around its HTML. */
-function pmir_serialize_block($name, $attrs, $inner)
+/**
+ * @param array<string, mixed> $attrs
+ */
+function pmir_serialize_block(string $name, array $attrs, string $inner): string
 {
     $content = $inner === '' ? '' : "\n" . $inner . "\n";
     return serialize_block([
@@ -34,7 +37,7 @@ function pmir_serialize_block($name, $attrs, $inner)
     ]);
 }
 
-function pmir_paragraph_block($html)
+function pmir_paragraph_block(string $html): string
 {
     return pmir_serialize_block('paragraph', [], '<p>' . $html . '</p>');
 }
@@ -43,7 +46,7 @@ function pmir_paragraph_block($html)
  * Convert a YouTube URL to the canonical watch URL, or null when it is not a
  * supported YouTube video address.
  */
-function pmir_youtube_video_url($value)
+function pmir_youtube_video_url(mixed $value): ?string
 {
     $parts = wp_parse_url((string) $value);
     if (!is_array($parts)) {
@@ -84,7 +87,7 @@ function pmir_youtube_video_url($value)
     return 'https://www.youtube.com/watch?' . build_query($playback);
 }
 
-function pmir_youtube_embed_block($url)
+function pmir_youtube_embed_block(string $url): string
 {
     $aspect = 'wp-embed-aspect-16-9 wp-has-aspect-ratio';
     $attrs = [
@@ -101,14 +104,14 @@ function pmir_youtube_embed_block($url)
     return pmir_serialize_block('embed', $attrs, $inner);
 }
 
-function pmir_boundary_trim($value)
+function pmir_boundary_trim(mixed $value): string
 {
-    $value = preg_replace('~(*UCP)^(?:\s|<br\s*/?>)+~i', '', (string) $value);
-    return preg_replace('~(*UCP)(?:\s|<br\s*/?>)+$~i', '', $value);
+    $value = (string) preg_replace('~(*UCP)^(?:\s|<br\s*/?>)+~i', '', (string) $value);
+    return (string) preg_replace('~(*UCP)(?:\s|<br\s*/?>)+$~i', '', $value);
 }
 
 /** The end of a link that is at the end of a line, or null when it is inline. */
-function pmir_line_end_at($html, $offset)
+function pmir_line_end_at(string $html, int $offset): ?int
 {
     if (preg_match('~(*UCP)\s*(?:[.,!?;:]\s*)?(?=<br\s*/?>|$)~', $html, $match, PREG_OFFSET_CAPTURE, $offset)
         && $match[0][1] === $offset) {
@@ -117,11 +120,19 @@ function pmir_line_end_at($html, $offset)
     return null;
 }
 
-/** Build a paragraph's blocks, lifting line-end YouTube links into embed blocks. */
-function pmir_paragraph_blocks($tokens, $resolver)
+/**
+ * Build a paragraph's blocks, lifting line-end YouTube links into embed blocks.
+ *
+ * @param list<string|array{text: string, urn: string}> $tokens
+ * @return list<string>
+ */
+function pmir_paragraph_blocks(array $tokens, callable $resolver): array
 {
     $anchor_specs = [];
     $html = pmir_render_tokens($tokens, $resolver, $anchor_specs);
+    if ($anchor_specs === null) {
+        $anchor_specs = [];
+    }
     $anchors = [];
     $position = 0;
     foreach ($anchor_specs as $spec) {
@@ -176,7 +187,10 @@ function pmir_paragraph_blocks($tokens, $resolver)
     return $blocks;
 }
 
-function pmir_image_block($attachment, $alt)
+/**
+ * @param array<string, mixed> $attachment
+ */
+function pmir_image_block(array $attachment, mixed $alt): string
 {
     $id = (int) ($attachment['id'] ?? 0);
     $raw_url = (string) ($attachment['url'] ?? '');
@@ -193,8 +207,12 @@ function pmir_image_block($attachment, $alt)
     ], $inner);
 }
 
-/** Find the links on one line, applying the Python punctuation rules. */
-function pmir_line_links($line)
+/**
+ * Find the links on one line, applying the Python punctuation rules.
+ *
+ * @return list<array{url: string, start: int, end: int, trailing: string}>
+ */
+function pmir_line_links(string $line): array
 {
     $pattern = pmir_url_pattern();
     $links = [];
@@ -235,8 +253,12 @@ function pmir_line_links($line)
     return $links;
 }
 
-/** Turn one line into HTML links, applying the Python punctuation rules. */
-function pmir_linkify($line, $resolver, &$anchors = null)
+/**
+ * Turn one line into HTML links, applying the Python punctuation rules.
+ *
+ * @param list<array{markup: string, href: string}>|null $anchors
+ */
+function pmir_linkify(string $line, callable $resolver, ?array &$anchors = null): string
 {
     $parts = [];
     $cursor = 0;
@@ -265,7 +287,11 @@ function pmir_linkify($line, $resolver, &$anchors = null)
     return implode('', $parts);
 }
 
-function pmir_render_tokens($tokens, $resolver, &$anchors = null)
+/**
+ * @param list<string|array{text: string, urn: string}> $tokens
+ * @param list<array{markup: string, href: string}>|null $anchors
+ */
+function pmir_render_tokens(array $tokens, callable $resolver, ?array &$anchors = null): string
 {
     if ($anchors === null) {
         $anchors = [];
@@ -307,7 +333,10 @@ function pmir_render_tokens($tokens, $resolver, &$anchors = null)
     return implode('<br />', $html_lines);
 }
 
-function pmir_default_link_resolver($url)
+/**
+ * @return array{0: string, 1: string}
+ */
+function pmir_default_link_resolver(string $url): array
 {
     if (function_exists('pmir_clean_url')) {
         return [pmir_clean_url($url), $url];
@@ -315,7 +344,10 @@ function pmir_default_link_resolver($url)
     return [$url, $url];
 }
 
-function pmir_post_title($paragraphs, $prefix = '')
+/**
+ * @param list<string> $paragraphs
+ */
+function pmir_post_title(array $paragraphs, string $prefix = ''): string
 {
     if (!$paragraphs) {
         $title = 'LinkedIn post';
@@ -335,7 +367,8 @@ function pmir_post_title($paragraphs, $prefix = '')
             $starts_with_url = preg_match(pmir_url_pattern(), $lines[1] ?? '', $match, PREG_OFFSET_CAPTURE)
                 && $match[0][1] === 0;
             $words = preg_split('~(*UCP)\s+~u', $title, -1, PREG_SPLIT_NO_EMPTY);
-            if (count($words) <= 3 && count($lines) > 1 && mb_strlen($lines[1], 'UTF-8') >= 20 && !$starts_with_url) {
+            $word_count = is_array($words) ? count($words) : 0;
+            if ($word_count <= 3 && count($lines) > 1 && mb_strlen($lines[1], 'UTF-8') >= 20 && !$starts_with_url) {
                 $title .= ' – ' . $lines[1];
             }
         }
@@ -352,7 +385,12 @@ function pmir_post_title($paragraphs, $prefix = '')
     return $prefix . $title;
 }
 
-function pmir_render_post($post, $attachments, $resolver = null, $omit_trailing_people = true)
+/**
+ * @param array{urn: string, commentary: string, published_ms: int|float, is_reshare?: mixed, images: list<array{urn: string, alt: string}>} $post
+ * @param list<array{urn: string, id: int, url: string}> $attachments
+ * @return array{0: string, 1: string, 2: int|null}
+ */
+function pmir_render_post(array $post, array $attachments, ?callable $resolver = null, bool $omit_trailing_people = true): array
 {
     $image_urns = array_map(static fn($image) => $image['urn'], $post['images']);
     $attachment_urns = array_map(static fn($attachment) => $attachment['urn'], $attachments);

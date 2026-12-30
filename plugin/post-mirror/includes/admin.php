@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 
 /** Load WordPress's list table and the plugin's subclasses when an admin page needs them. */
-function pmir_require_list_tables()
+function pmir_require_list_tables(): void
 {
     if (!class_exists('WP_List_Table')) {
         require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
@@ -24,20 +24,23 @@ function pmir_require_list_tables()
 }
 
 /** Register the page under Settings. */
-function pmir_admin_menu()
+function pmir_admin_menu(): void
 {
     add_options_page(__('Post Mirror', 'post-mirror'), __('Post Mirror', 'post-mirror'), 'manage_options', 'post-mirror', 'pmir_render_settings_page');
 }
 
 /** The settings page address, optionally with query arguments. */
-function pmir_admin_url($args = [])
+/**
+ * @param array<string, mixed> $args
+ */
+function pmir_admin_url(array $args = []): string
 {
     $url = admin_url('options-general.php?page=post-mirror');
     return $args ? add_query_arg($args, $url) : $url;
 }
 
 /** Tell administrators in wp-admin when work is stuck. */
-function pmir_admin_notice()
+function pmir_admin_notice(): void
 {
     if (!current_user_can('manage_options')) {
         return;
@@ -56,7 +59,7 @@ function pmir_admin_notice()
 }
 
 /** Accept an organisation number or a full URN and return the canonical URN, or null. */
-function pmir_normalize_organization($value)
+function pmir_normalize_organization(mixed $value): ?string
 {
     $value = trim((string) $value);
     if (!preg_match('/^(?:urn:li:organization:)?([0-9]+)$/i', $value, $matches)) {
@@ -66,7 +69,7 @@ function pmir_normalize_organization($value)
 }
 
 /** A message describing the settings still needed before importing, or an empty string. */
-function pmir_setup_message()
+function pmir_setup_message(): string
 {
     $missing = [];
     if (pmir_normalize_organization(get_option('pmir_organization')) === null) {
@@ -95,7 +98,7 @@ function pmir_setup_message()
 }
 
 /** Register the settings, section and fields with WordPress. */
-function pmir_register_settings()
+function pmir_register_settings(): void
 {
     register_setting('post-mirror', 'pmir_organization', [
         'sanitize_callback' => 'pmir_sanitize_organization',
@@ -120,7 +123,7 @@ function pmir_register_settings()
     add_settings_field('pmir_omit_trailing_people', esc_html__('Trailing people', 'post-mirror'), 'pmir_render_omit_trailing_people_field', 'post-mirror', 'pmir_settings');
 }
 
-function pmir_sanitize_organization($value)
+function pmir_sanitize_organization(mixed $value): string
 {
     $organization = pmir_normalize_organization($value);
     if ($organization === null) {
@@ -130,7 +133,7 @@ function pmir_sanitize_organization($value)
     return $organization;
 }
 
-function pmir_sanitize_author($value)
+function pmir_sanitize_author(mixed $value): int
 {
     $author = absint($value);
     if ($author <= 0 || !get_userdata($author)) {
@@ -140,7 +143,7 @@ function pmir_sanitize_author($value)
     return $author;
 }
 
-function pmir_sanitize_category($value)
+function pmir_sanitize_category(mixed $value): int
 {
     $category = absint($value);
     if ($category > 0 && !term_exists($category, 'category')) {
@@ -150,7 +153,7 @@ function pmir_sanitize_category($value)
     return $category;
 }
 
-function pmir_sanitize_tag($value)
+function pmir_sanitize_tag(mixed $value): int
 {
     $tag = absint($value);
     if ($tag > 0 && !term_exists($tag, 'post_tag')) {
@@ -160,12 +163,12 @@ function pmir_sanitize_tag($value)
     return $tag;
 }
 
-function pmir_sanitize_omit_trailing_people($value)
+function pmir_sanitize_omit_trailing_people(mixed $value): string
 {
     return (string) $value === '0' ? '0' : '1';
 }
 
-function pmir_render_organization_field()
+function pmir_render_organization_field(): void
 {
     ?>
     <input type="text" id="pmir_organization" name="pmir_organization" class="regular-text"
@@ -174,7 +177,7 @@ function pmir_render_organization_field()
     <?php
 }
 
-function pmir_render_author_field()
+function pmir_render_author_field(): void
 {
     $author = (int) get_option('pmir_author', 0);
     $users = get_users(['capability' => 'edit_posts', 'orderby' => 'display_name']);
@@ -193,7 +196,7 @@ function pmir_render_author_field()
     <?php
 }
 
-function pmir_render_category_field()
+function pmir_render_category_field(): void
 {
     $category = (int) get_option('pmir_category', 0);
     $categories = taxonomy_exists('category') ? get_terms(['taxonomy' => 'category', 'hide_empty' => false]) : [];
@@ -215,7 +218,7 @@ function pmir_render_category_field()
     <?php
 }
 
-function pmir_render_tag_field()
+function pmir_render_tag_field(): void
 {
     $tag = (int) get_option('pmir_tag', 0);
     $tags = taxonomy_exists('post_tag') ? get_terms(['taxonomy' => 'post_tag', 'hide_empty' => false]) : [];
@@ -237,7 +240,7 @@ function pmir_render_tag_field()
     <?php
 }
 
-function pmir_render_omit_trailing_people_field()
+function pmir_render_omit_trailing_people_field(): void
 {
     $omit_trailing_people = (bool) get_option('pmir_omit_trailing_people', '1');
     ?>
@@ -255,7 +258,7 @@ function pmir_render_omit_trailing_people_field()
 }
 
 /** Replace the Make token. Only its hash is stored; the new token is returned once. */
-function pmir_generate_token()
+function pmir_generate_token(): string
 {
     $token = wp_generate_password(48, false, false);
     update_option('pmir_token_hash', wp_fast_hash($token), false);
@@ -263,7 +266,7 @@ function pmir_generate_token()
 }
 
 /** Reset one failed or blocked job so the worker tries it again. */
-function pmir_retry_job($urn)
+function pmir_retry_job(string $urn): bool
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
@@ -291,7 +294,7 @@ function pmir_retry_job($urn)
 }
 
 /** Create a new Make token. */
-function pmir_handle_new_token()
+function pmir_handle_new_token(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
@@ -304,7 +307,7 @@ function pmir_handle_new_token()
 }
 
 /** Retry one failed or blocked post and schedule a worker. */
-function pmir_handle_retry()
+function pmir_handle_retry(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
@@ -322,14 +325,15 @@ function pmir_handle_retry()
 }
 
 /** Local date and time for an ISO string or Unix timestamp. */
-function pmir_admin_time($value)
+function pmir_admin_time(mixed $value): string
 {
     $timestamp = is_numeric($value) ? (int) $value : strtotime((string) $value);
-    return $timestamp > 0 ? wp_date('Y-m-d H:i:s', $timestamp) : '—';
+    $date = $timestamp > 0 ? wp_date('Y-m-d H:i:s', $timestamp) : '';
+    return is_string($date) && $date !== '' ? $date : '—';
 }
 
 /** Print the settings and status page. */
-function pmir_render_settings_page($new_token = '')
+function pmir_render_settings_page(mixed $new_token = ''): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
@@ -340,6 +344,7 @@ function pmir_render_settings_page($new_token = '')
     $health = $status['health'];
     $new_token = is_string($new_token) ? $new_token : '';
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
+    $scheme = is_string($scheme) ? $scheme : null;
     $prepare_url = set_url_scheme(rest_url('post-mirror/v1/prepare'), $scheme);
     $images_url = set_url_scheme(rest_url('post-mirror/v1/images'), $scheme);
     $status_url = set_url_scheme(rest_url('post-mirror/v1/status'), $scheme);

@@ -21,8 +21,10 @@ class PmirPermanentImportException extends RuntimeException {}
  * Return a public organization post or reshare, or null when another author or
  * visibility makes it ineligible. Throws InvalidArgumentException for payloads
  * that cannot be parsed.
+ *
+ * @return array{urn: string, commentary: string, published_ms: int|float, is_reshare: bool, images: list<array{urn: string, alt: string}>}|null
  */
-function pmir_parse_post($raw, $organization)
+function pmir_parse_post(mixed $raw, mixed $organization): ?array
 {
     if (!is_array($raw)) {
         throw new InvalidArgumentException(__('LinkedIn post must be an object', 'post-mirror'));
@@ -105,7 +107,7 @@ function pmir_parse_post($raw, $organization)
 }
 
 /** Why a stored or fetched post is not eligible for the mirror. */
-function pmir_skip_reason($raw, $organization)
+function pmir_skip_reason(mixed $raw, mixed $organization): string
 {
     if (!is_array($raw)) {
         return 'stored LinkedIn post payload is empty';
