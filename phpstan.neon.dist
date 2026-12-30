@@ -1,7 +1,13 @@
 includes:
+    - phpstan-baseline.neon
     - vendor/szepeviktor/phpstan-wordpress/extension.neon
+    - vendor/phpstan/phpstan-strict-rules/rules.neon
+    - vendor/tomasvotruba/cognitive-complexity/config/extension.neon
 
 parameters:
-    level: 5
+    level: 8
     paths:
         - plugin/post-mirror
+    cognitive_complexity:
+        class: 40
+        function: 15

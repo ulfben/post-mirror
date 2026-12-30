@@ -1,0 +1,3139 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Cognitive complexity for "pmir_handle_list_bulk\(\)" is 26, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Construct empty\(\) is not allowed\. Use more strict comparison\.$#'
+			identifier: empty.notAllowed
+			count: 4
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_admin_page_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_admin_page_url\(\) has parameter \$args with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_admin_page_url\(\) has parameter \$page with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_fetch_link\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_fetch_link\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_handle_fetch_input\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_handle_fetch_urn\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_handle_list_bulk\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_handle_retry_all\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_redirect_back\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_referer_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_register_command_pages\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_fetch_form\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_fetch_result\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_lists_page\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_reconcile_page\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_report_page\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_search_form\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_search_form\(\) has parameter \$page with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_search_form\(\) has parameter \$table with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_render_search_form\(\) has parameter \$view with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_results_kind\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_results_kind\(\) has parameter \$results with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_retry_all_form\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_retry_all_jobs\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_retry_link\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_retry_link\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_set_fetch_result\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_set_fetch_result\(\) has parameter \$kind with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Function pmir_set_fetch_result\(\) has parameter \$messages with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, list\<string\> given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, string\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Only booleans are allowed in an if condition, int\|false given\.$#'
+			identifier: if.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/admin-commands.php
+
+		-
+			message: '#^Casting to int something that''s already int\.$#'
+			identifier: cast.useless
+			count: 3
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Casting to string something that''s already string\.$#'
+			identifier: cast.useless
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_render_settings_page\(\)" is 16, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Construct empty\(\) is not allowed\. Use more strict comparison\.$#'
+			identifier: empty.notAllowed
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_admin_menu\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_admin_notice\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_admin_time\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_admin_time\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_admin_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_admin_url\(\) has parameter \$args with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_generate_token\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_handle_new_token\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_handle_retry\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_normalize_organization\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_normalize_organization\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_register_settings\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_render_author_field\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_render_category_field\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_render_omit_trailing_people_field\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_render_organization_field\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_render_settings_page\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_render_settings_page\(\) has parameter \$new_token with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_render_tag_field\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_require_list_tables\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_retry_job\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_retry_job\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_author\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_author\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_category\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_category\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_omit_trailing_people\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_omit_trailing_people\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_organization\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_organization\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_tag\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_sanitize_tag\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Function pmir_setup_message\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, WP_User\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, array\<string, string\>\|null given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, list\<string\> given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Parameter \#2 \$scheme of function set_url_scheme expects string\|null, string\|false\|null given\.$#'
+			identifier: argument.type
+			count: 3
+			path: plugin/post-mirror/includes/admin.php
+
+		-
+			message: '#^Casting to int something that''s already int\.$#'
+			identifier: cast.useless
+			count: 2
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Casting to int something that''s already int\<0, max\>\.$#'
+			identifier: cast.useless
+			count: 5
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Casting to string something that''s already string\.$#'
+			identifier: cast.useless
+			count: 4
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_fetch_post\(\)" is 50, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_reconcile\(\)" is 53, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_fetch_post\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_fetch_post\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_is_requested\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_is_requested\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_parse_fetch_input\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_parse_fetch_input\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_reconcile\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_report\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_request_post\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Function pmir_request_post\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Only booleans are allowed in &&, list\<array\<string, int\<0, max\>\|string\>\> given on the right side\.$#'
+			identifier: booleanAnd.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Only booleans are allowed in &&, list\<array\<string, int\|string\>\> given on the right side\.$#'
+			identifier: booleanAnd.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Only booleans are allowed in an if condition, WP_Post\|null given\.$#'
+			identifier: if.condNotBoolean
+			count: 3
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Only booleans are allowed in an if condition, int\|false given\.$#'
+			identifier: if.condNotBoolean
+			count: 4
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Only booleans are allowed in \|\|, int\|false given on the right side\.$#'
+			identifier: booleanOr.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/commands.php
+
+		-
+			message: '#^Casting to int something that''s already int\<\-299, \-1\>\|int\<1, max\>\.$#'
+			identifier: cast.useless
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Casting to int something that''s already int\<min, \-1\>\|int\<1, max\>\.$#'
+			identifier: cast.useless
+			count: 2
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_debug_information\(\)" is 16, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Construct empty\(\) is not allowed\. Use more strict comparison\.$#'
+			identifier: empty.notAllowed
+			count: 5
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_debug_information\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_debug_information\(\) has parameter \$info with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_author\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_category\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_cron\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_last_contact\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_organization\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_result\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_result\(\) has parameter \$actions with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_result\(\) has parameter \$description with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_result\(\) has parameter \$label with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_result\(\) has parameter \$status with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_result\(\) has parameter \$test with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_settings_action\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_tables\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_tag\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_token\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_health_uploads\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_status_tests\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Function pmir_site_status_tests\(\) has parameter \$tests with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, WP_User\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Only booleans are allowed in a ternary operator condition, WP_User\|false given\.$#'
+			identifier: ternary.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Only booleans are allowed in a ternary operator condition, array\<string, int\> given\.$#'
+			identifier: ternary.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Only booleans are allowed in a ternary operator condition, int\|false given\.$#'
+			identifier: ternary.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Only booleans are allowed in an if condition, list\<string\> given\.$#'
+			identifier: if.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/doctor.php
+
+		-
+			message: '#^Casting to int something that''s already int\<0, 65535\>\.$#'
+			identifier: cast.useless
+			count: 2
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Casting to string something that''s already string\.$#'
+			identifier: cast.useless
+			count: 6
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_extract_links\(\)" is 18, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_interstitial_target\(\)" is 44, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_page_headline\(\)" is 64, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_resolve_url\(\)" is 54, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Construct empty\(\) is not allowed\. Use more strict comparison\.$#'
+			identifier: empty.notAllowed
+			count: 8
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_clean_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_clean_url\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_decode_body\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_decode_body\(\) has parameter \$body with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_decode_body\(\) has parameter \$content_type with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_extract_links\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_extract_links\(\) has parameter \$commentary with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_extract_links\(\) has parameter \$omit_trailing_people with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_fetch_html\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_fetch_html\(\) has parameter \$timeout with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_fetch_html\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_http_get_public\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_http_get_public\(\) has parameter \$accept_html with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_http_get_public\(\) has parameter \$limit with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_http_get_public\(\) has parameter \$redirection with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_http_get_public\(\) has parameter \$timeout with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_http_get_public\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_interstitial_js_target\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_interstitial_js_target\(\) has parameter \$body with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_interstitial_target\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_interstitial_target\(\) has parameter \$html with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_is_error_page_title\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_is_error_page_title\(\) has parameter \$title with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_is_shortened_link\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_is_shortened_link\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_normalize_space\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_normalize_space\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_page_headline\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_page_headline\(\) has parameter \$html with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_redirect_fetch\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_redirect_fetch\(\) has parameter \$timeout with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_redirect_fetch\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_remote_header\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_remote_header\(\) has parameter \$name with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_remote_header\(\) has parameter \$response with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_link\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_link\(\) has parameter \$deadline with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_link\(\) has parameter \$fetch with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_link\(\) has parameter \$page_fetch with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_link\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_url\(\) has parameter \$deadline with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_url\(\) has parameter \$fetch with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_resolve_url\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_response_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_response_url\(\) has parameter \$fallback with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_response_url\(\) has parameter \$response with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_valid_fetch_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Function pmir_valid_fetch_url\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Only booleans are allowed in &&, int\|false given on the right side\.$#'
+			identifier: booleanAnd.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, list\<string\> given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Only booleans are allowed in an if condition, int\|false given\.$#'
+			identifier: if.condNotBoolean
+			count: 3
+			path: plugin/post-mirror/includes/links.php
+
+		-
+			message: '#^Casting to string something that''s already string\.$#'
+			identifier: cast.useless
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Function pmir_list_table_for\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Function pmir_list_table_for\(\) has parameter \$which with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Function pmir_list_view_counts\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Function pmir_report_view_counts\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:checkbox\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:checkbox\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:item_urn\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:item_urn\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:like_placeholder\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:like_placeholder\(\) has parameter \$search with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:lists_views\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:lists_views\(\) has parameter \$current with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:pagination_args\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:pagination_args\(\) has parameter \$total with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:paging_args\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:pmir_plural\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:report_views\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:report_views\(\) has parameter \$current with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:set_column_headers\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:view_link\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:view_link\(\) has parameter \$count with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:view_link\(\) has parameter \$current with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:view_link\(\) has parameter \$key with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:view_link\(\) has parameter \$label with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_List_Table\:\:view_link\(\) has parameter \$page with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_attempts\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_attempts\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_cb\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_cb\(\) has parameter \$item with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_error\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_error\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_state\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_state\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_urn\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:column_urn\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:no_items\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Problems_Table\:\:prepare_items\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reasons_Table\:\:__construct\(\) has parameter \$outcome with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reasons_Table\:\:column_count\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reasons_Table\:\:column_count\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reasons_Table\:\:column_reason\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reasons_Table\:\:column_reason\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reasons_Table\:\:no_items\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reasons_Table\:\:prepare_items\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:__construct\(\) has parameter \$counts with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:__construct\(\) has parameter \$kind with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:__construct\(\) has parameter \$rows with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:column_cb\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:column_cb\(\) has parameter \$item with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:column_urn\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:column_urn\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:column_wordpress_source\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:column_wordpress_source\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:column_wp_id\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:column_wp_id\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:no_items\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Reconcile_Table\:\:prepare_items\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:__construct\(\) has parameter \$outcome with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:__construct\(\) has parameter \$reasons with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_cb\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_cb\(\) has parameter \$item with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_first_seen\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_first_seen\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_last_seen\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_last_seen\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_reason\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_reason\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_seen\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_seen\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_urn\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:column_urn\(\) has parameter \$item with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:no_items\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Method Pmir_Seen_Table\:\:prepare_items\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Property Pmir_List_Table\:\:\$per_page has no type specified\.$#'
+			identifier: missingType.property
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Property Pmir_Reasons_Table\:\:\$outcome has no type specified\.$#'
+			identifier: missingType.property
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Property Pmir_Reconcile_Table\:\:\$counts has no type specified\.$#'
+			identifier: missingType.property
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Property Pmir_Reconcile_Table\:\:\$kind has no type specified\.$#'
+			identifier: missingType.property
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Property Pmir_Reconcile_Table\:\:\$rows has no type specified\.$#'
+			identifier: missingType.property
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Property Pmir_Seen_Table\:\:\$outcome has no type specified\.$#'
+			identifier: missingType.property
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Property Pmir_Seen_Table\:\:\$reasons has no type specified\.$#'
+			identifier: missingType.property
+			count: 1
+			path: plugin/post-mirror/includes/lists.php
+
+		-
+			message: '#^Casting to int something that''s already int\.$#'
+			identifier: cast.useless
+			count: 2
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Casting to string something that''s already string\.$#'
+			identifier: cast.useless
+			count: 2
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_defer_transient_image\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_defer_transient_image\(\) has parameter \$now with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_defer_transient_image\(\) has parameter \$status with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_defer_transient_image\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_find_media\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_find_media\(\) has parameter \$image_urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_find_media\(\) has parameter \$post_urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_image_expiry\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_image_expiry\(\) has parameter \$now with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_image_expiry\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_image_status_text\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_image_status_text\(\) has parameter \$status with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_import_image\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_import_image\(\) has parameter \$image with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_media_title\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_media_title\(\) has parameter \$image_urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_media_title\(\) has parameter \$position with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_media_title\(\) has parameter \$post_urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_pending_slug\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_pending_slug\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_post_slug\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_post_slug\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_transient_image_status\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_transient_image_status\(\) has parameter \$status with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_valid_download_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Function pmir_valid_download_url\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Only booleans are allowed in &&, array\<string, int\|string\>\|false given on the left side\.$#'
+			identifier: booleanAnd.leftNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Only booleans are allowed in &&, int\|false given on the right side\.$#'
+			identifier: booleanAnd.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, array\<mixed\> given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 4
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, list\<int\> given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, string\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, string\|null given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/media.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_parse_post\(\)" is 50, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Function pmir_parse_post\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Function pmir_parse_post\(\) has parameter \$organization with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Function pmir_parse_post\(\) has parameter \$raw with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Function pmir_skip_reason\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Function pmir_skip_reason\(\) has parameter \$organization with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Function pmir_skip_reason\(\) has parameter \$raw with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Only booleans are allowed in &&, int\|false given on the right side\.$#'
+			identifier: booleanAnd.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/model.php
+
+		-
+			message: '#^Casting to int something that''s already int\<0, max\>\.$#'
+			identifier: cast.useless
+			count: 3
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Casting to int something that''s already int\<1, max\>\.$#'
+			identifier: cast.useless
+			count: 2
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_create_post\(\)" is 23, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_find_post\(\)" is 27, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_save_post\(\)" is 28, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_create_post\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_create_post\(\) has parameter \$job with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_find_post\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_find_post\(\) has parameter \$slug with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_find_post\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has parameter \$author with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has parameter \$category with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has parameter \$content with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has parameter \$date_gmt with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has parameter \$featured with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has parameter \$tag with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has parameter \$title with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_save_post\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in &&, int given on the left side\.$#'
+			identifier: booleanAnd.leftNotBoolean
+			count: 3
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in &&, int\|false given on the right side\.$#'
+			identifier: booleanAnd.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, WP_Post\|null given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, WP_User\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, array\<string, string\>\|null given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 4
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, list\<int\<0, max\>\> given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, string given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, string\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, string\|null given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Only booleans are allowed in an if condition, int given\.$#'
+			identifier: if.condNotBoolean
+			count: 3
+			path: plugin/post-mirror/includes/post.php
+
+		-
+			message: '#^Function pmir_cron_on_shutdown\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_health\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_iso_time\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_iso_time\(\) has parameter \$timestamp with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_mark_ready_if_done\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_mark_ready_if_done\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_next_job\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_record_seen\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_record_seen\(\) has parameter \$entries with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_record_seen\(\) has parameter \$now with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_record_seen\(\) has parameter \$outcome with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_resolve_next_link\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_resolve_next_link\(\) has parameter \$job with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_run_inline_work\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_schedule_work\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_step\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_step\(\) has parameter \$job with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Function pmir_work\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, list given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Parameter \#1 \$string of function mb_substr expects string, string\|null given\.$#'
+			identifier: argument.type
+			count: 2
+			path: plugin/post-mirror/includes/queue.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_line_links\(\)" is 18, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_paragraph_blocks\(\)" is 20, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_post_title\(\)" is 18, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_render_tokens\(\)" is 25, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_youtube_video_url\(\)" is 16, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Construct empty\(\) is not allowed\. Use more strict comparison\.$#'
+			identifier: empty.notAllowed
+			count: 2
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_boundary_trim\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_boundary_trim\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_default_link_resolver\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_default_link_resolver\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_image_block\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_image_block\(\) has parameter \$alt with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_image_block\(\) has parameter \$attachment with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_line_end_at\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_line_end_at\(\) has parameter \$html with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_line_end_at\(\) has parameter \$offset with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_line_links\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_line_links\(\) has parameter \$line with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_linkedin_post_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_linkedin_post_url\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_linkify\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_linkify\(\) has parameter \$anchors with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_linkify\(\) has parameter \$line with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_linkify\(\) has parameter \$resolver with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_paragraph_block\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_paragraph_block\(\) has parameter \$html with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_paragraph_blocks\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_paragraph_blocks\(\) has parameter \$resolver with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_paragraph_blocks\(\) has parameter \$tokens with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_post_title\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_post_title\(\) has parameter \$paragraphs with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_post_title\(\) has parameter \$prefix with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_post\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_post\(\) has parameter \$attachments with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_post\(\) has parameter \$omit_trailing_people with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_post\(\) has parameter \$post with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_post\(\) has parameter \$resolver with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_tokens\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_tokens\(\) has parameter \$anchors with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_tokens\(\) has parameter \$resolver with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_render_tokens\(\) has parameter \$tokens with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_reshare_note\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_reshare_note\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_serialize_block\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_serialize_block\(\) has parameter \$attrs with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_serialize_block\(\) has parameter \$inner with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_serialize_block\(\) has parameter \$name with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_youtube_embed_block\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_youtube_embed_block\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_youtube_video_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Function pmir_youtube_video_url\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Only booleans are allowed in &&, int\|false given on the left side\.$#'
+			identifier: booleanAnd.leftNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 2
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, list\<mixed\> given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Only booleans are allowed in an elseif condition, int\|false given\.$#'
+			identifier: elseif.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Only booleans are allowed in \|\|, int\|false given on the right side\.$#'
+			identifier: booleanOr.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Parameter \#1 \$value of function count expects array\|Countable, list\<string\>\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Parameter \#3 \$subject of function preg_replace expects array\<float\|int\|string\>\|string, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: plugin/post-mirror/includes/render.php
+
+		-
+			message: '#^Casting to string something that''s already string\.$#'
+			identifier: cast.useless
+			count: 3
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_prepare_request\(\)" is 124, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_rest_validation_response\(\)" is 24, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_supply_images_request\(\)" is 35, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Cognitive complexity for "pmir_validate_prepare_route\(\)" is 21, keep it under 15$#'
+			identifier: complexity.functionLike
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Construct empty\(\) is not allowed\. Use more strict comparison\.$#'
+			identifier: empty.notAllowed
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_authorized\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_authorized\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_bad_request\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_bad_request\(\) has parameter \$message with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_busy_or_internal\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_busy_or_internal\(\) has parameter \$wpdb with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_count_unavailable_image\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_count_unavailable_image\(\) has parameter \$status with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_count_unavailable_image\(\) has parameter \$urn with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_decode_json_body\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_decode_json_body\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_error_status\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_error_status\(\) has parameter \$error with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_image_batches\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_image_batches\(\) has parameter \$urns with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_optional_json_map\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_optional_json_map\(\) has parameter \$body with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_optional_json_map\(\) has parameter \$name with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_passthrough\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_passthrough\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_prepare_request\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_prepare_request\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_register_routes\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_request_batches\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_request_batches\(\) has parameter \$urns with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_rest_pre_dispatch\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_rest_pre_dispatch\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_rest_pre_dispatch\(\) has parameter \$result with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_rest_pre_dispatch\(\) has parameter \$server with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_rest_validation_response\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_rest_validation_response\(\) has parameter \$handler with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_rest_validation_response\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_rest_validation_response\(\) has parameter \$response with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_route_images\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_route_images\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_route_prepare\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_route_prepare\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_route_status\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_status_code_text\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_status_code_text\(\) has parameter \$status with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_status_text\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_status_text\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_supply_images_request\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_supply_images_request\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_valid_optional_json_map\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_valid_optional_json_map\(\) has parameter \$name with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_valid_optional_json_map\(\) has parameter \$object with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_validate_images_route\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_validate_images_route\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_validate_prepare_route\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_validate_prepare_route\(\) has parameter \$request with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Only booleans are allowed in &&, int\|false given on the right side\.$#'
+			identifier: booleanAnd.rightNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Only booleans are allowed in a ternary operator condition, mixed given\.$#'
+			identifier: ternary.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Only booleans are allowed in an elseif condition, int\|false given\.$#'
+			identifier: elseif.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Only booleans are allowed in an if condition, int\|false given\.$#'
+			identifier: if.condNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Parameter \#1 \$message of function wp_verify_fast_hash expects string, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Parameter \#2 \$data of function hash expects string, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Parameter \#2 \$status of class WP_REST_Response constructor expects int\<100, 599\>, int\<1, max\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Short ternary operator is not allowed\. Use null coalesce operator if applicable or consider using long ternary\.$#'
+			identifier: ternary.shortNotAllowed
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Variable property access on mixed\.$#'
+			identifier: property.dynamicName
+			count: 1
+			path: plugin/post-mirror/includes/rest.php
+
+		-
+			message: '#^Function pmir_install_schema\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/schema.php
+
+		-
+			message: '#^Function pmir_maybe_upgrade_schema\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/schema.php
+
+		-
+			message: '#^Function pmir_table\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/schema.php
+
+		-
+			message: '#^Function pmir_table\(\) has parameter \$name with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/schema.php
+
+		-
+			message: '#^Function pmir_html_inline\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_html_inline\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_html_text\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_html_text\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_html_url\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_html_url\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_little_tokens\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_little_tokens\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_parse_little\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_parse_little\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_person_tag_list\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_person_tag_list\(\) has parameter \$tokens with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_rtrim\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_rtrim\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_split_commentary\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_split_commentary\(\) has parameter \$commentary with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_split_commentary\(\) has parameter \$omit_trailing_people with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_trim\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_trim\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_unescape_little\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_unescape_little\(\) has parameter \$value with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_url_pattern\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_visible_text\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Function pmir_visible_text\(\) has parameter \$commentary with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Only booleans are allowed in &&, list given on the left side\.$#'
+			identifier: booleanAnd.leftNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Parameter \#1 \$string of function strlen expects string, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: plugin/post-mirror/includes/text.php
+
+		-
+			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
+			identifier: booleanNot.exprNotBoolean
+			count: 1
+			path: plugin/post-mirror/post-mirror.php
