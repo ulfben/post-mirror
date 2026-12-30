@@ -562,10 +562,11 @@ $expected_tests = [
     'pmir_uploads' => 'pmir_site_health_uploads',
     'pmir_tables' => 'pmir_site_health_tables',
     'pmir_links' => 'pmir_site_health_links',
+    'pmir_https' => 'pmir_site_health_https',
     'pmir_cron' => 'pmir_site_health_cron',
     'pmir_last_contact' => 'pmir_site_health_last_contact',
 ];
-pmir_check_same(count($tests['direct']), 10, 'Site Health registers ten Post Mirror tests');
+pmir_check_same(count($tests['direct']), 11, 'Site Health registers eleven Post Mirror tests');
 foreach ($expected_tests as $key => $callback) {
     pmir_check(isset($tests['direct'][$key]['test']) && $tests['direct'][$key]['test'] === $callback, "Site Health registers $key");
     pmir_check($tests['direct'][$key]['label'] !== '', "Site Health labels $key");
@@ -690,6 +691,21 @@ if ($links_can) {
     $links_off = pmir_test_health_status('pmir_site_health_links');
 }
 pmir_check(strpos($links_off['description'], 'Update WordPress') !== false, 'the link lookup recommendation says an update turns lookups on');
+
+pmir_check(function_exists('pmir_site_needs_https') && function_exists('pmir_https_warning'), 'Site Health has an HTTPS test');
+pmir_check(pmir_site_needs_https(), 'the lab site over HTTP needs HTTPS');
+$https_warning = pmir_test_health_status('pmir_site_health_https');
+pmir_check_same($https_warning['status'], 'recommended', 'an HTTP site recommends HTTPS');
+pmir_check(
+    strpos($https_warning['description'], 'Make token can be read on the way') !== false
+    && strpos($https_warning['description'], 'Switch the site to HTTPS') !== false,
+    'the HTTPS warning explains the exposed Make token and the fix',
+);
+$saved_home = get_option('home');
+update_option('home', 'https://example.test', false);
+pmir_check(!pmir_site_needs_https(), 'an HTTPS site needs no HTTPS warning');
+pmir_check_same(pmir_test_health_status('pmir_site_health_https')['status'], 'good', 'an HTTPS site is good');
+update_option('home', $saved_home, false);
 
 pmir_check_same(pmir_test_health_status('pmir_site_health_cron')['status'], 'good', 'WP-Cron is good when scheduled');
 wp_clear_scheduled_hook('pmir_tick');

@@ -58,6 +58,15 @@ def main():
             'wp_schedule_event(time() + 60, "pmir_minute", "pmir_tick"); echo json_encode(true);'
         )
 
+    local = php_json(
+        'define("WP_ENVIRONMENT_TYPE", "local"); require "/var/www/html/wp-load.php"; '
+        '$saved = get_option("home"); update_option("home", "http://example.test", false); '
+        '$result = ["needs" => pmir_site_needs_https(), "test" => pmir_site_health_https()]; '
+        'update_option("home", $saved, false); echo json_encode($result);'
+    )
+    assert local["needs"] is False, local
+    assert local["test"]["status"] == "good" and local["test"]["test"] == "pmir_https", local
+
     print(f"PASS commands ({summary['checks']} checks + system-cron states)")
 
 

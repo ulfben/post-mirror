@@ -54,6 +54,10 @@ function pmir_site_status_tests(mixed $tests): array
         'label' => __('Post Mirror: link lookups', 'post-mirror'),
         'test' => 'pmir_site_health_links',
     ];
+    $tests['direct']['pmir_https'] = [
+        'label' => __('Post Mirror: HTTPS', 'post-mirror'),
+        'test' => 'pmir_site_health_https',
+    ];
     $tests['direct']['pmir_cron'] = [
         'label' => __('Post Mirror: WP-Cron running', 'post-mirror'),
         'test' => 'pmir_site_health_cron',
@@ -95,6 +99,19 @@ function pmir_site_health_settings_action(): string
         esc_url(pmir_admin_url()),
         esc_html__('Open Post Mirror settings', 'post-mirror'),
     );
+}
+
+/** Whether the site is served over HTTP outside local development. */
+function pmir_site_needs_https(): bool
+{
+    $home = (string) get_option('home');
+    return stripos($home, 'http://') === 0 && wp_get_environment_type() !== 'local';
+}
+
+/** The HTTPS warning shared by Site Health and the settings page. */
+function pmir_https_warning(): string
+{
+    return __('The site address uses HTTP, so the Make token can be read on the way. Switch the site to HTTPS.', 'post-mirror');
 }
 
 /** @return array<string, mixed> */
@@ -347,6 +364,37 @@ function pmir_site_health_links(): array
         __('Shortened LinkedIn links are expanded and page titles are looked up through WordPress, which refuses internal addresses.', 'post-mirror'),
         [],
         'pmir_links',
+    );
+}
+
+/** @return array<string, mixed> */
+function pmir_site_health_https(): array
+{
+    $is_http = stripos((string) get_option('home'), 'http://') === 0;
+    if (pmir_site_needs_https()) {
+        return pmir_site_health_result(
+            __('The site uses HTTP', 'post-mirror'),
+            'recommended',
+            pmir_https_warning(),
+            [],
+            'pmir_https',
+        );
+    }
+    if ($is_http && wp_get_environment_type() === 'local') {
+        return pmir_site_health_result(
+            __('The site is a local development site', 'post-mirror'),
+            'good',
+            __('Local development sites do not get the HTTPS warning.', 'post-mirror'),
+            [],
+            'pmir_https',
+        );
+    }
+    return pmir_site_health_result(
+        __('The site uses HTTPS', 'post-mirror'),
+        'good',
+        __('Make\'s requests arrive over HTTPS, so the Make token is encrypted on the way.', 'post-mirror'),
+        [],
+        'pmir_https',
     );
 }
 

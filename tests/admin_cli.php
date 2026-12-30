@@ -420,6 +420,22 @@ pmir_check(strpos($page, 'pmir_new_token_nonce') !== false, 'the token form has 
 pmir_check(strpos($page, 'page=post-mirror-lists') !== false, 'the status page links to the lists');
 pmir_check(strpos($page, '/post-mirror/v1/prepare') !== false, 'the page shows the Make prepare address');
 pmir_check(strpos($page, '/post-mirror/v1/images') !== false, 'the page shows the Make images address');
+pmir_check(pmir_site_needs_https(), 'the lab site over HTTP needs the HTTPS warning');
+pmir_check(
+    strpos($page, 'Make token can be read on the way') !== false
+    && strpos($page, 'Switch the site to HTTPS') !== false,
+    'the settings page warns that HTTP exposes the Make token',
+);
+$saved_home = get_option('home');
+try {
+    update_option('home', 'https://example.test', false);
+    ob_start();
+    pmir_render_settings_page();
+    $https_page = ob_get_clean();
+    pmir_check(strpos($https_page, 'Make token can be read on the way') === false, 'the settings page hides the HTTPS warning on an HTTPS site');
+} finally {
+    update_option('home', $saved_home, false);
+}
 
 // The lists page escapes output, carries nonces on row links and links to LinkedIn.
 $_GET = ['view' => 'problems'];

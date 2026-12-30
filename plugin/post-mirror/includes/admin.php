@@ -361,6 +361,13 @@ function pmir_render_settings_page(mixed $new_token = ''): void
     <div class="wrap">
         <h1><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></h1>
 
+        <?php if (pmir_site_needs_https()) : ?>
+            <div class="notice notice-warning">
+                <p><strong><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></strong></p>
+                <p><?php echo esc_html(pmir_https_warning()); ?></p>
+            </div>
+        <?php endif; ?>
+
         <?php if ($health['messages'] !== []) : ?>
             <div class="notice notice-error">
                 <p><strong><?php echo esc_html__('Post Mirror needs attention', 'post-mirror'); ?></strong></p>
