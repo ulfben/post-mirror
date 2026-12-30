@@ -7,6 +7,7 @@ small saved steps: download one image, resolve one link, or create the post.
 ## Requirements
 
 - WordPress 6.9 or newer, with PHP 8.1 or newer.
+- Single-site WordPress installations. Multisite is not supported.
 - No extra PHP extensions or Composer dependencies beyond WordPress's own
   requirements.
 
@@ -53,8 +54,10 @@ Retry in wp-admin only schedule the work and return without waiting. A
 `pmir_tick` WP-Cron event runs every minute as a final safety net, and with
 `DISABLE_WP_CRON` a system cron can run `wp-cron.php` instead. If posts are
 ready for more than 15 minutes with no worker run, a post has failed, or a post
-is blocked, an administrator notice appears in wp-admin and `/status` reports
-the same health information.
+is blocked, a pending post has not moved for 48 hours, or Make has not contacted
+the site for 48 hours while posts wait, an administrator notice appears in
+wp-admin and `/status` reports the same health information and what each post
+waits for.
 
 ### Make requests
 
@@ -115,11 +118,15 @@ one step and creates no duplicate.
 - **Report** counts every post seen and shows one of three views at a time,
   also chosen with views and counts: rejected reasons, skipped reasons and
   skipped reshares.
-- **Site Health** (`Tools > Site Health`) adds ten Post Mirror tests:
+- **Site Health** (`Tools > Site Health`) adds eleven Post Mirror tests:
   organisation, author, category, tag, Make token, uploads directory, queue
-  tables, link lookups, WP-Cron and the last contact from Make. WordPress's
-  own loopback test covers reaching the site. Site Health's debug information
-  section shows the same Post Mirror facts without the token or its hash.
+  tables, link lookups, HTTPS, WP-Cron and the last contact from Make.
+  WordPress's own loopback test covers reaching the site. Site Health's debug
+  information section shows the same Post Mirror facts without the token or
+  its hash. If the site address uses HTTP outside local development, Site
+  Health and the settings page warn that the Make token can be read on the way
+  and to switch to HTTPS; requests are still accepted because reverse proxies
+  often terminate HTTPS in front of an HTTP WordPress address.
 
 All pages and actions require `manage_options`, and every form and bulk action
 uses a nonce.
@@ -159,15 +166,18 @@ Each link lookup is saved as its own worker step, so a slow page cannot use up
 a request. A lookup that fails to resolve keeps the shortened link; when the
 destination page answers 403, takes too long or is not HTML, the destination
 address becomes the link text. A link lookup never fails the import. Every
-request goes through `wp_safe_remote_get()`, which refuses
-private, loopback and link-local addresses, including after each redirect;
-only `http`/`https` addresses on the default port without credentials are
-passed to it. Requests are limited to 5 seconds each, 30 seconds of lookup time
-per post (waiting between steps does not count, while a lookup stopped by a
-killed worker charges its timeout), 256,000 bytes for redirect and interstitial
-reads, and 512,000 bytes for HTML pages. WordPress follows up to five redirects
-per request; the plugin keeps its own steps for `lnkd.in` and LinkedIn's
-`/safety/go` interstitial pages.
+request goes through `wp_safe_remote_get()` when WordPress can tell public
+addresses from internal ones; it refuses private, loopback and link-local
+addresses, including after each redirect, and only `http`/`https` addresses on
+the default port without credentials are passed to it. On WordPress versions
+that cannot make that check, link lookups are off: shortened links keep their
+written form and page titles are not fetched, and Site Health says an update
+turns lookups on. Requests are limited to 5 seconds each, 30 seconds of lookup
+time per post (waiting between steps does not count, while a lookup stopped by
+a killed worker charges its timeout), 256,000 bytes for redirect and
+interstitial reads, and 512,000 bytes for HTML pages. WordPress follows up to
+five redirects per request; the plugin keeps its own steps for `lnkd.in` and
+LinkedIn's `/safety/go` interstitial pages.
 
 ### Reshares and skipped posts
 
@@ -223,6 +233,10 @@ one. Only a draft the importer can prove it started is changed; everything
 else is left alone. A finished post is recognised before any image or link is
 fetched, so importing it again creates no new attachments. A configured
 category or tag that no longer exists is reported as an error with a reason.
+An image upload or draft left half-saved by a killed request is recognised on
+retry by its unique attachment title or placeholder slug; missing metadata and
+image sizes are filled in and the existing row is finished instead of making a
+duplicate.
 
 ## Uninstall
 
