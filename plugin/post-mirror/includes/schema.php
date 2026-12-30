@@ -41,7 +41,7 @@ function pmir_db_check_read(wpdb $wpdb): void
 function pmir_db_write(string $sql): int
 {
     global $wpdb;
-    $result = $wpdb->query($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed transaction keyword.
+    $result = $wpdb->query($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed transaction keyword.
     if ($result === false) {
         throw pmir_db_exception($wpdb);
     }
@@ -124,7 +124,7 @@ function pmir_db_rollback(): void
 function pmir_db_var(string $sql): mixed
 {
     global $wpdb;
-    $value = $wpdb->get_var($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed query.
+    $value = $wpdb->get_var($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
     pmir_db_check_read($wpdb);
     return $value;
 }
@@ -133,7 +133,7 @@ function pmir_db_var(string $sql): mixed
 function pmir_db_row(string $sql): ?stdClass
 {
     global $wpdb;
-    $row = $wpdb->get_row($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed query.
+    $row = $wpdb->get_row($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
     pmir_db_check_read($wpdb);
     return $row instanceof stdClass ? $row : null;
 }
@@ -142,7 +142,7 @@ function pmir_db_row(string $sql): ?stdClass
 function pmir_db_col(string $sql): array
 {
     global $wpdb;
-    $rows = $wpdb->get_col($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed query.
+    $rows = $wpdb->get_col($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
     pmir_db_check_read($wpdb);
     return is_array($rows) ? array_values(array_map(static fn(mixed $row): string => (string) $row, $rows)) : [];
 }
@@ -151,7 +151,7 @@ function pmir_db_col(string $sql): array
 function pmir_db_results(string $sql): array
 {
     global $wpdb;
-    $rows = $wpdb->get_results($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed query.
+    $rows = $wpdb->get_results($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
     pmir_db_check_read($wpdb);
     $objects = [];
     foreach (is_array($rows) ? $rows : [] as $row) {
