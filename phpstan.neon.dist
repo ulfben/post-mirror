@@ -1,11 +1,11 @@
 includes:
-    - phpstan-baseline.neon
     - vendor/szepeviktor/phpstan-wordpress/extension.neon
     - vendor/phpstan/phpstan-strict-rules/rules.neon
     - vendor/tomasvotruba/cognitive-complexity/config/extension.neon
 
 parameters:
     level: 8
+    reportUnmatchedIgnoredErrors: true
     paths:
         - plugin/post-mirror
     cognitive_complexity:
