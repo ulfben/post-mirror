@@ -182,17 +182,14 @@ function pmir_retry_all_form(): void
 function pmir_retry_all_jobs(): int
 {
     global $wpdb;
-    $urns = $wpdb->get_col("SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('failed', 'blocked') ORDER BY urn");
+    $urns = pmir_db_col("SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('failed', 'blocked') ORDER BY urn");
     if ($urns === []) {
         return 0;
     }
-    $updated = $wpdb->query("UPDATE {$wpdb->prefix}pmir_jobs SET state = 'pending', attempts = 0, error = NULL, retry_at = 0 WHERE state IN ('failed', 'blocked')");
-    if ($updated === false) {
-        return 0;
-    }
     foreach ($urns as $urn) {
-        $wpdb->query($wpdb->prepare("UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s", (string) $urn));
+        pmir_db_write($wpdb->prepare("UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s", (string) $urn));
     }
+    pmir_db_write("UPDATE {$wpdb->prefix}pmir_jobs SET state = 'pending', attempts = 0, error = NULL, retry_at = 0 WHERE state IN ('failed', 'blocked')");
     return count($urns);
 }
 

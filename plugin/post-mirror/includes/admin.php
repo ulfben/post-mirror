@@ -271,26 +271,23 @@ function pmir_retry_job(string $urn): bool
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
-    $state = $wpdb->get_var($wpdb->prepare(
+    $state = pmir_db_var($wpdb->prepare(
         "SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s",
         $urn,
     ));
     if (!in_array($state, ['failed', 'blocked'], true)) {
         return false;
     }
-    $updated = $wpdb->update($jobs, [
+    pmir_db_write($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s",
+        $urn,
+    ));
+    pmir_db_update($jobs, [
         'state' => 'pending',
         'attempts' => 0,
         'error' => null,
         'retry_at' => 0,
     ], ['urn' => $urn]);
-    if ($updated === false) {
-        return false;
-    }
-    $wpdb->query($wpdb->prepare(
-        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s",
-        $urn,
-    ));
     return true;
 }
 

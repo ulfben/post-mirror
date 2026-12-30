@@ -17,7 +17,7 @@ function pmir_record_seen(string $outcome, array $entries, int $now): void
 {
     global $wpdb;
     foreach ($entries as $entry) {
-        $wpdb->query($wpdb->prepare(
+        pmir_db_write($wpdb->prepare(
             "INSERT INTO {$wpdb->prefix}pmir_seen_posts (urn, outcome, reason, first_seen, last_seen, seen)
              VALUES (%s, %s, %s, %d, %d, 1)
              ON DUPLICATE KEY UPDATE outcome = VALUES(outcome), reason = VALUES(reason),
@@ -32,25 +32,25 @@ function pmir_record_seen(string $outcome, array $entries, int $now): void
 }
 
 /** Record when a pending job first has all images, links and text in place. */
-function pmir_mark_ready_if_done(mixed $urn): bool
+function pmir_mark_ready_if_done(mixed $urn): void
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
-    $job = $wpdb->get_row($wpdb->prepare(
+    $job = pmir_db_row($wpdb->prepare(
         "SELECT links_ready, ready_at FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s AND state = 'pending'",
         $urn,
     ));
     if ($job === null || (int) $job->links_ready === 0 || (int) $job->ready_at > 0) {
-        return true;
+        return;
     }
-    $waiting = (int) $wpdb->get_var($wpdb->prepare(
+    $waiting = (int) pmir_db_var($wpdb->prepare(
         "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL",
         $urn,
     ));
     if ($waiting > 0) {
-        return true;
+        return;
     }
-    return $wpdb->update($jobs, ['ready_at' => time()], ['urn' => $urn, 'state' => 'pending', 'ready_at' => 0]) !== false;
+    pmir_db_update($jobs, ['ready_at' => time()], ['urn' => $urn, 'state' => 'pending', 'ready_at' => 0]);
 }
 
 function pmir_iso_time(mixed $timestamp): string
@@ -192,7 +192,7 @@ function pmir_run_inline_work(): void
 function pmir_next_job(): ?stdClass
 {
     global $wpdb;
-    return $wpdb->get_row($wpdb->prepare(
+    return pmir_db_row($wpdb->prepare(
         "SELECT * FROM {$wpdb->prefix}pmir_jobs j WHERE j.state = 'pending' AND j.retry_at <= %d AND NOT EXISTS (
             SELECT 1 FROM {$wpdb->prefix}pmir_images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL
               AND (i.url IS NULL OR i.expires <= %d)
@@ -208,27 +208,39 @@ function pmir_work(): void
     ignore_user_abort(true);
     // MySQL drops this lock with the connection, so a killed worker can't hold it.
     $lock = 'pmir_' . md5($wpdb->dbname . $wpdb->prefix);
-    if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock))) {
+    if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== '1') {
         return;
     }
     $started = microtime(true);
     $steps = 0;
     $longest = 0;
-    while (microtime(true) - $started < PMIR_BUDGET && ($job = pmir_next_job()) !== null) {
-        $step_started = microtime(true);
-        pmir_step($job);
-        $steps++;
-        $longest = max($longest, microtime(true) - $step_started);
+    $more = false;
+    try {
+        try {
+            while (microtime(true) - $started < PMIR_BUDGET && ($job = pmir_next_job()) !== null) {
+                $step_started = microtime(true);
+                pmir_step($job);
+                $steps++;
+                $longest = max($longest, microtime(true) - $step_started);
+            }
+        } catch (Throwable $e) {
+            // The queue could not record the step or its failure; let a later round try again.
+        }
+        update_option('pmir_last_run', [
+            'at' => time(),
+            'steps' => $steps,
+            'seconds' => round(microtime(true) - $started, 1),
+            'longest_step' => round($longest, 1),
+            'peak_mb' => round(memory_get_peak_usage(true) / 1048576),
+        ], false);
+        try {
+            $more = pmir_next_job() !== null;
+        } catch (Throwable $e) {
+            $more = false;
+        }
+    } finally {
+        $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     }
-    update_option('pmir_last_run', [
-        'at' => time(),
-        'steps' => $steps,
-        'seconds' => round(microtime(true) - $started, 1),
-        'longest_step' => round($longest, 1),
-        'peak_mb' => round(memory_get_peak_usage(true) / 1048576),
-    ], false);
-    $more = (bool) pmir_next_job();
-    $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     if ($more) {
         pmir_schedule_work();
     }
@@ -249,30 +261,30 @@ function pmir_resolve_next_link(stdClass $job): void
         // A previous worker set the marker and never cleared it, so the lookup
         // was stopped. Charge the time it could have used, up to its timeout.
         $spent_ms += min($link_timeout_ms, max(0, $now_ms - $killed_started_ms));
-        $wpdb->update($jobs, ['links_spent_ms' => $spent_ms, 'links_started_ms' => 0], ['urn' => $job->urn]);
+        pmir_db_update($jobs, ['links_spent_ms' => $spent_ms, 'links_started_ms' => 0], ['urn' => $job->urn]);
     }
     if ($spent_ms >= $budget_ms) {
-        $wpdb->query($wpdb->prepare(
+        pmir_db_write($wpdb->prepare(
             "UPDATE {$wpdb->prefix}pmir_links SET destination = url, label = url, resolved = 1 WHERE post_urn = %s AND resolved = 0",
             $job->urn,
         ));
-        $wpdb->update($jobs, ['links_ready' => 1, 'links_started_ms' => 0], ['urn' => $job->urn]);
+        pmir_db_update($jobs, ['links_ready' => 1, 'links_started_ms' => 0], ['urn' => $job->urn]);
         pmir_mark_ready_if_done($job->urn);
         return;
     }
-    $row = $wpdb->get_row($wpdb->prepare(
+    $row = pmir_db_row($wpdb->prepare(
         "SELECT * FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s AND resolved = 0 ORDER BY position LIMIT 1",
         $job->urn,
     ));
-    if (!$row) {
-        $wpdb->update($jobs, ['links_ready' => 1, 'links_started_ms' => 0], ['urn' => $job->urn]);
+    if ($row === null) {
+        pmir_db_update($jobs, ['links_ready' => 1, 'links_started_ms' => 0], ['urn' => $job->urn]);
         pmir_mark_ready_if_done($job->urn);
         return;
     }
     $remaining_ms = max(1, $budget_ms - $spent_ms);
     $timeout_ms = min($link_timeout_ms, $remaining_ms);
     $started_ms = (int) round(microtime(true) * 1000);
-    $wpdb->update($jobs, ['links_started_ms' => $started_ms], ['urn' => $job->urn]);
+    pmir_db_update($jobs, ['links_started_ms' => $started_ms], ['urn' => $job->urn]);
     try {
         [$destination, $label] = pmir_resolve_link($row->url, null, null, microtime(true) + $timeout_ms / 1000.0);
     } catch (Throwable $e) {
@@ -281,21 +293,21 @@ function pmir_resolve_next_link(stdClass $job): void
     }
     $elapsed_ms = (int) round(microtime(true) * 1000) - $started_ms;
     $spent_ms += max(0, min($timeout_ms, $elapsed_ms));
-    $wpdb->update($links, [
+    pmir_db_update($links, [
         'destination' => (string) $destination,
         'label' => (string) $label,
         'resolved' => 1,
     ], ['post_urn' => $job->urn, 'position' => $row->position]);
-    $wpdb->update($jobs, [
+    pmir_db_update($jobs, [
         'links_spent_ms' => $spent_ms,
         'links_started_ms' => 0,
     ], ['urn' => $job->urn]);
-    $pending = (int) $wpdb->get_var($wpdb->prepare(
+    $pending = (int) pmir_db_var($wpdb->prepare(
         "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s AND resolved = 0",
         $job->urn,
     ));
     if ($pending === 0) {
-        $wpdb->update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
+        pmir_db_update($jobs, ['links_ready' => 1], ['urn' => $job->urn]);
         pmir_mark_ready_if_done($job->urn);
     }
 }
@@ -311,7 +323,7 @@ function pmir_step(stdClass $job): void
     // Count the attempt first: if the host kills this request there is nothing
     // left to report it, and the same step must not be tried forever.
     $last = $attempt >= PMIR_MAX_ATTEMPTS;
-    $wpdb->update($jobs, [
+    pmir_db_update($jobs, [
         'attempts' => $attempt,
         'retry_at' => $last ? 0 : time() + min(60 * 2 ** ($attempt - 1), 3600),
         'state' => $last ? 'failed' : 'pending',
@@ -321,9 +333,9 @@ function pmir_step(stdClass $job): void
     try {
         $found = pmir_find_post((string) $job->urn, pmir_post_slug((string) $job->urn));
         if (!pmir_is_falsy($found['id']) && $found['complete']) {
-            $wpdb->delete($images, ['post_urn' => $job->urn]);
-            $wpdb->delete($links, ['post_urn' => $job->urn]);
-            $wpdb->update($jobs, [
+            pmir_db_delete($images, ['post_urn' => $job->urn]);
+            pmir_db_delete($links, ['post_urn' => $job->urn]);
+            pmir_db_update($jobs, [
                 'state' => 'imported',
                 'wp_id' => (int) $found['id'],
                 'payload' => null,
@@ -333,14 +345,14 @@ function pmir_step(stdClass $job): void
             ], ['urn' => $job->urn]);
             return;
         }
-        $image = $wpdb->get_row($wpdb->prepare(
+        $image = pmir_db_row($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL ORDER BY position LIMIT 1",
             $job->urn,
         ));
         $done = ['attempts' => 0, 'retry_at' => 0, 'error' => null, 'state' => 'pending'];
-        if ($image) {
+        if ($image !== null) {
             $id = pmir_import_image($image);
-            $wpdb->update(
+            pmir_db_update(
                 $images,
                 ['attachment_id' => $id, 'url' => null, 'expires' => null],
                 ['post_urn' => $image->post_urn, 'position' => $image->position],
@@ -350,11 +362,11 @@ function pmir_step(stdClass $job): void
         } else {
             $done = ['state' => 'imported', 'wp_id' => pmir_create_post($job), 'payload' => null] + $done;
         }
-        $wpdb->update($jobs, $done, ['urn' => $job->urn]);
+        pmir_db_update($jobs, $done, ['urn' => $job->urn]);
         pmir_mark_ready_if_done($job->urn);
     } catch (PmirPermanentImportException $e) {
         $message = (string) preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
-        $wpdb->update($jobs, [
+        pmir_db_update($jobs, [
             'attempts' => PMIR_MAX_ATTEMPTS,
             'retry_at' => 0,
             'state' => 'failed',
@@ -365,16 +377,16 @@ function pmir_step(stdClass $job): void
             ),
         ], ['urn' => $job->urn]);
     } catch (Throwable $e) {
-        if ($image) {
+        if ($image !== null && !$e instanceof PmirDatabaseException) {
             // A refused signed address means the rest of the batch is suspect too.
             // Ask Make for fresh addresses for every image still unattempted.
-            $wpdb->query($wpdb->prepare(
+            pmir_db_write($wpdb->prepare(
                 "UPDATE {$wpdb->prefix}pmir_images SET url = NULL, expires = NULL
                  WHERE post_urn = %s AND attachment_id IS NULL",
                 $image->post_urn,
             ));
         }
         $message = (string) preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
-        $wpdb->update($jobs, ['error' => mb_substr($message, 0, 300)], ['urn' => $job->urn]);
+        pmir_db_update($jobs, ['error' => mb_substr($message, 0, 300)], ['urn' => $job->urn]);
     }
 }

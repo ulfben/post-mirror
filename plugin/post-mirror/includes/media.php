@@ -80,7 +80,7 @@ function pmir_defer_transient_image(mixed $urn, mixed $status, int $now): void
     global $wpdb;
     $reason = 'image: ' . $urn . ' is temporarily unavailable (LinkedIn status '
         . pmir_image_status_text($status) . ')';
-    $wpdb->query($wpdb->prepare(
+    pmir_db_write($wpdb->prepare(
         "UPDATE {$wpdb->prefix}pmir_jobs SET
             error = CASE WHEN error IS NULL OR error LIKE %s THEN %s ELSE error END,
             retry_at = GREATEST(retry_at, %d)

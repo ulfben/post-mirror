@@ -8,12 +8,142 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- These helpers run the plugin's own queue writes and deciding reads.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain database error text, never printed as HTML.
+
 const PMIR_SCHEMA_VERSION = 5;
+
+/** A queue write or a deciding read failed at the database. */
+class PmirDatabaseException extends RuntimeException {}
 
 function pmir_table(string $name): string
 {
     global $wpdb;
     return $wpdb->prefix . 'pmir_' . $name;
+}
+
+/** The database error a failed operation left behind, or a generic message when it left none. */
+function pmir_db_exception(wpdb $wpdb): PmirDatabaseException
+{
+    $error = trim((string) $wpdb->last_error);
+    return new PmirDatabaseException($error !== '' ? $error : __('The database did not complete the operation', 'post-mirror'));
+}
+
+/** Throw when the last database call failed, instead of treating its empty result as data. */
+function pmir_db_check_read(wpdb $wpdb): void
+{
+    if (trim((string) $wpdb->last_error) !== '') {
+        throw pmir_db_exception($wpdb);
+    }
+}
+
+/** Run a prepared write statement and throw when the database refuses it. */
+function pmir_db_write(string $sql): int
+{
+    global $wpdb;
+    $result = $wpdb->query($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed transaction keyword.
+    if ($result === false) {
+        throw pmir_db_exception($wpdb);
+    }
+    return (int) $result;
+}
+
+/** @param array<string, mixed> $data */
+function pmir_db_insert(string $table, array $data): int
+{
+    global $wpdb;
+    $result = $wpdb->insert($table, $data);
+    if ($result === false) {
+        throw pmir_db_exception($wpdb);
+    }
+    return (int) $result;
+}
+
+/**
+ * @param array<string, mixed> $data
+ * @param array<string, mixed> $where
+ */
+function pmir_db_update(string $table, array $data, array $where): int
+{
+    global $wpdb;
+    $result = $wpdb->update($table, $data, $where);
+    if ($result === false) {
+        throw pmir_db_exception($wpdb);
+    }
+    return (int) $result;
+}
+
+/** @param array<string, mixed> $where */
+function pmir_db_delete(string $table, array $where): int
+{
+    global $wpdb;
+    $result = $wpdb->delete($table, $where);
+    if ($result === false) {
+        throw pmir_db_exception($wpdb);
+    }
+    return (int) $result;
+}
+
+function pmir_db_begin(): void
+{
+    pmir_db_write('START TRANSACTION');
+}
+
+function pmir_db_commit(): void
+{
+    pmir_db_write('COMMIT');
+}
+
+/** Roll back after a failed transaction without hiding the failure that ended it. */
+function pmir_db_rollback(): void
+{
+    try {
+        pmir_db_write('ROLLBACK');
+    } catch (PmirDatabaseException $ignored) {
+        // The original failure is the one worth reporting.
+    }
+}
+
+/** Read one deciding value; a database error is thrown, not returned as null. */
+function pmir_db_var(string $sql): mixed
+{
+    global $wpdb;
+    $value = $wpdb->get_var($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed query.
+    pmir_db_check_read($wpdb);
+    return $value;
+}
+
+/** Read one deciding row; a database error is thrown, not returned as null. */
+function pmir_db_row(string $sql): ?stdClass
+{
+    global $wpdb;
+    $row = $wpdb->get_row($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed query.
+    pmir_db_check_read($wpdb);
+    return $row instanceof stdClass ? $row : null;
+}
+
+/** @return list<string> */
+function pmir_db_col(string $sql): array
+{
+    global $wpdb;
+    $rows = $wpdb->get_col($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed query.
+    pmir_db_check_read($wpdb);
+    return is_array($rows) ? array_values(array_map(static fn(mixed $row): string => (string) $row, $rows)) : [];
+}
+
+/** @return list<stdClass> */
+function pmir_db_results(string $sql): array
+{
+    global $wpdb;
+    $rows = $wpdb->get_results($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers pass a prepared statement or a fixed query.
+    pmir_db_check_read($wpdb);
+    $objects = [];
+    foreach (is_array($rows) ? $rows : [] as $row) {
+        if ($row instanceof stdClass) {
+            $objects[] = $row;
+        }
+    }
+    return $objects;
 }
 
 function pmir_install_schema(): void
