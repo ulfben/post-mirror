@@ -31,6 +31,8 @@ WordPress for what you can find yourself, and confirm it. Don't guess.
 - **Keep this repository public.** Use synthetic posts, made-up names and
   `example.org`-style addresses in files, commits, issues and pull requests.
   Do not include real posts, names, URNs, hosts or server paths.
+- **Before pushing,** run `bash scripts/check.sh` from the repository root and
+  fix any failures. CI runs the same quick checks.
 
 ## Check each step
 
