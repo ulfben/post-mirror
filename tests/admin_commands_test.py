@@ -544,6 +544,7 @@ echo json_encode(['ok' => true]);
         retry_all_nonce = field(lists_for_retry, "pmir_retry_all_nonce")
         retry_all_referer = html_lib.unescape(field(lists_for_retry, "_wp_http_referer"))
         assert urllib.parse.urljoin(BASE, retry_all_referer).startswith(lists_url), retry_all_referer
+        php("update_option('pmir_last_run', ['sentinel' => 1], false); echo json_encode(1);")
         response = post(
             opener,
             poster,
@@ -556,6 +557,7 @@ echo json_encode(['ok' => true]);
         page = response.read().decode()
         assert response.geturl().startswith(lists_url), response.geturl()
         assert "2 posts were queued for retry." in page
+        assert php("echo json_encode(get_option('pmir_last_run'));") == {"sentinel": 1}
         rows = php(
             "global $wpdb; $out = []; foreach (['urn:li:share:772000001','urn:li:share:772000002'] as $u) {"
             "$out[$u] = $wpdb->get_row($wpdb->prepare("
@@ -589,6 +591,7 @@ echo json_encode(['ok' => true]);
         )
         problems_list = opener.open(lists_url, timeout=20).read().decode()
         problems_nonce = bulk_nonce_for(problems_list, "problems")
+        php("update_option('pmir_last_run', ['sentinel' => 1], false); echo json_encode(1);")
         response = (
             post(
                 opener,
@@ -604,6 +607,7 @@ echo json_encode(['ok' => true]);
             .decode()
         )
         assert "2 posts were queued for retry." in response
+        assert php("echo json_encode(get_option('pmir_last_run'));") == {"sentinel": 1}
         states = php(
             "global $wpdb; echo json_encode($wpdb->get_col('SELECT DISTINCT state FROM ' . pmir_table('jobs') . "
             "\" WHERE urn IN ('urn:li:share:772000020','urn:li:share:772000021')\"));"

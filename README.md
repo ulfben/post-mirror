@@ -46,9 +46,10 @@ and calls WordPress's `spawn_cron()` to start a non-blocking loopback request
 to `wp-cron.php`. When a worker round inside WP-Cron leaves work, it sends one
 non-blocking request to `wp-cron.php` on `shutdown`, after releasing the cron
 lock, so the next round starts without a visitor; this also works with
-`DISABLE_WP_CRON`. Each Prepare or Images request from Make (and each Retry)
-also runs one bounded round inline after saving its data, within the same
-15-second budget, so sites that cannot reach themselves still finish. A
+`DISABLE_WP_CRON`. Each Prepare or Images request from Make also runs one
+bounded round inline after saving its data, within the same 15-second budget,
+so sites that cannot reach themselves still finish. Retry, Retry all and bulk
+Retry in wp-admin only schedule the work and return without waiting. A
 `pmir_tick` WP-Cron event runs every minute as a final safety net, and with
 `DISABLE_WP_CRON` a system cron can run `wp-cron.php` instead. If posts are
 ready for more than 15 minutes with no worker run, a post has failed, or a post

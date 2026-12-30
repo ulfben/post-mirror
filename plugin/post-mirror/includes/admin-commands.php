@@ -229,7 +229,6 @@ function pmir_handle_list_bulk()
         }
         if ($count > 0) {
             pmir_schedule_work();
-            pmir_run_inline_work();
         }
         $message = $count > 0
             ? sprintf(
@@ -299,7 +298,6 @@ function pmir_handle_retry_all()
     $count = pmir_retry_all_jobs();
     if ($count > 0) {
         pmir_schedule_work();
-        pmir_run_inline_work();
     }
     $message = $count > 0
         ? sprintf(

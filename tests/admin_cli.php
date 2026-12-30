@@ -231,7 +231,8 @@ pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:shar
 
 $wpdb->update($jobs, ['state' => 'blocked', 'attempts' => 1, 'error' => 'again'], ['urn' => 'urn:li:share:6502']);
 update_option('pmir_test_no_loopback', 1, false);
-add_filter('pmir_inline_work', '__return_false');
+$saved_last_run = get_option('pmir_last_run', null);
+update_option('pmir_last_run', ['sentinel' => 1], false);
 $list_referer = admin_url('options-general.php?page=post-mirror-lists&view=problems');
 $_SERVER['REQUEST_URI'] = '/wp-admin/admin-post.php';
 $_POST = [
@@ -252,6 +253,12 @@ pmir_check(is_array($flash) && ($flash['kind'] ?? '') === 'success'
     && in_array('The post was queued for retry.', (array) ($flash['messages'] ?? []), true), 'the retry handler stores its result for the list');
 delete_transient('pmir_fetch_results_' . $user_id);
 pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:share:6502'"), 'pending', 'the retry handler resets the job');
+pmir_check_same(get_option('pmir_last_run'), ['sentinel' => 1], 'the retry handler only schedules work');
+if ($saved_last_run === null) {
+    delete_option('pmir_last_run');
+} else {
+    update_option('pmir_last_run', $saved_last_run, false);
+}
 
 $_POST = [
     'urn' => 'urn:li:share:6503',
@@ -283,7 +290,6 @@ try {
 pmir_check($died, 'retry refuses a nonce issued for another post');
 pmir_check_same($wpdb->get_var("SELECT state FROM $jobs WHERE urn = 'urn:li:share:6503'"), 'imported', 'a nonce for another post changes nothing');
 delete_option('pmir_test_no_loopback');
-remove_all_filters('pmir_inline_work');
 
 // Creating a post applies the configured category and tag.
 $import_category = wp_insert_term('Post Mirror Import Category ' . uniqid(), 'category');

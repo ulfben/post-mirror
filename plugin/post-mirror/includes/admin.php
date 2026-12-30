@@ -303,7 +303,7 @@ function pmir_handle_new_token()
     exit;
 }
 
-/** Retry one failed or blocked post and start a worker. */
+/** Retry one failed or blocked post and schedule a worker. */
 function pmir_handle_retry()
 {
     if (!current_user_can('manage_options')) {
@@ -317,7 +317,6 @@ function pmir_handle_retry()
         pmir_redirect_back();
     }
     pmir_schedule_work();
-    pmir_run_inline_work();
     pmir_set_fetch_result('success', [__('The post was queued for retry.', 'post-mirror')]);
     pmir_redirect_back();
 }
