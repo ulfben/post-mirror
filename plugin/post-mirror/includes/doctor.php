@@ -470,7 +470,7 @@ function pmir_site_health_last_contact(): array
             'recommended',
             sprintf(
                 /* translators: 1: date and time, 2: number of posts. */
-                __('The last request from Make arrived %1$s, more than 48 hours ago, and %2$d post(s) are still waiting. Check that Make\'s scenarios are switched on and can reach LinkedIn, or retry the post from Settings > Post Mirror.', 'post-mirror'),
+                __('The last request from Make arrived %1$s, more than 48 hours ago, and %2$d post(s) are still waiting. Check that Make\'s scenarios are switched on and can reach LinkedIn.', 'post-mirror'),
                 pmir_admin_time($last_contact),
                 $pending,
             ),

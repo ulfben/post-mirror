@@ -87,16 +87,32 @@ function pmir_db_delete(string $table, array $where): int
 function pmir_db_begin(): void
 {
     pmir_db_write('START TRANSACTION');
+    pmir_db_allow_reconnect(false);
 }
 
 function pmir_db_commit(): void
 {
     pmir_db_write('COMMIT');
+    pmir_db_allow_reconnect(true);
+}
+
+/**
+ * Whether $wpdb may replace a lost connection. The new one is outside the
+ * transaction, so the rest of a batch would be saved without its beginning.
+ * When it may not, WordPress ends the request with an error instead.
+ */
+function pmir_db_allow_reconnect(bool $allow): void
+{
+    global $wpdb;
+    static $retries = null;
+    $retries ??= $wpdb->reconnect_retries;
+    $wpdb->reconnect_retries = $allow ? $retries : 0;
 }
 
 /** Roll back after a failed transaction without hiding the failure that ended it. */
 function pmir_db_rollback(): void
 {
+    pmir_db_allow_reconnect(true);
     try {
         pmir_db_write('ROLLBACK');
     } catch (PmirDatabaseException $ignored) {
@@ -213,18 +229,19 @@ function pmir_install_schema(): void
         PRIMARY KEY  (urn),
         KEY waiting (requested_at, urn)
     ) $charset;");
-    update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
+    // The version is saved last, so an upgrade that failed is tried again.
+    $filled = $wpdb->query($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}pmir_jobs SET last_progress = %d WHERE last_progress = 0",
+        time(),
+    ));
+    if ($filled !== false) {
+        update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
+    }
 }
 
 function pmir_maybe_upgrade_schema(): void
 {
-    $version = (int) get_option('pmir_schema_version', 0);
-    if ($version < PMIR_SCHEMA_VERSION) {
+    if ((int) get_option('pmir_schema_version', 0) < PMIR_SCHEMA_VERSION) {
         pmir_install_schema();
-        global $wpdb;
-        pmir_db_write($wpdb->prepare(
-            "UPDATE {$wpdb->prefix}pmir_jobs SET last_progress = %d WHERE last_progress = 0",
-            time(),
-        ));
     }
 }

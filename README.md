@@ -52,12 +52,12 @@ bounded round inline after saving its data, within the same round limit,
 so sites that cannot reach themselves still finish. Retry, Retry all and bulk
 Retry in wp-admin only schedule the work and return without waiting. A
 `pmir_tick` WP-Cron event runs every minute as a final safety net, and with
-`DISABLE_WP_CRON` a system cron can run `wp-cron.php` instead. If posts are
-ready for more than 15 minutes with no worker run, a post has failed, or a post
-is blocked, a pending post has not moved for 48 hours, or Make has not contacted
-the site for 48 hours while posts wait, an administrator notice appears in
-wp-admin and `/status` reports the same health information and what each post
-waits for.
+`DISABLE_WP_CRON` a system cron can run `wp-cron.php` instead. An administrator
+notice appears in wp-admin when posts are ready for more than 15 minutes with no
+worker run, when a post has failed or is blocked, and when a pending post has not
+moved for 48 hours, with what it waits for. `/status` reports the same. Site
+Health also says when posts wait and Make has not contacted the site for 48
+hours.
 
 ### Make requests
 
@@ -78,7 +78,7 @@ Prepare and Images require `Content-Type: application/json` (415 otherwise),
 valid JSON (400 otherwise) and a body of at most 4 MB (413 otherwise). They
 refuse malformed request fields with a 400 and a plain explanation.
 
-Work runs in saved steps within a 25-second round, in all. A step starts only
+Work runs in saved steps, in rounds of at most about 25 seconds. A step starts only
 when its longest wait fits in the time left, and the first step of a round
 always starts so a slow site never stops making progress. Image downloads
 time out after at most 20 seconds, never later than the round's end. Every step

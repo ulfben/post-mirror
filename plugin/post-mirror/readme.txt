@@ -66,13 +66,5 @@ terminate HTTPS in front of an HTTP address.
 
 == Changelog ==
 
-= Unreleased =
-* Works on single-site WordPress installations.
-* Keeps link lookups off when WordPress cannot check internal addresses.
-* Fits a worker round inside 25 seconds and reports posts that wait more than
-  48 hours.
-* Recognises an interrupted image upload or draft without making a duplicate.
-* Warns in Site Health and settings when HTTP exposes the Make token.
-
 = 0.1.0 =
 * First version.

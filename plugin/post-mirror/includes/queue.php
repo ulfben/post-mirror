@@ -196,7 +196,7 @@ function pmir_health_waiting_messages(array $waiting): array
     if ($waiting['waiting_images'] > 0) {
         $messages[] = sprintf(
             /* translators: %d: number of posts. */
-            __('%d post(s) have not moved for more than 48 hours because they wait for an image address from Make. Check that Make\'s recovery scenario runs and can reach LinkedIn, or retry the post from Settings > Post Mirror.', 'post-mirror'),
+            __('%d post(s) have not moved for more than 48 hours because they wait for an image address from Make. Check that Make\'s recovery scenario runs and can reach LinkedIn.', 'post-mirror'),
             $waiting['waiting_images'],
         );
     }
@@ -341,6 +341,7 @@ function pmir_work(): void
     $steps = 0;
     $longest = 0;
     $more = false;
+    $failed = false;
     try {
         try {
             while (($job = pmir_next_job()) !== null) {
@@ -353,7 +354,9 @@ function pmir_work(): void
                 $longest = max($longest, microtime(true) - $step_started);
             }
         } catch (Throwable $e) {
-            // The queue could not record the step or its failure; let a later round try again.
+            // The queue could not record the step or its failure. Leave it to the
+            // event that runs every minute, so a broken database isn't tried nonstop.
+            $failed = true;
         }
         update_option('pmir_last_run', [
             'at' => time(),
@@ -363,7 +366,7 @@ function pmir_work(): void
             'peak_mb' => round(memory_get_peak_usage(true) / 1048576),
         ], false);
         try {
-            $more = pmir_next_job() !== null;
+            $more = !$failed && pmir_next_job() !== null;
         } catch (Throwable $e) {
             $more = false;
         }

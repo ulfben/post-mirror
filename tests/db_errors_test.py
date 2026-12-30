@@ -242,9 +242,31 @@ echo json_encode([
         php_eval(CLEANUP)
 
 
+def prepare(*env):
+    options = [part for name in env for part in ("-e", f"{name}=1")]
+    return compose("run", "--rm", "-T", *options, "cli", "wp", "eval-file", "/tests/db_deadlock_cli.php")
+
+
+def test_lost_connection():
+    """A batch whose connection drops halfway saves nothing and is not reported as accepted."""
+    try:
+        php_eval(SETUP)
+        result = prepare("PMIR_DL_KILL")
+        assert '"status":200' not in result.stdout, result.stdout
+        verify_deadlock_rolled_back()
+        result = prepare("PMIR_DL_NO_FILTER")
+        assert result.returncode == 0, result.stderr or result.stdout
+        second = json.loads(result.stdout.strip().splitlines()[-1])
+        assert second["status"] == 200 and second["data"]["accepted"] == 1, second
+        print("PASS lost connection")
+    finally:
+        php_eval(CLEANUP)
+
+
 def main():
     run_unit()
     test_deadlock()
+    test_lost_connection()
 
 
 if __name__ == "__main__":

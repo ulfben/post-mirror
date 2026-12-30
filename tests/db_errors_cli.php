@@ -472,6 +472,7 @@ pmir_check($threw, 'retry throws when the job cannot be reset');
 pmir_check_same((string) $wpdb->get_var("SELECT state FROM " . pmir_table('jobs') . " WHERE urn = 'urn:li:share:8301'"), 'failed', 'a failed job update leaves the job failed');
 pmir_check(pmir_retry_job('urn:li:share:8301'), 'retry succeeds once the database recovers');
 pmir_check_same((int) $wpdb->get_var("SELECT unavailable FROM " . pmir_table('images') . " WHERE post_urn = 'urn:li:share:8301'"), 0, 'retry clears image strikes');
+pmir_check((int) $wpdb->get_var("SELECT last_progress FROM " . pmir_table('jobs') . " WHERE urn = 'urn:li:share:8301'") > time() - 60, 'a retried post is not reported as waiting for days');
 
 pmir_dbt_clean(['urn:li:share:8302', 'urn:li:share:8303']);
 foreach (['urn:li:share:8302' => 'failed', 'urn:li:share:8303' => 'blocked'] as $urn => $state) {
@@ -500,6 +501,7 @@ pmir_check($threw, 'retry all throws when the jobs cannot be reset');
 pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('jobs') . " WHERE state IN ('failed','blocked') AND urn IN ('urn:li:share:8302','urn:li:share:8303')"), 2, 'a failed job update leaves both jobs waiting');
 pmir_check_same(pmir_retry_all_jobs(), 2, 'retry all succeeds once the database recovers');
 pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('jobs') . " WHERE state = 'pending' AND attempts = 0 AND error IS NULL AND urn IN ('urn:li:share:8302','urn:li:share:8303')"), 2, 'retry all resets both jobs');
+pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('jobs') . " WHERE last_progress > " . (time() - 60) . " AND urn IN ('urn:li:share:8302','urn:li:share:8303')"), 2, 'retry all starts the wait again');
 
 pmir_dbt_clean(['urn:li:share:8304']);
 pmir_dbt_break_one('request insert', "/^INSERT IGNORE INTO {$prefix}pmir_requests/");
@@ -703,6 +705,7 @@ pmir_check_same((int) $job->links_ready, 0, 'a failed pending-link count does no
 pmir_dbt_clean_posts(['urn:li:share:8409']);
 $seed_worker('urn:li:share:8409');
 delete_option('pmir_last_run');
+wp_clear_scheduled_hook('pmir_worker');
 pmir_dbt_break_one('read next job', "/^SELECT \\* FROM {$prefix}pmir_jobs j WHERE j\\.state = 'pending'/", 'error');
 pmir_work();
 pmir_dbt_hit('read next job');
@@ -710,6 +713,7 @@ $job = $worker_job('urn:li:share:8409');
 pmir_check_same((int) $job->attempts, 0, 'a failed next-job read runs no step');
 pmir_check_same((int) (get_option('pmir_last_run')['steps'] ?? -1), 0, 'a failed next-job read records zero steps');
 pmir_check($lock_free(), 'a round that cannot read the queue releases the worker lock');
+pmir_check_same(wp_next_scheduled('pmir_worker'), false, 'a round stopped by the database does not start the next one at once');
 
 pmir_dbt_clean_posts($worker_urns);
 foreach (['urn:li:share:8101', 'urn:li:share:8102', 'urn:li:share:8103', 'urn:li:share:8105'] as $urn) {

@@ -189,7 +189,11 @@ function pmir_retry_all_jobs(): int
     foreach ($urns as $urn) {
         pmir_db_write($wpdb->prepare("UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s", (string) $urn));
     }
-    pmir_db_write("UPDATE {$wpdb->prefix}pmir_jobs SET state = 'pending', attempts = 0, error = NULL, retry_at = 0 WHERE state IN ('failed', 'blocked')");
+    pmir_db_write($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}pmir_jobs SET state = 'pending', attempts = 0, error = NULL, retry_at = 0, last_progress = %d
+         WHERE state IN ('failed', 'blocked')",
+        time(),
+    ));
     return count($urns);
 }
 

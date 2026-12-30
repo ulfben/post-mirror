@@ -287,6 +287,7 @@ function pmir_retry_job(string $urn): bool
         'attempts' => 0,
         'error' => null,
         'retry_at' => 0,
+        'last_progress' => time(),
     ], ['urn' => $urn]);
     return true;
 }
