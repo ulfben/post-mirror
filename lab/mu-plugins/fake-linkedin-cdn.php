@@ -1,4 +1,5 @@
 <?php
+
 // Test only: synthetic HTTP and DNS answers for the lab.
 function pmir_test_ip_public($ip)
 {
@@ -120,3 +121,15 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
     }
     return $pre;
 }, 10, 3);
+
+add_action('rest_api_init', function () {
+    register_rest_route('pmir-test/v1', '/config', [
+        'methods' => 'GET',
+        'permission_callback' => '__return_true',
+        'callback' => function () {
+            return rest_ensure_response([
+                'disable_wp_cron' => defined('DISABLE_WP_CRON') && DISABLE_WP_CRON,
+            ]);
+        },
+    ]);
+});

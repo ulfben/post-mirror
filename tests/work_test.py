@@ -82,6 +82,24 @@ def call(path, body=None):
         return error.code, json.load(error)
 
 
+def wait_for_disable_wp_cron(expected, timeout=15):
+    site = os.environ.get("PUBLIC_SITE") or f"http://{ENV['SITE_HOST']}:{ENV['LAB_PORT']}"
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        request = urllib.request.Request(
+            f"{site}/wp-json/pmir-test/v1/config?t={time.time_ns()}",
+            headers={"Cache-Control": "no-cache", "User-Agent": "post-mirror-test"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                if bool(json.load(response).get("disable_wp_cron")) is expected:
+                    return
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            pass
+        time.sleep(0.2)
+    raise AssertionError(f"site did not report DISABLE_WP_CRON={expected} within {timeout}s")
+
+
 CLEANUP = """
 global $wpdb;
 $jobs = pmir_table('jobs');
@@ -238,6 +256,7 @@ def disable_wp_cron():
         echo 1;
         """.replace("__ORG__", json.dumps(ORG))
         )
+        wait_for_disable_wp_cron(True)
         payload = {
             "id": urn,
             "author": ORG,
@@ -287,6 +306,7 @@ def disable_wp_cron():
         echo 1;
         """
         )
+        wait_for_disable_wp_cron(False)
         options = {
             "org": "pmir_organization",
             "no_loopback": "pmir_test_no_loopback",
