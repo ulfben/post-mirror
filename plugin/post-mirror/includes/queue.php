@@ -61,7 +61,7 @@ function pmir_iso_time(mixed $timestamp): string
 /**
  * What an administrator needs to know about stalled or failed work.
  *
- * @return array{ok: bool, failed: int, blocked: int, stalled: int, oldest_ready: string|null, last_run: string|null, messages: list<string>}
+ * @return array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}
  */
 function pmir_health(): array
 {
@@ -90,6 +90,7 @@ function pmir_health(): array
         $last_run_at,
         $last_run_at,
     ));
+    $waiting = pmir_health_waiting($now);
     $messages = [];
     $setup = pmir_setup_message();
     if ($setup !== '') {
@@ -117,15 +118,121 @@ function pmir_health(): array
             pmir_iso_time($oldest_ready),
         );
     }
+    $messages = array_merge($messages, pmir_health_waiting_messages($waiting));
     return [
         'ok' => $messages === [],
         'failed' => $failed,
         'blocked' => $blocked,
         'stalled' => $stalled,
+        'waiting' => $waiting['waiting'],
+        'waiting_images' => $waiting['waiting_images'],
+        'waiting_downloads' => $waiting['waiting_downloads'],
+        'waiting_links' => $waiting['waiting_links'],
+        'waiting_posts' => $waiting['waiting_posts'],
+        'oldest_waiting' => $waiting['oldest_waiting'] > 0 ? pmir_iso_time($waiting['oldest_waiting']) : null,
         'oldest_ready' => $oldest_ready > 0 ? pmir_iso_time($oldest_ready) : null,
         'last_run' => $last_run_at > 0 ? pmir_iso_time($last_run_at) : null,
         'messages' => $messages,
     ];
+}
+
+/**
+ * Count pending posts that have not moved for 48 hours, by what they wait for.
+ *
+ * @return array{waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: int}
+ */
+function pmir_health_waiting(int $now): array
+{
+    global $wpdb;
+    $cutoff = $now - 48 * 60 * 60;
+    $counts = [
+        'waiting' => 0,
+        'waiting_images' => 0,
+        'waiting_downloads' => 0,
+        'waiting_links' => 0,
+        'waiting_posts' => 0,
+        'oldest_waiting' => 0,
+    ];
+    $rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT j.last_progress, j.links_ready,
+            EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i
+                WHERE i.post_urn = j.urn AND i.attachment_id IS NULL AND (i.url IS NULL OR i.expires <= %d)) AS waits_image,
+            EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i
+                WHERE i.post_urn = j.urn AND i.attachment_id IS NULL) AS waits_image_work
+         FROM {$wpdb->prefix}pmir_jobs j
+         WHERE j.state = 'pending' AND j.last_progress <= %d",
+        $now,
+        $cutoff,
+    ));
+    foreach (is_array($rows) ? $rows : [] as $row) {
+        if (!$row instanceof stdClass) {
+            continue;
+        }
+        $progress = (int) $row->last_progress;
+        if ($counts['oldest_waiting'] === 0 || $progress < $counts['oldest_waiting']) {
+            $counts['oldest_waiting'] = $progress;
+        }
+        $counts['waiting']++;
+        if ((int) $row->waits_image === 1) {
+            $counts['waiting_images']++;
+        } elseif ((int) $row->waits_image_work === 1) {
+            $counts['waiting_downloads']++;
+        } elseif ((int) $row->links_ready === 0) {
+            $counts['waiting_links']++;
+        } else {
+            $counts['waiting_posts']++;
+        }
+    }
+    return $counts;
+}
+
+/**
+ * @param array{waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int} $waiting
+ * @return list<string>
+ */
+function pmir_health_waiting_messages(array $waiting): array
+{
+    $messages = [];
+    if ($waiting['waiting_images'] > 0) {
+        $messages[] = sprintf(
+            /* translators: %d: number of posts. */
+            __('%d post(s) have not moved for more than 48 hours because they wait for an image address from Make. Check that Make\'s recovery scenario runs and can reach LinkedIn, or retry the post from Settings > Post Mirror.', 'post-mirror'),
+            $waiting['waiting_images'],
+        );
+    }
+    $worker = $waiting['waiting_downloads'] + $waiting['waiting_links'] + $waiting['waiting_posts'];
+    if ($worker === 0) {
+        return $messages;
+    }
+    $parts = [];
+    if ($waiting['waiting_downloads'] > 0) {
+        $parts[] = sprintf(
+            /* translators: %d: number of posts. */
+            __('%d waiting to download images', 'post-mirror'),
+            $waiting['waiting_downloads'],
+        );
+    }
+    if ($waiting['waiting_links'] > 0) {
+        $parts[] = sprintf(
+            /* translators: %d: number of posts. */
+            __('%d waiting for link lookups', 'post-mirror'),
+            $waiting['waiting_links'],
+        );
+    }
+    if ($waiting['waiting_posts'] > 0) {
+        $parts[] = sprintf(
+            /* translators: %d: number of posts. */
+            __('%d waiting to be created', 'post-mirror'),
+            $waiting['waiting_posts'],
+        );
+    }
+    $messages[] = sprintf(
+        /* translators: 1: number of posts, 2: list of waiting work and counts. */
+        __('%1$d post(s) have not moved for more than 48 hours and wait for the worker: %2$s. Check WP-Cron and the loopback test under Tools > Site Health.', 'post-mirror'),
+        $worker,
+        implode(', ', $parts),
+    );
+    return $messages;
 }
 
 /** Ask WP-Cron for a worker, and let it start a non-blocking request when the site allows it. */
@@ -225,7 +332,7 @@ function pmir_work(): void
     global $wpdb;
     ignore_user_abort(true);
     // MySQL drops this lock with the connection, so a killed worker can't hold it.
-    $lock = 'pmir_' . md5($wpdb->dbname . $wpdb->prefix);
+    $lock = pmir_db_lock_name();
     if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== '1') {
         return;
     }
@@ -266,6 +373,28 @@ function pmir_work(): void
     if ($more) {
         pmir_schedule_work();
     }
+}
+
+/** The named MySQL lock one worker holds while it runs. */
+function pmir_db_lock_name(): string
+{
+    global $wpdb;
+    return 'pmir_' . md5($wpdb->dbname . $wpdb->prefix);
+}
+
+/** Whether this database answers MySQL named-lock calls at all. */
+function pmir_db_lock_available(): bool
+{
+    global $wpdb;
+    $lock = pmir_db_lock_name() . '_probe';
+    $got = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock));
+    if ($got === null || $got === false) {
+        return false;
+    }
+    if ((string) $got === '1') {
+        $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+    }
+    return true;
 }
 
 /** Resolve one saved link step for a post, updating the stored label and destination. */
@@ -368,6 +497,7 @@ function pmir_step(stdClass $job, ?float $deadline = null): void
                 'attempts' => 0,
                 'retry_at' => 0,
                 'error' => null,
+                'last_progress' => time(),
             ], ['urn' => $job->urn]);
             return;
         }
@@ -375,7 +505,7 @@ function pmir_step(stdClass $job, ?float $deadline = null): void
             "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL ORDER BY position LIMIT 1",
             $job->urn,
         ));
-        $done = ['attempts' => 0, 'retry_at' => 0, 'error' => null, 'state' => 'pending'];
+        $done = ['attempts' => 0, 'retry_at' => 0, 'error' => null, 'state' => 'pending', 'last_progress' => time()];
         if ($image !== null) {
             $id = pmir_import_image($image, $deadline);
             pmir_db_update(

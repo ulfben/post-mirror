@@ -385,7 +385,8 @@ $image_payload = static function (): array {
 };
 $images_targets = [
     ['begin images', '/^START TRANSACTION$/'],
-    ['supply image U1', "/^UPDATE {$prefix}pmir_images i JOIN {$prefix}pmir_jobs j .*urn:li:image:U1/"],
+    ['supply image U1', "/^UPDATE {$prefix}pmir_images i SET i\\.url = .*urn:li:image:U1/"],
+    ['record image progress U1', "/^UPDATE {$prefix}pmir_jobs j JOIN {$prefix}pmir_images i .*urn:li:image:U1/"],
     ['count U2 unavailable', "/^UPDATE {$prefix}pmir_images SET unavailable = unavailable \\+ 1 WHERE urn = 'urn:li:image:U2'/"],
     ['block post 8202', "/^UPDATE {$prefix}pmir_jobs SET state = 'blocked'/"],
     ['defer transient U3', "/^UPDATE {$prefix}pmir_jobs SET error = CASE WHEN error IS NULL/"],

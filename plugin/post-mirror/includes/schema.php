@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- These helpers run the plugin's own queue writes and deciding reads.
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain database error text, never printed as HTML.
 
-const PMIR_SCHEMA_VERSION = 5;
+const PMIR_SCHEMA_VERSION = 6;
 
 /** A queue write or a deciding read failed at the database. */
 class PmirDatabaseException extends RuntimeException {}
@@ -167,6 +167,7 @@ function pmir_install_schema(): void
         error text,
         attempts int NOT NULL DEFAULT 0,
         retry_at bigint NOT NULL DEFAULT 0,
+        last_progress bigint NOT NULL DEFAULT 0,
         links_ready tinyint NOT NULL DEFAULT 0,
         links_spent_ms bigint NOT NULL DEFAULT 0,
         links_started_ms bigint NOT NULL DEFAULT 0,
@@ -217,7 +218,13 @@ function pmir_install_schema(): void
 
 function pmir_maybe_upgrade_schema(): void
 {
-    if ((int) get_option('pmir_schema_version', 0) < PMIR_SCHEMA_VERSION) {
+    $version = (int) get_option('pmir_schema_version', 0);
+    if ($version < PMIR_SCHEMA_VERSION) {
         pmir_install_schema();
+        global $wpdb;
+        pmir_db_write($wpdb->prepare(
+            "UPDATE {$wpdb->prefix}pmir_jobs SET last_progress = %d WHERE last_progress = 0",
+            time(),
+        ));
     }
 }

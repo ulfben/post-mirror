@@ -27,7 +27,7 @@ global $wpdb;
 $jobs = pmir_table('jobs');
 $images = pmir_table('images');
 $seen = pmir_table('seen_posts');
-$test_urns = ['urn:li:share:6401', 'urn:li:share:6402', 'urn:li:share:6403'];
+$test_urns = ['urn:li:share:6401', 'urn:li:share:6402', 'urn:li:share:6403', 'urn:li:share:6404', 'urn:li:share:6405', 'urn:li:share:6406', 'urn:li:share:6407'];
 
 foreach ($test_urns as $urn) {
     $wpdb->delete($jobs, ['urn' => $urn]);
@@ -52,6 +52,7 @@ $wpdb->insert($jobs, [
     'state' => 'pending',
     'links_ready' => 1,
     'ready_at' => $ready_at,
+    'last_progress' => time(),
 ]);
 $wpdb->insert($jobs, [
     'urn' => 'urn:li:share:6402',
@@ -110,6 +111,71 @@ pmir_check_same($after_run['stalled'], 0, 'a worker run after the post was ready
 pmir_check(strpos(implode(' ', $after_run['messages']), 'more than 15 minutes') === false, 'stall message gone after worker run');
 pmir_check_same($after_run['failed'], 1, 'failed post still reported');
 
+// Pending posts that have not moved for 48 hours are reported with what they wait for.
+$old_progress = time() - 49 * 60 * 60;
+foreach ([6404, 6405, 6406, 6407] as $number) {
+    $urn = 'urn:li:share:' . $number;
+    $wpdb->delete($jobs, ['urn' => $urn]);
+    $wpdb->delete($images, ['post_urn' => $urn]);
+}
+$wpdb->insert($jobs, [
+    'urn' => 'urn:li:share:6404', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
+    'links_ready' => 1, 'last_progress' => $old_progress,
+]);
+$wpdb->insert($jobs, [
+    'urn' => 'urn:li:share:6405', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
+    'links_ready' => 0, 'last_progress' => $old_progress + 10,
+]);
+$wpdb->insert($jobs, [
+    'urn' => 'urn:li:share:6406', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
+    'links_ready' => 1, 'last_progress' => $old_progress + 20,
+]);
+$wpdb->insert($images, [
+    'post_urn' => 'urn:li:share:6406', 'position' => 1, 'urn' => 'urn:li:image:W6406',
+    'url' => 'https://fake.licdn.com/photo/w6406', 'expires' => time() + 3600, 'alt' => 'Photo',
+]);
+$wpdb->insert($jobs, [
+    'urn' => 'urn:li:share:6407', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
+    'links_ready' => 1, 'last_progress' => $old_progress + 30,
+]);
+$wpdb->insert($images, [
+    'post_urn' => 'urn:li:share:6407', 'position' => 1, 'urn' => 'urn:li:image:W6407',
+    'url' => null, 'expires' => null, 'alt' => 'Photo',
+]);
+$waiting = pmir_health();
+pmir_check_same($waiting['waiting'], 4, 'health counts pending posts that have not moved for 48 hours');
+pmir_check_same($waiting['waiting_images'], 1, 'health counts posts waiting for an image address from Make');
+pmir_check_same($waiting['waiting_downloads'], 1, 'health counts posts waiting to download an image');
+pmir_check_same($waiting['waiting_links'], 1, 'health counts posts waiting for link lookups');
+pmir_check_same($waiting['waiting_posts'], 1, 'health counts posts waiting to be created');
+pmir_check_same($waiting['oldest_waiting'], gmdate('c', $old_progress), 'health reports the oldest waiting progress time');
+$waiting_text = implode(' ', $waiting['messages']);
+pmir_check(strpos($waiting_text, '48 hours') !== false, 'health explains the 48-hour wait');
+pmir_check(strpos($waiting_text, 'image address from Make') !== false && strpos($waiting_text, 'recovery scenario') !== false, 'health says what to check for a post waiting for Make');
+pmir_check(strpos($waiting_text, 'download images') !== false, 'health says when a post waits for an image download');
+pmir_check(strpos($waiting_text, 'link lookups') !== false, 'health says when a post waits for link lookups');
+pmir_check(strpos($waiting_text, 'to be created') !== false, 'health says when a post waits to be created');
+pmir_check(strpos($waiting_text, 'WP-Cron') !== false, 'health says what to check for a post waiting for the worker');
+
+$supply_now = time();
+$supplied = pmir_apply_image_updates([[
+    'urn' => 'urn:li:image:W6407',
+    'url' => 'https://fake.licdn.com/photo/w6407',
+    'expires' => $supply_now + 3600,
+    'alt' => 'Photo',
+]], [], [], $supply_now);
+pmir_check_same($supplied, 1, 'an image address supply updates one image');
+$supplied_job = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:6407'");
+pmir_check($supplied_job !== null && (int) $supplied_job->last_progress >= $supply_now, 'supplying an image address records progress');
+$after_supply = pmir_health();
+pmir_check_same($after_supply['waiting'], 3, 'a job that just progressed leaves the 48-hour waiting count');
+pmir_check_same($after_supply['waiting_images'], 0, 'an image address supply clears the image-address wait');
+foreach ([6404, 6405, 6406, 6407] as $number) {
+    $urn = 'urn:li:share:' . $number;
+    $wpdb->delete($jobs, ['urn' => $urn]);
+    $wpdb->delete($images, ['post_urn' => $urn]);
+}
+
 // Scheduling records when work was last asked for and queues a single WP-Cron event.
 $paused = $wpdb->get_col("SELECT urn FROM $jobs WHERE state = 'pending'");
 $wpdb->query("UPDATE $jobs SET state = 'test_paused' WHERE state = 'pending'");
@@ -148,6 +214,7 @@ if ($saved_cron !== false) {
 // Clean up test rows and restore options.
 foreach ($test_urns as $urn) {
     $wpdb->delete($jobs, ['urn' => $urn]);
+    $wpdb->delete($images, ['post_urn' => $urn]);
 }
 if ($saved_last_run === null) {
     delete_option('pmir_last_run');
@@ -261,6 +328,8 @@ pmir_check(strpos(implode(' ', $health['messages']), 'not set up') === false, 's
 $ok_response = $setup_response();
 pmir_check(is_array($ok_response) && ($ok_response['accepted'] ?? 0) === 1, 'prepare accepts posts once setup is complete');
 pmir_check_same($setup_counts(), [1, 1, 0, 1], 'accepted batch saves the job, image and skipped post');
+$prepared_job = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:6460'");
+pmir_check($prepared_job !== null && (int) $prepared_job->last_progress > 0, 'prepare records when a new job last progressed');
 foreach ($setup_urns as $urn) {
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($images, ['post_urn' => $urn]);

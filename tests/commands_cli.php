@@ -68,6 +68,7 @@ function pmir_test_insert_job($urn, $state, $fields = [])
         'attempts' => 0,
         'retry_at' => 0,
         'links_ready' => 1,
+        'last_progress' => time(),
     ], $fields);
     $wpdb->insert(pmir_table('jobs'), $row);
 }
@@ -698,6 +699,23 @@ pmir_check_same(pmir_test_health_status('pmir_site_health_cron')['status'], 'rec
 wp_clear_scheduled_hook('pmir_tick');
 wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
 
+pmir_check(function_exists('pmir_db_lock_available'), 'Site Health can probe MySQL named locks');
+pmir_check(pmir_db_lock_available(), 'the lab database supports GET_LOCK');
+$no_lock = static function ($query) {
+    global $wpdb;
+    if (is_string($query) && strpos($query, 'GET_LOCK') !== false) {
+        $wpdb->last_result = [];
+        return false;
+    }
+    return $query;
+};
+add_filter('query', $no_lock);
+$unsupported_lock = pmir_site_health_cron();
+remove_filter('query', $no_lock);
+pmir_check_same($unsupported_lock['status'], 'critical', 'a database without GET_LOCK is critical');
+pmir_check(strpos($unsupported_lock['description'], 'GET_LOCK') !== false, 'the unsupported lock message names GET_LOCK');
+pmir_check(strpos($unsupported_lock['description'], 'WP-Cron') === false, 'the unsupported lock message does not blame WP-Cron');
+
 delete_option('pmir_last_asked');
 delete_option('pmir_last_make_contact');
 pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'recommended', 'last contact is recommended before Make calls');
@@ -705,6 +723,22 @@ update_option('pmir_last_asked', 1700000000, false);
 pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'recommended', 'a worker kick is not contact from Make');
 update_option('pmir_last_make_contact', 1700000000, false);
 pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'good', 'last contact is good after Make calls');
+$pending_contact_urn = pmir_test_urn(91);
+pmir_test_insert_job($pending_contact_urn, 'pending', ['last_progress' => time()]);
+update_option('pmir_last_make_contact', time() - 49 * 60 * 60, false);
+pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'recommended', 'a waiting post makes stale Make contact a recommendation');
+$stale_contact = pmir_test_health_status('pmir_site_health_last_contact');
+pmir_check(
+    strpos($stale_contact['description'], '48 hours') !== false
+    && strpos($stale_contact['description'], 'still waiting') !== false,
+    'the stale contact message says posts are waiting',
+);
+update_option('pmir_last_make_contact', time(), false);
+pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'good', 'recent Make contact is good while posts wait');
+$wpdb->delete($jobs, ['urn' => $pending_contact_urn]);
+update_option('pmir_last_make_contact', time() - 49 * 60 * 60, false);
+pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'good', 'old Make contact stays good when nothing is waiting');
+update_option('pmir_last_make_contact', 1700000000, false);
 
 $secret_token = 'super-secret-make-token-value';
 update_option('pmir_token_hash', hash('sha256', $secret_token), false);

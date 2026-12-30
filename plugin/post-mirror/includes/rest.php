@@ -704,10 +704,11 @@ function pmir_store_prepared_post(string $urn, array $entry, array $operator_req
         pmir_replace_operator_import($urn);
     }
     $inserted_now = pmir_db_write($wpdb->prepare(
-        "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready) VALUES (%s, %s, %d, 0)",
+        "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready, last_progress) VALUES (%s, %s, %d, 0, %d)",
         $urn,
         wp_json_encode($raw),
         (int) $parsed['published_ms'],
+        time(),
     ));
     if ($inserted_now !== 0) {
         pmir_insert_post_children($urn, $parsed, $omit_trailing_people);
@@ -1086,15 +1087,28 @@ function pmir_apply_image_updates(array $updates, array $unavailable, array $tra
     try {
         foreach ($updates as $update) {
             $changed = pmir_db_write($wpdb->prepare(
-                "UPDATE {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
+                "UPDATE {$wpdb->prefix}pmir_images i
                  SET i.url = %s, i.expires = %d,
                      i.alt = IF(i.alt IS NULL OR i.alt = '', %s, i.alt), i.unavailable = 0
-                 WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state IN ('pending', 'ready')",
+                 WHERE i.urn = %s AND i.attachment_id IS NULL
+                   AND EXISTS (
+                       SELECT 1 FROM {$wpdb->prefix}pmir_jobs j
+                       WHERE j.urn = i.post_urn AND j.state IN ('pending', 'ready')
+                   )",
                 $update['url'],
                 (int) $update['expires'],
                 $update['alt'] === null ? '' : $update['alt'],
                 $update['urn'],
             ));
+            if ($changed > 0) {
+                pmir_db_write($wpdb->prepare(
+                    "UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
+                     SET j.last_progress = %d
+                     WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state IN ('pending', 'ready')",
+                    $now,
+                    $update['urn'],
+                ));
+            }
             $supplied += $changed;
         }
         foreach ($unavailable as [$urn, $status]) {
@@ -1138,7 +1152,7 @@ function pmir_supply_images_request(WP_REST_Request $request): array
 }
 
 /**
- * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string}>}
+ * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string}>}
  */
 function pmir_route_status(): array
 {

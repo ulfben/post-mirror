@@ -134,6 +134,7 @@ pmir_check((int) $image->attachment_id > 0, 'the retry imports the image');
 pmir_check_same($image->url, null, 'the imported image drops its download address');
 pmir_check_same((int) $job->attempts, 0, 'a successful retry resets attempts');
 pmir_check_same($job->error, null, 'a successful retry clears the error');
+pmir_check((int) $job->last_progress > 0, 'a successful step records when the job last progressed');
 
 // An ordinary failed download still asks Make for a fresh address.
 $failed_url = 'https://fake.licdn.com/photo/round2?sig=secret';

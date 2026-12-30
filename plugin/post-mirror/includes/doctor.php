@@ -353,6 +353,15 @@ function pmir_site_health_links(): array
 /** @return array<string, mixed> */
 function pmir_site_health_cron(): array
 {
+    if (!pmir_db_lock_available()) {
+        return pmir_site_health_result(
+            __('The database does not support GET_LOCK', 'post-mirror'),
+            'critical',
+            __('GET_LOCK() returned no answer, so the Post Mirror worker cannot start and posts will not import. Ask the host to enable MySQL named locks or use a database that supports them.', 'post-mirror'),
+            [],
+            'pmir_cron',
+        );
+    }
     $next = wp_next_scheduled('pmir_tick');
     if ($next === false || $next === 0) {
         return pmir_site_health_result(
@@ -392,12 +401,31 @@ function pmir_site_health_cron(): array
 /** @return array<string, mixed> */
 function pmir_site_health_last_contact(): array
 {
+    global $wpdb;
     $last_contact = (int) get_option('pmir_last_make_contact', 0);
     if ($last_contact <= 0) {
         return pmir_site_health_result(
             __('Make has not contacted the site yet', 'post-mirror'),
             'recommended',
             __('Connect Make to the Prepare address on the Post Mirror settings page and run a scenario once.', 'post-mirror'),
+            [pmir_site_health_settings_action()],
+            'pmir_last_contact',
+        );
+    }
+    $pending = (int) $wpdb->get_var($wpdb->prepare(
+        "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_jobs WHERE state = %s",
+        'pending',
+    ));
+    if ($pending > 0 && $last_contact <= time() - 48 * 60 * 60) {
+        return pmir_site_health_result(
+            __('Make has not contacted the site for more than 48 hours', 'post-mirror'),
+            'recommended',
+            sprintf(
+                /* translators: 1: date and time, 2: number of posts. */
+                __('The last request from Make arrived %1$s, more than 48 hours ago, and %2$d post(s) are still waiting. Check that Make\'s scenarios are switched on and can reach LinkedIn, or retry the post from Settings > Post Mirror.', 'post-mirror'),
+                pmir_admin_time($last_contact),
+                $pending,
+            ),
             [pmir_site_health_settings_action()],
             'pmir_last_contact',
         );
