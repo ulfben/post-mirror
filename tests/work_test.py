@@ -505,7 +505,20 @@ echo json_encode(['ok' => true]);
                 last_count = imported
                 last_progress = time.time()
             elif time.time() - last_progress > 30:
-                raise AssertionError(f"import stopped at {imported}/{len(urns)} after {time.time() - started:.1f}s")
+                state = php(
+                    "global $wpdb; $due = [];"
+                    "foreach (_get_cron_array() as $at => $hooks) {"
+                    " if ($at <= time()) { $due[$at - time()] = array_keys($hooks); } }"
+                    "echo json_encode(['due' => $due, 'doing_cron' => get_transient('doing_cron'),"
+                    " 'now' => microtime(true),"
+                    " 'last_run' => get_option('pmir_last_run'), 'worker' => wp_next_scheduled('pmir_worker'),"
+                    " 'lock_free' => $wpdb->get_var($wpdb->prepare('SELECT IS_FREE_LOCK(%s)', pmir_db_lock_name())),"
+                    " 'jobs' => $wpdb->get_results('SELECT state, attempts, error, COUNT(*) AS n FROM '"
+                    " . pmir_table('jobs') . ' GROUP BY state, attempts, error')]);"
+                )
+                raise AssertionError(
+                    f"import stopped at {imported}/{len(urns)} after {time.time() - started:.1f}s: {json.dumps(state)}"
+                )
             time.sleep(1)
         else:
             raise AssertionError(f"import did not finish: {db_query(imported_sql)}/{len(urns)}")
