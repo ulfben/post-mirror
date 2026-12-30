@@ -23,7 +23,8 @@ if (!defined('ABSPATH')) {
 }
 
 const PMIR_MAX_ATTEMPTS = 5;
-const PMIR_BUDGET = 15;          // Seconds one worker request may start new steps.
+const PMIR_ROUND_BUDGET = 25.0;  // Seconds one worker round may take, in all.
+const PMIR_IMAGE_TIMEOUT = 20.0; // Longest wait for one image download.
 const PMIR_IMAGE_LIMIT = 25 * 1024 * 1024;
 const PMIR_POST_URN = '/^urn:li:(share|ugcPost):[0-9]+$/D';
 const PMIR_IMAGE_URN = '/^urn:li:image:[A-Za-z0-9_-]+$/D';

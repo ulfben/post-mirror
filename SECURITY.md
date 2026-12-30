@@ -16,7 +16,10 @@ publish anything or log in to WordPress.
 Create a token in **Settings > Post Mirror** under **Make token**. The value
 is shown once. To replace it, press **Create a new token** there; the old
 token stops working immediately. Update the connection in Make, choose it in
-the HTTP modules, and delete the old connection.
+the HTTP modules, and delete the old connection. The token is sent with every
+Make request: use HTTPS so it cannot be read on the way. When the site address
+uses HTTP outside local development, Site Health and the settings page warn
+that the token can be read on the way and to switch the site to HTTPS.
 
 ## In WordPress
 
@@ -44,14 +47,17 @@ Posts, links and page titles come from outside and are not trusted:
 - Images are downloaded only from LinkedIn's HTTPS image hosts, with redirects
   refused, up to 25 MB each. The file type must be JPEG, PNG, GIF, WebP or
   AVIF.
-- Page titles and shortened links are fetched through `wp_safe_remote_get()`,
-  which refuses private, loopback, link-local and other reserved IP addresses
-  and validates every redirect the same way. Only `http`/`https` addresses on
-  the default port without credentials are passed to it. Each request has a
-  5-second timeout, each post has a 30-second lookup budget, and redirects and
-  pages have byte limits. A refused or failed short-link request keeps the
-  shortened link; a destination page that cannot be read keeps the destination
-  address as its label. A link lookup never fails the import.
+- When WordPress can tell public addresses from internal ones, page titles and
+  shortened links are fetched through `wp_safe_remote_get()`, which refuses
+  private, loopback, link-local and other reserved IP addresses and validates
+  every redirect the same way. Only `http`/`https` addresses on the default
+  port without credentials are passed to it. On WordPress versions that cannot
+  make that check, link lookups are off: shortened links keep their written
+  form and no page is fetched. Each request has a 5-second timeout, each post
+  has a 30-second lookup budget, and redirects and pages have byte limits. A
+  refused or failed short-link request keeps the shortened link; a destination
+  page that cannot be read keeps the destination address as its label. A link
+  lookup never fails the import.
 
 The wording of a page title is still up to whoever owns the page. Read each
 post before you publish it.

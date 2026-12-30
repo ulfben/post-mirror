@@ -271,26 +271,24 @@ function pmir_retry_job(string $urn): bool
 {
     global $wpdb;
     $jobs = pmir_table('jobs');
-    $state = $wpdb->get_var($wpdb->prepare(
+    $state = pmir_db_var($wpdb->prepare(
         "SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s",
         $urn,
     ));
     if (!in_array($state, ['failed', 'blocked'], true)) {
         return false;
     }
-    $updated = $wpdb->update($jobs, [
+    pmir_db_write($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s",
+        $urn,
+    ));
+    pmir_db_update($jobs, [
         'state' => 'pending',
         'attempts' => 0,
         'error' => null,
         'retry_at' => 0,
+        'last_progress' => time(),
     ], ['urn' => $urn]);
-    if ($updated === false) {
-        return false;
-    }
-    $wpdb->query($wpdb->prepare(
-        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s",
-        $urn,
-    ));
     return true;
 }
 
@@ -363,6 +361,13 @@ function pmir_render_settings_page(mixed $new_token = ''): void
     ?>
     <div class="wrap">
         <h1><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></h1>
+
+        <?php if (pmir_site_needs_https()) : ?>
+            <div class="notice notice-warning">
+                <p><strong><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></strong></p>
+                <p><?php echo esc_html(pmir_https_warning()); ?></p>
+            </div>
+        <?php endif; ?>
 
         <?php if ($health['messages'] !== []) : ?>
             <div class="notice notice-error">

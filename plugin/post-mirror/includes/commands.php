@@ -14,18 +14,18 @@ if (!defined('ABSPATH')) {
 function pmir_request_post(mixed $urn): bool
 {
     global $wpdb;
-    $added = $wpdb->query($wpdb->prepare(
+    $added = pmir_db_write($wpdb->prepare(
         "INSERT IGNORE INTO {$wpdb->prefix}pmir_requests (urn, requested_at) VALUES (%s, %d)",
         (string) $urn,
         time(),
     ));
-    return $added !== false && (int) $added > 0;
+    return $added > 0;
 }
 
 function pmir_is_requested(mixed $urn): bool
 {
     global $wpdb;
-    return (bool) $wpdb->get_var($wpdb->prepare(
+    return (bool) pmir_db_var($wpdb->prepare(
         "SELECT 1 FROM {$wpdb->prefix}pmir_requests WHERE urn = %s",
         (string) $urn,
     ));
@@ -85,11 +85,11 @@ function pmir_fetch_post(mixed $urn): array
             $urn,
         )];
     }
-    $job = $wpdb->get_row($wpdb->prepare(
+    $job = pmir_db_row($wpdb->prepare(
         "SELECT urn, state, wp_id FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s",
         $urn,
     ));
-    if ($job) {
+    if ($job !== null) {
         return pmir_fetch_job_result($job, $urn);
     }
     pmir_request_post($urn);

@@ -231,90 +231,130 @@ pmir_check_same(pmir_resolve_link('https://lnkd.in/fail', function () {
 pmir_check_same(pmir_resolve_link('https://example.test/direct?utm_source=li&a=1', $one_fetch, $page_fetch), ['https://example.test/direct?a=1', 'https://example.test/direct?utm_source=li&a=1'], 'direct link cleaned without page fetch');
 
 // --- HTTP safety, limits and redirects through WordPress filters -----------
-$captured = [];
-$responses = [
-    'https://public.example.test/redirect' => ['code' => 302, 'headers' => ['location' => 'https://public.example.test/final'], 'body' => ''],
-    'https://public.example.test/page' => [
-        'code' => 200,
-        'headers' => ['content-type' => 'text/html; charset=ISO-8859-1'],
-        'body' => "<title>Caf\xe9</title>",
-    ],
-    'https://public.example.test/big' => ['code' => 200, 'headers' => ['content-type' => 'text/html'], 'body' => str_repeat('a', 600000)],
-    'https://public.example.test/redirbig' => ['code' => 200, 'headers' => ['content-type' => 'text/html'], 'body' => str_repeat('b', 300000)],
-    'https://public.example.test/json' => ['code' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{}'],
-];
-add_filter('pre_http_request', function ($pre, $args, $url) use (&$captured, $responses) {
-    if (!isset($responses[$url])) {
-        return $pre;
-    }
-    $captured[] = [$url, $args];
-    $r = $responses[$url];
-    $body = $r['body'];
-    $limit = $args['limit_response_size'] ?? null;
-    if (is_int($limit)) {
-        $body = substr($body, 0, $limit);
-    }
-    return [
-        'headers' => $r['headers'],
-        'body' => $body,
-        'response' => ['code' => $r['code'], 'message' => 'Stub'],
-        'cookies' => [],
-        'filename' => null,
+if (wp_http_validate_url('http://169.254.169.254/') === false) {
+    $captured = [];
+    $responses = [
+        'https://public.example.test/redirect' => ['code' => 302, 'headers' => ['location' => 'https://public.example.test/final'], 'body' => ''],
+        'https://public.example.test/page' => [
+            'code' => 200,
+            'headers' => ['content-type' => 'text/html; charset=ISO-8859-1'],
+            'body' => "<title>Caf\xe9</title>",
+        ],
+        'https://public.example.test/big' => ['code' => 200, 'headers' => ['content-type' => 'text/html'], 'body' => str_repeat('a', 600000)],
+        'https://public.example.test/redirbig' => ['code' => 200, 'headers' => ['content-type' => 'text/html'], 'body' => str_repeat('b', 300000)],
+        'https://public.example.test/json' => ['code' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{}'],
     ];
-}, 10, 3);
+    add_filter('pre_http_request', function ($pre, $args, $url) use (&$captured, $responses) {
+        if (!isset($responses[$url])) {
+            return $pre;
+        }
+        $captured[] = [$url, $args];
+        $r = $responses[$url];
+        $body = $r['body'];
+        $limit = $args['limit_response_size'] ?? null;
+        if (is_int($limit)) {
+            $body = substr($body, 0, $limit);
+        }
+        return [
+            'headers' => $r['headers'],
+            'body' => $body,
+            'response' => ['code' => $r['code'], 'message' => 'Stub'],
+            'cookies' => [],
+            'filename' => null,
+        ];
+    }, 10, 3);
 
-[$final, $body] = pmir_fetch_html('https://public.example.test/redirect', 3);
-pmir_check_same($final, 'https://public.example.test/redirect', 'fetch_html uses the response URL when no redirect metadata exists');
-pmir_check_same($body, '', 'redirect stub has empty body');
-$last = end($captured);
-pmir_check_same($last[1]['redirection'], 5, 'fetch_html lets WordPress follow redirects');
-pmir_check_same($last[1]['reject_unsafe_urls'], true, 'fetch_html rejects unsafe URLs');
-pmir_check($last[1]['timeout'] <= 5.0, 'fetch_html caps timeout at five seconds');
-pmir_check_same($last[1]['limit_response_size'], 512000, 'fetch_html byte limit');
+    [$final, $body] = pmir_fetch_html('https://public.example.test/redirect', 3);
+    pmir_check_same($final, 'https://public.example.test/redirect', 'fetch_html uses the response URL when no redirect metadata exists');
+    pmir_check_same($body, '', 'redirect stub has empty body');
+    $last = end($captured);
+    pmir_check_same($last[1]['redirection'], 5, 'fetch_html lets WordPress follow redirects');
+    pmir_check_same($last[1]['reject_unsafe_urls'], true, 'fetch_html rejects unsafe URLs');
+    pmir_check($last[1]['timeout'] <= 5.0, 'fetch_html caps timeout at five seconds');
+    pmir_check_same($last[1]['limit_response_size'], 512000, 'fetch_html byte limit');
 
-[$final, $body] = pmir_fetch_html('https://public.example.test/page', 99);
-pmir_check_same($final, 'https://public.example.test/page', 'page has its own URL');
-pmir_check(strpos($body, 'Café') !== false, 'declared ISO-8859-1 charset is decoded');
-pmir_check(end($captured)[1]['timeout'] <= 5.0, 'page timeout capped at five seconds');
+    [$final, $body] = pmir_fetch_html('https://public.example.test/page', 99);
+    pmir_check_same($final, 'https://public.example.test/page', 'page has its own URL');
+    pmir_check(strpos($body, 'Café') !== false, 'declared ISO-8859-1 charset is decoded');
+    pmir_check(end($captured)[1]['timeout'] <= 5.0, 'page timeout capped at five seconds');
 
-[, $body] = pmir_fetch_html('https://public.example.test/big', 5);
-pmir_check_same(strlen($body), 512000, 'fetch_html reads at most 512000 bytes');
+    [, $body] = pmir_fetch_html('https://public.example.test/big', 5);
+    pmir_check_same(strlen($body), 512000, 'fetch_html reads at most 512000 bytes');
 
-[$final, $body] = pmir_redirect_fetch('https://public.example.test/redirbig', 5);
-pmir_check_same($final, 'https://public.example.test/redirbig', 'redirect fetch reports its final URL');
-pmir_check_same(strlen($body), 256000, 'redirect fetch reads at most 256000 bytes');
-pmir_check_same(end($captured)[1]['limit_response_size'], 256000, 'redirect byte limit');
-pmir_check_same(end($captured)[1]['redirection'], 0, 'redirect fetch does not follow redirects');
-pmir_check_same(pmir_redirect_fetch('https://public.example.test/redirect', 5), ['https://public.example.test/final', ''], 'transport-level redirect fallback returns Location');
+    [$final, $body] = pmir_redirect_fetch('https://public.example.test/redirbig', 5);
+    pmir_check_same($final, 'https://public.example.test/redirbig', 'redirect fetch reports its final URL');
+    pmir_check_same(strlen($body), 256000, 'redirect fetch reads at most 256000 bytes');
+    pmir_check_same(end($captured)[1]['limit_response_size'], 256000, 'redirect byte limit');
+    pmir_check_same(end($captured)[1]['redirection'], 0, 'redirect fetch does not follow redirects');
+    pmir_check_same(pmir_redirect_fetch('https://public.example.test/redirect', 5), ['https://public.example.test/final', ''], 'transport-level redirect fallback returns Location');
 
-pmir_check_same(pmir_fetch_html('https://public.example.test/json', 5), ['https://public.example.test/json', ''], 'non-html page is ignored');
+    pmir_check_same(pmir_fetch_html('https://public.example.test/json', 5), ['https://public.example.test/json', ''], 'non-html page is ignored');
 
-foreach ([
-    'http://10.0.0.1/page' => 'private IPv4 address refused',
-    'http://169.254.169.254/latest' => 'link-local address refused',
-    'http://192.168.1.1/page' => 'LAN address refused',
-    'http://127.0.0.2/page' => 'loopback address refused',
-    'http://[2606:4700:4700::1111]/page' => 'IPv6 literal refused',
-] as $url => $message) {
-    $refused = true;
+    foreach ([
+        'http://10.0.0.1/page' => 'private IPv4 address refused',
+        'http://169.254.169.254/latest' => 'link-local address refused',
+        'http://192.168.1.1/page' => 'LAN address refused',
+        'http://127.0.0.2/page' => 'loopback address refused',
+        'http://[2606:4700:4700::1111]/page' => 'IPv6 literal refused',
+    ] as $url => $message) {
+        $refused = true;
+        try {
+            pmir_fetch_html($url, 5);
+            $refused = false;
+        } catch (Throwable $e) {
+        }
+        pmir_check($refused, $message);
+    }
+    foreach ([
+        'https://public.example.test:8443/page' => 'other page port refused',
+        'https://user:pass@public.example.test/page' => 'page credentials refused',
+    ] as $url => $message) {
+        $refused = true;
+        try {
+            pmir_fetch_html($url, 5);
+            $refused = false;
+        } catch (Throwable $e) {
+        }
+        pmir_check($refused, $message);
+    }
+} else {
+    $attempted = [];
+    $block = static function ($pre, $args, $url) use (&$attempted) {
+        $attempted[] = $url;
+        return new WP_Error('test_blocked', 'blocked');
+    };
+    add_filter('pre_http_request', $block, 0, 3);
+    foreach ([
+        'https://public.example.test/page',
+        'http://10.0.0.1/page',
+        'http://169.254.169.254/latest',
+        'http://192.168.1.1/page',
+        'http://127.0.0.2/page',
+        'http://[2606:4700:4700::1111]/page',
+        'https://public.example.test:8443/page',
+        'https://user:pass@public.example.test/page',
+    ] as $url) {
+        $refused = true;
+        try {
+            pmir_fetch_html($url, 5);
+            $refused = false;
+        } catch (Throwable $e) {
+            pmir_check(strpos($e->getMessage(), 'cannot check link addresses') !== false, "lookups are off for $url");
+        }
+        pmir_check($refused, "fetch is refused when WordPress cannot check addresses: $url");
+    }
+    $redirect_refused = true;
     try {
-        pmir_fetch_html($url, 5);
-        $refused = false;
+        pmir_redirect_fetch('https://public.example.test/redirbig', 5);
+        $redirect_refused = false;
     } catch (Throwable $e) {
     }
-    pmir_check($refused, $message);
-}
-foreach ([
-    'https://public.example.test:8443/page' => 'other page port refused',
-    'https://user:pass@public.example.test/page' => 'page credentials refused',
-] as $url => $message) {
-    $refused = true;
-    try {
-        pmir_fetch_html($url, 5);
-        $refused = false;
-    } catch (Throwable $e) {
-    }
-    pmir_check($refused, $message);
+    pmir_check($redirect_refused, 'redirect fetch is refused when WordPress cannot check addresses');
+    pmir_check_same(pmir_resolve_url('https://lnkd.in/chain'), 'https://lnkd.in/chain', 'short links stay as written without lookups');
+    pmir_check_same(pmir_resolve_link('https://lnkd.in/chain'), ['https://lnkd.in/chain', 'https://lnkd.in/chain'], 'short links keep destination and label without lookups');
+    pmir_check_same(pmir_resolve_url('https://example.test/direct?utm_source=li&a=1'), 'https://example.test/direct?a=1', 'direct links are still cleaned without lookups');
+    pmir_check_same($attempted, [], 'no HTTP request is attempted when WordPress cannot check addresses');
+    remove_filter('pre_http_request', $block, 0);
 }
 
 // --- large page parsing -----------------------------------------------------

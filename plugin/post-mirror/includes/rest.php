@@ -298,9 +298,9 @@ function pmir_status_code_text(mixed $status): string
     return '';
 }
 
-function pmir_busy_or_internal(wpdb $wpdb): WP_REST_Response
+function pmir_busy_or_internal(PmirDatabaseException|wpdb $source): WP_REST_Response
 {
-    $error = (string) $wpdb->last_error;
+    $error = $source instanceof PmirDatabaseException ? $source->getMessage() : (string) $source->last_error;
     if ($error !== '' && preg_match('/deadlock|lock wait timeout|locked|busy/i', $error) === 1) {
         return new WP_REST_Response(['error' => __('The queue is busy. Try again.', 'post-mirror')], 503);
     }
@@ -377,7 +377,7 @@ function pmir_route_prepare(WP_REST_Request $request): WP_REST_Response|array
     try {
         return pmir_prepare_request($request);
     } catch (Throwable $e) {
-        return pmir_busy_or_internal($wpdb);
+        return pmir_busy_or_internal($e instanceof PmirDatabaseException ? $e : $wpdb);
     }
 }
 
@@ -614,9 +614,9 @@ function pmir_classify_results(
 /** @return array<string, true> */
 function pmir_operator_requested_urns(): array
 {
-    global $wpdb;
     $requested = [];
-    foreach ($wpdb->get_col("SELECT urn FROM {$wpdb->prefix}pmir_requests") as $urn) {
+    global $wpdb;
+    foreach (pmir_db_col("SELECT urn FROM {$wpdb->prefix}pmir_requests") as $urn) {
         $requested[(string) $urn] = true;
     }
     return $requested;
@@ -634,38 +634,31 @@ function pmir_is_short_reshare(array $parsed, string $urn, array $operator_reque
         && $old_state === null;
 }
 
-function pmir_replace_operator_import(string $urn): bool
+function pmir_replace_operator_import(string $urn): void
 {
-    global $wpdb;
-    return $wpdb->delete(pmir_table('images'), ['post_urn' => $urn]) !== false
-        && $wpdb->delete(pmir_table('links'), ['post_urn' => $urn]) !== false
-        && $wpdb->delete(pmir_table('jobs'), ['urn' => $urn]) !== false;
+    pmir_db_delete(pmir_table('images'), ['post_urn' => $urn]);
+    pmir_db_delete(pmir_table('links'), ['post_urn' => $urn]);
+    pmir_db_delete(pmir_table('jobs'), ['urn' => $urn]);
 }
 
 /**
  * @param list<array{urn: string, alt: string}> $images
  */
-function pmir_insert_post_images(string $urn, array $images): bool
+function pmir_insert_post_images(string $urn, array $images): void
 {
-    global $wpdb;
     $table = pmir_table('images');
     foreach ($images as $i => $image) {
-        if ($wpdb->insert($table, [
+        pmir_db_insert($table, [
             'post_urn' => $urn, 'position' => $i + 1, 'urn' => $image['urn'], 'alt' => $image['alt'],
-        ]) === false) {
-            return false;
-        }
+        ]);
     }
-    return true;
 }
 
 /**
  * @param array<string, mixed> $parsed
- * @return array{ok: bool, pending: int}
  */
-function pmir_insert_post_links(string $urn, array $parsed, bool $omit_trailing_people): array
+function pmir_insert_post_links(string $urn, array $parsed, bool $omit_trailing_people): int
 {
-    global $wpdb;
     $links = pmir_table('links');
     $pending = 0;
     foreach (pmir_extract_links($parsed['commentary'], $omit_trailing_people) as $i => $url) {
@@ -673,35 +666,25 @@ function pmir_insert_post_links(string $urn, array $parsed, bool $omit_trailing_
         if ($short) {
             $pending++;
         }
-        if ($wpdb->insert($links, [
+        pmir_db_insert($links, [
             'post_urn' => $urn,
             'position' => $i + 1,
             'url' => $url,
             'destination' => $short ? null : pmir_clean_url($url),
             'label' => $short ? null : $url,
             'resolved' => $short ? 0 : 1,
-        ]) === false) {
-            return ['ok' => false, 'pending' => $pending];
-        }
+        ]);
     }
-    return ['ok' => true, 'pending' => $pending];
+    return $pending;
 }
 
 /** @param array<string, mixed> $parsed */
-function pmir_insert_post_children(string $urn, array $parsed, bool $omit_trailing_people): bool
+function pmir_insert_post_children(string $urn, array $parsed, bool $omit_trailing_people): void
 {
-    global $wpdb;
-    if (!pmir_insert_post_images($urn, $parsed['images'])) {
-        return false;
+    pmir_insert_post_images($urn, $parsed['images']);
+    if (pmir_insert_post_links($urn, $parsed, $omit_trailing_people) === 0) {
+        pmir_db_update(pmir_table('jobs'), ['links_ready' => 1], ['urn' => $urn]);
     }
-    $links = pmir_insert_post_links($urn, $parsed, $omit_trailing_people);
-    if (!$links['ok']) {
-        return false;
-    }
-    if ($links['pending'] === 0 && $wpdb->update(pmir_table('jobs'), ['links_ready' => 1], ['urn' => $urn]) === false) {
-        return false;
-    }
-    return true;
 }
 
 /**
@@ -713,28 +696,26 @@ function pmir_store_prepared_post(string $urn, array $entry, array $operator_req
     global $wpdb;
     $raw = $entry['raw'];
     $parsed = $entry['parsed'];
-    $old_state = $wpdb->get_var($wpdb->prepare("SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s", $urn));
+    $old_state = pmir_db_var($wpdb->prepare("SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s", $urn));
     if (pmir_is_short_reshare($parsed, $urn, $operator_requested, $old_state)) {
         return 'short';
     }
-    if (isset($operator_requested[$urn]) && $old_state === 'imported' && !pmir_replace_operator_import($urn)) {
-        return 'busy';
+    if (isset($operator_requested[$urn]) && $old_state === 'imported') {
+        pmir_replace_operator_import($urn);
     }
-    $inserted_now = $wpdb->query($wpdb->prepare(
-        "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready) VALUES (%s, %s, %d, 0)",
+    $inserted_now = pmir_db_write($wpdb->prepare(
+        "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready, last_progress) VALUES (%s, %s, %d, 0, %d)",
         $urn,
         wp_json_encode($raw),
         (int) $parsed['published_ms'],
+        time(),
     ));
-    if ($inserted_now === false) {
-        return 'busy';
+    if ($inserted_now !== 0) {
+        pmir_insert_post_children($urn, $parsed, $omit_trailing_people);
     }
-    if ($inserted_now !== 0 && !pmir_insert_post_children($urn, $parsed, $omit_trailing_people)) {
-        return 'busy';
-    }
-    $wpdb->delete(pmir_table('seen_posts'), ['urn' => $urn]);
+    pmir_db_delete(pmir_table('seen_posts'), ['urn' => $urn]);
     if (isset($operator_requested[$urn])) {
-        $wpdb->delete(pmir_table('requests'), ['urn' => $urn]);
+        pmir_db_delete(pmir_table('requests'), ['urn' => $urn]);
     }
     return $inserted_now !== 0 ? 'inserted' : 'duplicate';
 }
@@ -742,7 +723,7 @@ function pmir_store_prepared_post(string $urn, array $entry, array $operator_req
 /**
  * @param list<array<string, mixed>> $posts
  * @param array<string, true> $operator_requested
- * @return array{busy: bool, inserted: int, short_reshares: list<array{id: string, reason: string}>}
+ * @return array{inserted: int, short_reshares: list<array{id: string, reason: string}>}
  */
 function pmir_store_prepared_posts(array $posts, array $operator_requested, bool $omit_trailing_people): array
 {
@@ -751,16 +732,13 @@ function pmir_store_prepared_posts(array $posts, array $operator_requested, bool
     foreach ($posts as $entry) {
         $urn = (string) $entry['urn'];
         $outcome = pmir_store_prepared_post($urn, $entry, $operator_requested, $omit_trailing_people);
-        if ($outcome === 'busy') {
-            return ['busy' => true, 'inserted' => $inserted, 'short_reshares' => $short_reshares];
-        }
         if ($outcome === 'short') {
             $short_reshares[] = ['id' => $urn, 'reason' => PMIR_SHORT_RESHARE_REASON];
         } elseif ($outcome === 'inserted') {
             $inserted++;
         }
     }
-    return ['busy' => false, 'inserted' => $inserted, 'short_reshares' => $short_reshares];
+    return ['inserted' => $inserted, 'short_reshares' => $short_reshares];
 }
 
 /**
@@ -794,17 +772,16 @@ function pmir_record_prepare_seen(array $context): array
  */
 function pmir_delete_resolved_requests(array $not_found, array $all_skipped, array $operator_requested): void
 {
-    global $wpdb;
     $requests = pmir_table('requests');
     foreach ($not_found as $urn) {
         if (isset($operator_requested[$urn])) {
-            $wpdb->delete($requests, ['urn' => $urn]);
+            pmir_db_delete($requests, ['urn' => $urn]);
         }
     }
     foreach ($all_skipped as $entry) {
         $urn = (string) $entry['id'];
         if (isset($operator_requested[$urn])) {
-            $wpdb->delete($requests, ['urn' => $urn]);
+            pmir_db_delete($requests, ['urn' => $urn]);
         }
     }
 }
@@ -812,7 +789,7 @@ function pmir_delete_resolved_requests(array $not_found, array $all_skipped, arr
 function pmir_expire_image_urls(int $now): void
 {
     global $wpdb;
-    $wpdb->query($wpdb->prepare(
+    pmir_db_write($wpdb->prepare(
         "UPDATE {$wpdb->prefix}pmir_images SET url = NULL, expires = NULL
          WHERE expires <= %d OR attachment_id IS NOT NULL",
         $now + 30,
@@ -821,18 +798,14 @@ function pmir_expire_image_urls(int $now): void
 
 /**
  * @param array{posts: list<array<string, mixed>>, rejected: list<array{id: string, reason: string}>, skipped: list<array{id: string, reason: string}>, not_found: list<string>, operator_requested: array<string, true>, omit_trailing_people: bool, now: int} $state
- * @return WP_REST_Response|array{inserted: int, duplicates: int, all_skipped: list<array{id: string, reason: string}>}
+ * @return array{inserted: int, duplicates: int, all_skipped: list<array{id: string, reason: string}>, missing: list<string>, request_rows: list<string>}
  */
-function pmir_save_prepare_batch(array $state): WP_REST_Response|array
+function pmir_save_prepare_batch(array $state): array
 {
     global $wpdb;
-    $wpdb->query('START TRANSACTION');
+    pmir_db_begin();
     try {
         $stored = pmir_store_prepared_posts($state['posts'], $state['operator_requested'], $state['omit_trailing_people']);
-        if ($stored['busy']) {
-            $wpdb->query('ROLLBACK');
-            return pmir_busy_or_internal($wpdb);
-        }
         $short_reshares = $stored['short_reshares'];
         $duplicates = count($state['posts']) - $stored['inserted'] - count($short_reshares);
         $all_skipped = pmir_record_prepare_seen([
@@ -845,12 +818,29 @@ function pmir_save_prepare_batch(array $state): WP_REST_Response|array
         ]);
         pmir_delete_resolved_requests($state['not_found'], $all_skipped, $state['operator_requested']);
         pmir_expire_image_urls($state['now']);
-        $wpdb->query('COMMIT');
+        foreach ($state['posts'] as $entry) {
+            pmir_mark_ready_if_done((string) $entry['urn']);
+        }
+        $missing = pmir_db_col(
+            "SELECT DISTINCT i.urn FROM {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
+             WHERE j.state = 'pending' AND i.attachment_id IS NULL AND i.url IS NULL
+             ORDER BY i.urn LIMIT 200",
+        );
+        $request_rows = pmir_db_col(
+            "SELECT urn FROM {$wpdb->prefix}pmir_requests ORDER BY requested_at, urn LIMIT 200",
+        );
+        pmir_db_commit();
     } catch (Throwable $e) {
-        $wpdb->query('ROLLBACK');
+        pmir_db_rollback();
         throw $e;
     }
-    return ['inserted' => $stored['inserted'], 'duplicates' => $duplicates, 'all_skipped' => $all_skipped];
+    return [
+        'inserted' => $stored['inserted'],
+        'duplicates' => $duplicates,
+        'all_skipped' => $all_skipped,
+        'missing' => $missing,
+        'request_rows' => $request_rows,
+    ];
 }
 
 /**
@@ -858,7 +848,6 @@ function pmir_save_prepare_batch(array $state): WP_REST_Response|array
  */
 function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array
 {
-    global $wpdb;
     $setup = pmir_setup_message();
     if ($setup !== '') {
         return new WP_REST_Response(['error' => $setup], 503);
@@ -883,20 +872,6 @@ function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array
         'omit_trailing_people' => $omit_trailing_people,
         'now' => $now,
     ]);
-    if ($outcome instanceof WP_REST_Response) {
-        return $outcome;
-    }
-    foreach ($classified['posts'] as $entry) {
-        pmir_mark_ready_if_done((string) $entry['urn']);
-    }
-    $missing = $wpdb->get_col(
-        "SELECT DISTINCT i.urn FROM {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
-         WHERE j.state = 'pending' AND i.attachment_id IS NULL AND i.url IS NULL
-         ORDER BY i.urn LIMIT 200",
-    );
-    $request_rows = $wpdb->get_col(
-        "SELECT urn FROM {$wpdb->prefix}pmir_requests ORDER BY requested_at, urn LIMIT 200",
-    );
     pmir_schedule_work();
     pmir_run_inline_work();
     return [
@@ -905,8 +880,8 @@ function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array
         'skipped' => count($outcome['all_skipped']),
         'rejected' => $classified['rejected'],
         'not_found' => $classified['not_found'],
-        'image_batches' => pmir_image_batches($missing),
-        'post_batches' => pmir_request_batches($request_rows),
+        'image_batches' => pmir_image_batches($outcome['missing']),
+        'post_batches' => pmir_request_batches($outcome['request_rows']),
     ];
 }
 
@@ -914,13 +889,13 @@ function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array
 function pmir_count_unavailable_image(mixed $urn, mixed $status): void
 {
     global $wpdb;
-    $wpdb->query($wpdb->prepare(
+    pmir_db_write($wpdb->prepare(
         "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
          WHERE urn = %s AND attachment_id IS NULL
            AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('pending', 'ready'))",
         (string) $urn,
     ));
-    $posts = $wpdb->get_col($wpdb->prepare(
+    $posts = pmir_db_col($wpdb->prepare(
         "SELECT DISTINCT post_urn FROM {$wpdb->prefix}pmir_images WHERE urn = %s AND unavailable >= 3",
         (string) $urn,
     ));
@@ -931,7 +906,7 @@ function pmir_count_unavailable_image(mixed $urn, mixed $status): void
         pmir_image_status_text($status),
     );
     foreach ($posts as $post_urn) {
-        $wpdb->query($wpdb->prepare(
+        pmir_db_write($wpdb->prepare(
             "UPDATE {$wpdb->prefix}pmir_jobs SET state = 'blocked', error = %s, retry_at = 0
              WHERE urn = %s AND state IN ('pending', 'ready')",
             $reason,
@@ -947,7 +922,7 @@ function pmir_route_images(WP_REST_Request $request): WP_REST_Response|array
     try {
         return pmir_supply_images_request($request);
     } catch (Throwable $e) {
-        return pmir_busy_or_internal($wpdb);
+        return pmir_busy_or_internal($e instanceof PmirDatabaseException ? $e : $wpdb);
     }
 }
 
@@ -1089,7 +1064,7 @@ function pmir_collect_image_errors(array $errors, array $answered): array
 function pmir_clear_transient_job_errors(): void
 {
     global $wpdb;
-    $wpdb->query($wpdb->prepare(
+    pmir_db_write($wpdb->prepare(
         "UPDATE {$wpdb->prefix}pmir_jobs SET error = NULL, retry_at = 0
          WHERE state = 'pending' AND error LIKE %s AND NOT EXISTS (
             SELECT 1 FROM {$wpdb->prefix}pmir_images i
@@ -1108,19 +1083,32 @@ function pmir_apply_image_updates(array $updates, array $unavailable, array $tra
 {
     global $wpdb;
     $supplied = 0;
-    $wpdb->query('START TRANSACTION');
+    pmir_db_begin();
     try {
         foreach ($updates as $update) {
-            $changed = (int) $wpdb->query($wpdb->prepare(
-                "UPDATE {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
+            $changed = pmir_db_write($wpdb->prepare(
+                "UPDATE {$wpdb->prefix}pmir_images i
                  SET i.url = %s, i.expires = %d,
                      i.alt = IF(i.alt IS NULL OR i.alt = '', %s, i.alt), i.unavailable = 0
-                 WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state IN ('pending', 'ready')",
+                 WHERE i.urn = %s AND i.attachment_id IS NULL
+                   AND EXISTS (
+                       SELECT 1 FROM {$wpdb->prefix}pmir_jobs j
+                       WHERE j.urn = i.post_urn AND j.state IN ('pending', 'ready')
+                   )",
                 $update['url'],
                 (int) $update['expires'],
                 $update['alt'] === null ? '' : $update['alt'],
                 $update['urn'],
             ));
+            if ($changed > 0) {
+                pmir_db_write($wpdb->prepare(
+                    "UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
+                     SET j.last_progress = %d
+                     WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state IN ('pending', 'ready')",
+                    $now,
+                    $update['urn'],
+                ));
+            }
             $supplied += $changed;
         }
         foreach ($unavailable as [$urn, $status]) {
@@ -1131,9 +1119,9 @@ function pmir_apply_image_updates(array $updates, array $unavailable, array $tra
         }
         pmir_expire_image_urls($now);
         pmir_clear_transient_job_errors();
-        $wpdb->query('COMMIT');
+        pmir_db_commit();
     } catch (Throwable $e) {
-        $wpdb->query('ROLLBACK');
+        pmir_db_rollback();
         throw $e;
     }
     return $supplied;
@@ -1164,7 +1152,7 @@ function pmir_supply_images_request(WP_REST_Request $request): array
 }
 
 /**
- * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string}>}
+ * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string}>}
  */
 function pmir_route_status(): array
 {

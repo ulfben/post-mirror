@@ -8,12 +8,158 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const PMIR_SCHEMA_VERSION = 5;
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- These helpers run the plugin's own queue writes and deciding reads.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain database error text, never printed as HTML.
+
+const PMIR_SCHEMA_VERSION = 6;
+
+/** A queue write or a deciding read failed at the database. */
+class PmirDatabaseException extends RuntimeException {}
 
 function pmir_table(string $name): string
 {
     global $wpdb;
     return $wpdb->prefix . 'pmir_' . $name;
+}
+
+/** The database error a failed operation left behind, or a generic message when it left none. */
+function pmir_db_exception(wpdb $wpdb): PmirDatabaseException
+{
+    $error = trim((string) $wpdb->last_error);
+    return new PmirDatabaseException($error !== '' ? $error : __('The database did not complete the operation', 'post-mirror'));
+}
+
+/** Throw when the last database call failed, instead of treating its empty result as data. */
+function pmir_db_check_read(wpdb $wpdb): void
+{
+    if (trim((string) $wpdb->last_error) !== '') {
+        throw pmir_db_exception($wpdb);
+    }
+}
+
+/** Run a prepared write statement and throw when the database refuses it. */
+function pmir_db_write(string $sql): int
+{
+    global $wpdb;
+    $result = $wpdb->query($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed transaction keyword.
+    if ($result === false) {
+        throw pmir_db_exception($wpdb);
+    }
+    return (int) $result;
+}
+
+/** @param array<string, mixed> $data */
+function pmir_db_insert(string $table, array $data): int
+{
+    global $wpdb;
+    $result = $wpdb->insert($table, $data);
+    if ($result === false) {
+        throw pmir_db_exception($wpdb);
+    }
+    return (int) $result;
+}
+
+/**
+ * @param array<string, mixed> $data
+ * @param array<string, mixed> $where
+ */
+function pmir_db_update(string $table, array $data, array $where): int
+{
+    global $wpdb;
+    $result = $wpdb->update($table, $data, $where);
+    if ($result === false) {
+        throw pmir_db_exception($wpdb);
+    }
+    return (int) $result;
+}
+
+/** @param array<string, mixed> $where */
+function pmir_db_delete(string $table, array $where): int
+{
+    global $wpdb;
+    $result = $wpdb->delete($table, $where);
+    if ($result === false) {
+        throw pmir_db_exception($wpdb);
+    }
+    return (int) $result;
+}
+
+function pmir_db_begin(): void
+{
+    pmir_db_write('START TRANSACTION');
+    pmir_db_allow_reconnect(false);
+}
+
+function pmir_db_commit(): void
+{
+    pmir_db_write('COMMIT');
+    pmir_db_allow_reconnect(true);
+}
+
+/**
+ * Whether $wpdb may replace a lost connection. The new one is outside the
+ * transaction, so the rest of a batch would be saved without its beginning.
+ * When it may not, WordPress ends the request with an error instead.
+ */
+function pmir_db_allow_reconnect(bool $allow): void
+{
+    global $wpdb;
+    static $retries = null;
+    $retries ??= $wpdb->reconnect_retries;
+    $wpdb->reconnect_retries = $allow ? $retries : 0;
+}
+
+/** Roll back after a failed transaction without hiding the failure that ended it. */
+function pmir_db_rollback(): void
+{
+    pmir_db_allow_reconnect(true);
+    try {
+        pmir_db_write('ROLLBACK');
+    } catch (PmirDatabaseException $ignored) {
+        // The original failure is the one worth reporting.
+    }
+}
+
+/** Read one deciding value; a database error is thrown, not returned as null. */
+function pmir_db_var(string $sql): mixed
+{
+    global $wpdb;
+    $value = $wpdb->get_var($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
+    pmir_db_check_read($wpdb);
+    return $value;
+}
+
+/** Read one deciding row; a database error is thrown, not returned as null. */
+function pmir_db_row(string $sql): ?stdClass
+{
+    global $wpdb;
+    $row = $wpdb->get_row($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
+    pmir_db_check_read($wpdb);
+    return $row instanceof stdClass ? $row : null;
+}
+
+/** @return list<string> */
+function pmir_db_col(string $sql): array
+{
+    global $wpdb;
+    $rows = $wpdb->get_col($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
+    pmir_db_check_read($wpdb);
+    return is_array($rows) ? array_values(array_map(static fn(mixed $row): string => (string) $row, $rows)) : [];
+}
+
+/** @return list<stdClass> */
+function pmir_db_results(string $sql): array
+{
+    global $wpdb;
+    $rows = $wpdb->get_results($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
+    pmir_db_check_read($wpdb);
+    $objects = [];
+    foreach (is_array($rows) ? $rows : [] as $row) {
+        if ($row instanceof stdClass) {
+            $objects[] = $row;
+        }
+    }
+    return $objects;
 }
 
 function pmir_install_schema(): void
@@ -37,6 +183,7 @@ function pmir_install_schema(): void
         error text,
         attempts int NOT NULL DEFAULT 0,
         retry_at bigint NOT NULL DEFAULT 0,
+        last_progress bigint NOT NULL DEFAULT 0,
         links_ready tinyint NOT NULL DEFAULT 0,
         links_spent_ms bigint NOT NULL DEFAULT 0,
         links_started_ms bigint NOT NULL DEFAULT 0,
@@ -82,7 +229,14 @@ function pmir_install_schema(): void
         PRIMARY KEY  (urn),
         KEY waiting (requested_at, urn)
     ) $charset;");
-    update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
+    // The version is saved last, so an upgrade that failed is tried again.
+    $filled = $wpdb->query($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}pmir_jobs SET last_progress = %d WHERE last_progress = 0",
+        time(),
+    ));
+    if ($filled !== false) {
+        update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
+    }
 }
 
 function pmir_maybe_upgrade_schema(): void

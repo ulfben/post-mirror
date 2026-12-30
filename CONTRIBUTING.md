@@ -72,7 +72,9 @@ in Docker. The checks are:
 ## Tests
 
 The tests use synthetic LinkedIn data. They need no accounts, tokens or
-network access to LinkedIn.
+network access to LinkedIn. `db_errors_test.py` breaks each queue write and
+deciding read in turn, then forces a real deadlock and a lost connection
+with a second database connection.
 
 The parity tests compare the plugin with `linkedin-wordpress-mirror` at tag
 `v1.0.0`. Clone it once:
@@ -93,7 +95,8 @@ bash scripts/ci_run.sh nginx 8.3 latest import
 
 The groups are `unit` (parity, links, images, link steps, link budget,
 reshares, post and media lookup, prepare rules, commands and Site Health,
-schema, uninstall and the Make blueprints), `web`
+schema, uninstall, database errors, time limits, interrupted imports and the Make
+blueprints), `web`
 (admin, admin commands, work, Make scenario replays, then the fast import
 scenarios), `bulk` (three posts with 21 images), `killed` (workers killed
 during an import) and `import` (the `contract` and `expired` scenarios alone,

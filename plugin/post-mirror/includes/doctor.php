@@ -50,6 +50,14 @@ function pmir_site_status_tests(mixed $tests): array
         'label' => __('Post Mirror: queue tables', 'post-mirror'),
         'test' => 'pmir_site_health_tables',
     ];
+    $tests['direct']['pmir_links'] = [
+        'label' => __('Post Mirror: link lookups', 'post-mirror'),
+        'test' => 'pmir_site_health_links',
+    ];
+    $tests['direct']['pmir_https'] = [
+        'label' => __('Post Mirror: HTTPS', 'post-mirror'),
+        'test' => 'pmir_site_health_https',
+    ];
     $tests['direct']['pmir_cron'] = [
         'label' => __('Post Mirror: WP-Cron running', 'post-mirror'),
         'test' => 'pmir_site_health_cron',
@@ -91,6 +99,19 @@ function pmir_site_health_settings_action(): string
         esc_url(pmir_admin_url()),
         esc_html__('Open Post Mirror settings', 'post-mirror'),
     );
+}
+
+/** Whether the site is served over HTTP outside local development. */
+function pmir_site_needs_https(): bool
+{
+    $home = (string) get_option('home');
+    return stripos($home, 'http://') === 0 && wp_get_environment_type() !== 'local';
+}
+
+/** The HTTPS warning shared by Site Health and the settings page. */
+function pmir_https_warning(): string
+{
+    return __('The site address uses HTTP, so the Make token can be read on the way. Switch the site to HTTPS.', 'post-mirror');
 }
 
 /** @return array<string, mixed> */
@@ -326,8 +347,69 @@ function pmir_site_health_tables(): array
 }
 
 /** @return array<string, mixed> */
+function pmir_site_health_links(): array
+{
+    if (!pmir_links_can_look_up()) {
+        return pmir_site_health_result(
+            __('Post Mirror cannot check link addresses', 'post-mirror'),
+            'recommended',
+            __('Update WordPress to turn link lookups on. This version cannot tell public addresses from internal ones, so shortened links are kept as they are written and page titles are not fetched.', 'post-mirror'),
+            [],
+            'pmir_links',
+        );
+    }
+    return pmir_site_health_result(
+        __('Post Mirror can check link addresses', 'post-mirror'),
+        'good',
+        __('Shortened LinkedIn links are expanded and page titles are looked up through WordPress, which refuses internal addresses.', 'post-mirror'),
+        [],
+        'pmir_links',
+    );
+}
+
+/** @return array<string, mixed> */
+function pmir_site_health_https(): array
+{
+    $is_http = stripos((string) get_option('home'), 'http://') === 0;
+    if (pmir_site_needs_https()) {
+        return pmir_site_health_result(
+            __('The site uses HTTP', 'post-mirror'),
+            'recommended',
+            pmir_https_warning(),
+            [],
+            'pmir_https',
+        );
+    }
+    if ($is_http && wp_get_environment_type() === 'local') {
+        return pmir_site_health_result(
+            __('The site is a local development site', 'post-mirror'),
+            'good',
+            __('Local development sites do not get the HTTPS warning.', 'post-mirror'),
+            [],
+            'pmir_https',
+        );
+    }
+    return pmir_site_health_result(
+        __('The site uses HTTPS', 'post-mirror'),
+        'good',
+        __('Make\'s requests arrive over HTTPS, so the Make token is encrypted on the way.', 'post-mirror'),
+        [],
+        'pmir_https',
+    );
+}
+
+/** @return array<string, mixed> */
 function pmir_site_health_cron(): array
 {
+    if (!pmir_db_lock_available()) {
+        return pmir_site_health_result(
+            __('The database does not support GET_LOCK', 'post-mirror'),
+            'critical',
+            __('GET_LOCK() returned no answer, so the Post Mirror worker cannot start and posts will not import. Ask the host to enable MySQL named locks or use a database that supports them.', 'post-mirror'),
+            [],
+            'pmir_cron',
+        );
+    }
     $next = wp_next_scheduled('pmir_tick');
     if ($next === false || $next === 0) {
         return pmir_site_health_result(
@@ -367,12 +449,31 @@ function pmir_site_health_cron(): array
 /** @return array<string, mixed> */
 function pmir_site_health_last_contact(): array
 {
+    global $wpdb;
     $last_contact = (int) get_option('pmir_last_make_contact', 0);
     if ($last_contact <= 0) {
         return pmir_site_health_result(
             __('Make has not contacted the site yet', 'post-mirror'),
             'recommended',
             __('Connect Make to the Prepare address on the Post Mirror settings page and run a scenario once.', 'post-mirror'),
+            [pmir_site_health_settings_action()],
+            'pmir_last_contact',
+        );
+    }
+    $pending = (int) $wpdb->get_var($wpdb->prepare(
+        "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_jobs WHERE state = %s",
+        'pending',
+    ));
+    if ($pending > 0 && $last_contact <= time() - 48 * 60 * 60) {
+        return pmir_site_health_result(
+            __('Make has not contacted the site for more than 48 hours', 'post-mirror'),
+            'recommended',
+            sprintf(
+                /* translators: 1: date and time, 2: number of posts. */
+                __('The last request from Make arrived %1$s, more than 48 hours ago, and %2$d post(s) are still waiting. Check that Make\'s scenarios are switched on and can reach LinkedIn.', 'post-mirror'),
+                pmir_admin_time($last_contact),
+                $pending,
+            ),
             [pmir_site_health_settings_action()],
             'pmir_last_contact',
         );

@@ -68,6 +68,7 @@ function pmir_test_insert_job($urn, $state, $fields = [])
         'attempts' => 0,
         'retry_at' => 0,
         'links_ready' => 1,
+        'last_progress' => time(),
     ], $fields);
     $wpdb->insert(pmir_table('jobs'), $row);
 }
@@ -560,10 +561,12 @@ $expected_tests = [
     'pmir_token' => 'pmir_site_health_token',
     'pmir_uploads' => 'pmir_site_health_uploads',
     'pmir_tables' => 'pmir_site_health_tables',
+    'pmir_links' => 'pmir_site_health_links',
+    'pmir_https' => 'pmir_site_health_https',
     'pmir_cron' => 'pmir_site_health_cron',
     'pmir_last_contact' => 'pmir_site_health_last_contact',
 ];
-pmir_check_same(count($tests['direct']), 9, 'Site Health registers nine Post Mirror tests');
+pmir_check_same(count($tests['direct']), 11, 'Site Health registers eleven Post Mirror tests');
 foreach ($expected_tests as $key => $callback) {
     pmir_check(isset($tests['direct'][$key]['test']) && $tests['direct'][$key]['test'] === $callback, "Site Health registers $key");
     pmir_check($tests['direct'][$key]['label'] !== '', "Site Health labels $key");
@@ -672,6 +675,38 @@ try {
 
 wp_clear_scheduled_hook('pmir_tick');
 wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
+pmir_check(function_exists('pmir_site_health_links') && function_exists('pmir_links_can_look_up'), 'Site Health has a link lookup test');
+$links_can = wp_http_validate_url('http://169.254.169.254/') === false;
+pmir_check_same(pmir_links_can_look_up(), $links_can, 'link lookup capability asks WordPress');
+if (function_exists('pmir_site_health_links')) {
+    $links_on = pmir_test_health_status('pmir_site_health_links');
+    pmir_check_same($links_on['status'], $links_can ? 'good' : 'recommended', 'link lookups match what WordPress can check');
+}
+if ($links_can) {
+    add_filter('http_request_host_is_external', '__return_true');
+    $links_off = pmir_test_health_status('pmir_site_health_links');
+    remove_filter('http_request_host_is_external', '__return_true');
+    pmir_check_same($links_off['status'], 'recommended', 'a WordPress that cannot check addresses recommends an update');
+} else {
+    $links_off = pmir_test_health_status('pmir_site_health_links');
+}
+pmir_check(strpos($links_off['description'], 'Update WordPress') !== false, 'the link lookup recommendation says an update turns lookups on');
+
+pmir_check(function_exists('pmir_site_needs_https') && function_exists('pmir_https_warning'), 'Site Health has an HTTPS test');
+pmir_check(pmir_site_needs_https(), 'the lab site over HTTP needs HTTPS');
+$https_warning = pmir_test_health_status('pmir_site_health_https');
+pmir_check_same($https_warning['status'], 'recommended', 'an HTTP site recommends HTTPS');
+pmir_check(
+    strpos($https_warning['description'], 'Make token can be read on the way') !== false
+    && strpos($https_warning['description'], 'Switch the site to HTTPS') !== false,
+    'the HTTPS warning explains the exposed Make token and the fix',
+);
+$saved_home = get_option('home');
+update_option('home', 'https://example.test', false);
+pmir_check(!pmir_site_needs_https(), 'an HTTPS site needs no HTTPS warning');
+pmir_check_same(pmir_test_health_status('pmir_site_health_https')['status'], 'good', 'an HTTPS site is good');
+update_option('home', $saved_home, false);
+
 pmir_check_same(pmir_test_health_status('pmir_site_health_cron')['status'], 'good', 'WP-Cron is good when scheduled');
 wp_clear_scheduled_hook('pmir_tick');
 pmir_check_same(pmir_test_health_status('pmir_site_health_cron')['status'], 'critical', 'WP-Cron is critical when not scheduled');
@@ -680,6 +715,23 @@ pmir_check_same(pmir_test_health_status('pmir_site_health_cron')['status'], 'rec
 wp_clear_scheduled_hook('pmir_tick');
 wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
 
+pmir_check(function_exists('pmir_db_lock_available'), 'Site Health can probe MySQL named locks');
+pmir_check(pmir_db_lock_available(), 'the lab database supports GET_LOCK');
+$no_lock = static function ($query) {
+    global $wpdb;
+    if (is_string($query) && strpos($query, 'GET_LOCK') !== false) {
+        $wpdb->last_result = [];
+        return false;
+    }
+    return $query;
+};
+add_filter('query', $no_lock);
+$unsupported_lock = pmir_site_health_cron();
+remove_filter('query', $no_lock);
+pmir_check_same($unsupported_lock['status'], 'critical', 'a database without GET_LOCK is critical');
+pmir_check(strpos($unsupported_lock['description'], 'GET_LOCK') !== false, 'the unsupported lock message names GET_LOCK');
+pmir_check(strpos($unsupported_lock['description'], 'WP-Cron') === false, 'the unsupported lock message does not blame WP-Cron');
+
 delete_option('pmir_last_asked');
 delete_option('pmir_last_make_contact');
 pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'recommended', 'last contact is recommended before Make calls');
@@ -687,6 +739,22 @@ update_option('pmir_last_asked', 1700000000, false);
 pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'recommended', 'a worker kick is not contact from Make');
 update_option('pmir_last_make_contact', 1700000000, false);
 pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'good', 'last contact is good after Make calls');
+$pending_contact_urn = pmir_test_urn(91);
+pmir_test_insert_job($pending_contact_urn, 'pending', ['last_progress' => time()]);
+update_option('pmir_last_make_contact', time() - 49 * 60 * 60, false);
+pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'recommended', 'a waiting post makes stale Make contact a recommendation');
+$stale_contact = pmir_test_health_status('pmir_site_health_last_contact');
+pmir_check(
+    strpos($stale_contact['description'], '48 hours') !== false
+    && strpos($stale_contact['description'], 'still waiting') !== false,
+    'the stale contact message says posts are waiting',
+);
+update_option('pmir_last_make_contact', time(), false);
+pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'good', 'recent Make contact is good while posts wait');
+$wpdb->delete($jobs, ['urn' => $pending_contact_urn]);
+update_option('pmir_last_make_contact', time() - 49 * 60 * 60, false);
+pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status'], 'good', 'old Make contact stays good when nothing is waiting');
+update_option('pmir_last_make_contact', 1700000000, false);
 
 $secret_token = 'super-secret-make-token-value';
 update_option('pmir_token_hash', hash('sha256', $secret_token), false);

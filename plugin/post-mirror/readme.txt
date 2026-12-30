@@ -15,7 +15,8 @@ Receives LinkedIn post batches from Make and imports them as Pending Review post
 Post Mirror takes LinkedIn post batches from Make and imports complete posts
 into WordPress without a separate server. The included Make blueprints send
 new posts, refresh missing image addresses, and collect posts requested from
-wp-admin.
+wp-admin. It is for single-site WordPress installations; multisite is not
+supported.
 
 Work is done in small saved steps: download one image, resolve one link, or
 create the post. Every step is committed before the next starts, so a request
@@ -48,7 +49,20 @@ No. Make sends the batches straight to WordPress.
 
 No. Text and links are escaped, images are downloaded only from LinkedIn's
 HTTPS image hosts, and page titles are fetched through WordPress's safe HTTP
-API, which refuses private addresses.
+API when WordPress can refuse private and loopback addresses. On WordPress
+versions that cannot check addresses, link lookups are off and shortened links
+keep their written form.
+
+= Does it work on multisite? =
+
+No. Post Mirror is for single-site WordPress installations.
+
+= Does it warn when the site uses HTTP? =
+
+Yes. When the site address starts with http:// outside local development, Site
+Health and the settings page warn that the Make token can be read on the way
+and to switch the site to HTTPS. Requests are still accepted for proxies that
+terminate HTTPS in front of an HTTP address.
 
 == Changelog ==
 

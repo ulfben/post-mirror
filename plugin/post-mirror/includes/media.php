@@ -8,6 +8,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/** An image download that stopped because this round ran out of time. */
+class PmirImageTimeLimitException extends RuntimeException {}
+
+/** Whether a WordPress HTTP error is a timeout rather than a refusal or network failure. */
+function pmir_is_timeout_error(WP_Error $error): bool
+{
+    $message = strtolower($error->get_error_message());
+    return strpos($message, 'timed out') !== false
+        || strpos($message, 'timeout') !== false
+        || strpos($message, 'curl error 28') !== false;
+}
+
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
@@ -80,7 +92,7 @@ function pmir_defer_transient_image(mixed $urn, mixed $status, int $now): void
     global $wpdb;
     $reason = 'image: ' . $urn . ' is temporarily unavailable (LinkedIn status '
         . pmir_image_status_text($status) . ')';
-    $wpdb->query($wpdb->prepare(
+    pmir_db_write($wpdb->prepare(
         "UPDATE {$wpdb->prefix}pmir_jobs SET
             error = CASE WHEN error IS NULL OR error LIKE %s THEN %s ELSE error END,
             retry_at = GREATEST(retry_at, %d)
@@ -123,35 +135,54 @@ function pmir_media_title(mixed $post_urn, mixed $image_urn, mixed $position): s
 }
 
 /**
- * Find an imported image by both source metadata keys.
+ * Find an imported image by both source metadata keys or by its unique
+ * attachment title, repairing metadata left missing by an interrupted upload.
  * Returns ['id' => int|null, 'url' => string] or throws when ambiguous or broken.
  *
  * @return array{id: int|null, url?: string}
  */
-function pmir_find_media(mixed $post_urn, mixed $image_urn): array
+function pmir_find_media(mixed $post_urn, mixed $image_urn, ?int $position = null, ?string $alt = null): array
 {
+    global $wpdb;
     if (!is_string($post_urn) || preg_match(PMIR_POST_URN, $post_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if (!is_string($image_urn) || preg_match(PMIR_IMAGE_URN, $image_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
-    $ids = get_posts([
-        'post_type' => 'attachment',
-        'post_status' => 'inherit',
-        // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Lookup is by the plugin's own image and post URNs.
-        'meta_query' => [
-            ['key' => '_linkedin_mirror_image_source', 'value' => $image_urn],
-            ['key' => '_linkedin_mirror_post_source', 'value' => $post_urn],
-        ],
-        'fields' => 'ids',
-        'numberposts' => -1,
-        'orderby' => 'ID',
-        'order' => 'ASC',
-        // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- The importer must find the attachments it created even when other plugins filter queries.
-        'suppress_filters' => true,
-    ]);
-    $ids = array_values(array_unique(array_map('intval', $ids)));
+    $ids = array_values(array_unique(array_map('intval', pmir_db_col($wpdb->prepare(
+        "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
+         JOIN {$wpdb->postmeta} m1 ON m1.post_id=p.ID
+           AND m1.meta_key='_linkedin_mirror_image_source' AND m1.meta_value=%s
+         JOIN {$wpdb->postmeta} m2 ON m2.post_id=p.ID
+           AND m2.meta_key='_linkedin_mirror_post_source' AND m2.meta_value=%s
+         WHERE p.post_type='attachment' AND p.post_status='inherit'
+         ORDER BY p.ID",
+        $image_urn,
+        $post_urn,
+    )))));
+    $title_prefix = 'linkedin-' . str_replace(':', '-', $post_urn) . '-';
+    $title_suffix = '-' . substr(hash('sha256', $image_urn), 0, 12);
+    if ($position !== null && $position > 0) {
+        $title_ids = pmir_db_col($wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts}
+             WHERE post_type='attachment' AND post_status='inherit' AND post_title=%s
+             ORDER BY ID",
+            pmir_media_title($post_urn, $image_urn, $position),
+        ));
+    } else {
+        $title_ids = pmir_db_col($wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts}
+             WHERE post_type='attachment' AND post_status='inherit' AND post_title LIKE %s
+             ORDER BY ID",
+            $wpdb->esc_like($title_prefix) . '%' . $wpdb->esc_like($title_suffix),
+        ));
+        $pattern = '/^' . preg_quote($title_prefix, '/') . '[1-9][0-9]*' . preg_quote($title_suffix, '/') . '$/D';
+        $title_ids = array_values(array_filter($title_ids, static function (string $id) use ($pattern): bool {
+            return preg_match($pattern, (string) get_post_field('post_title', (int) $id)) === 1;
+        }));
+    }
+    $ids = array_values(array_unique(array_merge($ids, array_map('intval', $title_ids))));
     if (count($ids) > 1) {
         throw new InvalidArgumentException(__('Multiple WordPress attachments match this LinkedIn image', 'post-mirror'));
     }
@@ -159,6 +190,7 @@ function pmir_find_media(mixed $post_urn, mixed $image_urn): array
         return ['id' => null];
     }
     $id = (int) $ids[0];
+    pmir_repair_media($id, $post_urn, $image_urn, $alt);
     $file = get_attached_file($id);
     if (!is_string($file) || pmir_is_falsy($file) || !is_readable($file) || !wp_attachment_is_image($id)) {
         throw new InvalidArgumentException(__('Existing LinkedIn attachment does not have a readable local image', 'post-mirror'));
@@ -166,13 +198,52 @@ function pmir_find_media(mixed $post_urn, mixed $image_urn): array
     return ['id' => $id, 'url' => (string) wp_get_attachment_url($id)];
 }
 
-function pmir_import_image(stdClass $image): int
+/** Fill in attachment metadata left missing by an interrupted media upload. */
+function pmir_repair_media(int $id, string $post_urn, string $image_urn, ?string $alt = null): void
+{
+    if (get_post_meta($id, '_linkedin_mirror_image_source', true) !== $image_urn) {
+        update_post_meta($id, '_linkedin_mirror_image_source', wp_slash($image_urn));
+    }
+    if (get_post_meta($id, '_linkedin_mirror_post_source', true) !== $post_urn) {
+        update_post_meta($id, '_linkedin_mirror_post_source', wp_slash($post_urn));
+    }
+    pmir_repair_media_file($id);
+    if ($alt !== null && $alt !== '' && (string) get_post_meta($id, '_wp_attachment_image_alt', true) === '') {
+        update_post_meta($id, '_wp_attachment_image_alt', wp_slash($alt));
+    }
+}
+
+/** Derive an attachment's stored file path from its GUID when the upload was interrupted. */
+function pmir_repair_media_file(int $id): void
+{
+    if ((string) get_post_meta($id, '_wp_attached_file', true) !== '') {
+        return;
+    }
+    $guid = (string) get_post_field('guid', $id);
+    $uploads = wp_get_upload_dir();
+    $baseurl = rtrim($uploads['baseurl'], '/') . '/';
+    $basedir = rtrim($uploads['basedir'], '/');
+    if (strpos($guid, $baseurl) !== 0) {
+        return;
+    }
+    $relative = ltrim(substr($guid, strlen($baseurl)), '/');
+    if ($relative !== '' && is_readable($basedir . '/' . $relative)) {
+        update_post_meta($id, '_wp_attached_file', wp_slash($relative));
+    }
+}
+
+function pmir_import_image(stdClass $image, ?float $deadline = null): int
 {
     require_once ABSPATH . 'wp-admin/includes/file.php';
     require_once ABSPATH . 'wp-admin/includes/media.php';
     require_once ABSPATH . 'wp-admin/includes/image.php';
     $source = ['_linkedin_mirror_image_source' => $image->urn, '_linkedin_mirror_post_source' => $image->post_urn];
-    $existing = pmir_find_media((string) $image->post_urn, (string) $image->urn);
+    $existing = pmir_find_media(
+        (string) $image->post_urn,
+        (string) $image->urn,
+        (int) $image->position,
+        (string) ($image->alt ?? ''),
+    );
     if ($existing['id'] !== null && $existing['id'] !== 0) {
         $id = (int) $existing['id'];
         // A killed request can leave the file saved but its sizes unfinished.
@@ -182,13 +253,21 @@ function pmir_import_image(stdClass $image): int
     if (!pmir_valid_download_url($image->url)) {
         throw new RuntimeException(__('Image URL is outside the permitted LinkedIn hosts', 'post-mirror'));
     }
+    $timeout = (float) PMIR_IMAGE_TIMEOUT;
+    if ($deadline !== null) {
+        $timeout = min($timeout, max(0.001, $deadline - microtime(true)));
+    }
+    $limited = $timeout < (float) PMIR_IMAGE_TIMEOUT;
     $path = wp_tempnam('pmir');
     try {
         $response = wp_safe_remote_get((string) $image->url, [
-            'timeout' => 20, 'redirection' => 0, 'stream' => true, 'filename' => $path,
+            'timeout' => $timeout, 'redirection' => 0, 'stream' => true, 'filename' => $path,
             'limit_response_size' => PMIR_IMAGE_LIMIT + 1,
         ]);
         if (is_wp_error($response)) {
+            if ($limited && pmir_is_timeout_error($response)) {
+                throw new PmirImageTimeLimitException(__('Image download ran out of time for this round', 'post-mirror'));
+            }
             throw new RuntimeException(sprintf(
                 /* translators: %s: HTTP error message. */
                 __('Image download failed: %s', 'post-mirror'),
