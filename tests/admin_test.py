@@ -6,6 +6,7 @@ import http.cookiejar
 import json
 import os
 import re
+import secrets
 import subprocess
 import urllib.error
 import urllib.parse
@@ -54,6 +55,24 @@ def field(html, name):
     return match.group(1)
 
 
+def login_as(username, password):
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    opener.open(f"{BASE}/wp-login.php", timeout=20).read()
+    credentials = urllib.parse.urlencode(
+        {
+            "log": username,
+            "pwd": password,
+            "wp-submit": "Log In",
+            "redirect_to": f"{BASE}/wp-admin/",
+            "testcookie": "1",
+        }
+    ).encode()
+    response = opener.open(f"{BASE}/wp-login.php", data=credentials, timeout=20)
+    assert response.geturl().startswith(f"{BASE}/wp-admin/"), response.geturl()
+    return opener
+
+
 def admin_flow():
     saved = web_php(
         "echo json_encode(["
@@ -80,8 +99,20 @@ def admin_flow():
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     settings_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror"
     lists_url = settings_url + "&tab=lists"
-    poster = f"{BASE}/wp-admin/admin-post.php"
+    subscriber_id = None
+    subscriber_login = "pmir_sub_" + secrets.token_hex(4)
+    subscriber_password = secrets.token_urlsafe(18)
     try:
+        subscriber_id = int(
+            php(
+                "$id = wp_create_user("
+                + json.dumps(subscriber_login)
+                + ", "
+                + json.dumps(subscriber_password)
+                + ", 'Post Mirror Subscriber');"
+                "(new WP_User($id))->set_role('subscriber'); echo json_encode((int) $id);"
+            )
+        )
         opener.open(f"{BASE}/wp-login.php", timeout=20).read()
         login = urllib.parse.urlencode(
             {
@@ -181,7 +212,40 @@ def admin_flow():
         assert page.count("Settings saved.") == 1
         assert web_php("echo json_encode(get_option('pmir_omit_trailing_people'));") == "1"
 
-        # A new token is shown once; the old one stops working and only the hash is stored.
+        # The new-token form posts to this page. A missing nonce and a user
+        # without manage_options are refused, and the old token keeps working.
+        hash_before = web_php("echo json_encode(get_option('pmir_token_hash'));")
+        try:
+            opener.open(
+                settings_url,
+                data=urllib.parse.urlencode({"action": "pmir_new_token"}).encode(),
+                timeout=20,
+            )
+            raise AssertionError("a missing nonce should be refused")
+        except urllib.error.HTTPError as error:
+            assert error.code == 403, error.code
+        assert web_php("echo json_encode(get_option('pmir_token_hash'));") == hash_before
+        assert status_code(ENV["MIRROR_TOKEN"]) == 200
+
+        subscriber = login_as(subscriber_login, subscriber_password)
+        subscriber_nonce = web_php(
+            "wp_set_current_user(" + str(subscriber_id) + "); echo json_encode(wp_create_nonce('pmir_new_token'));"
+        )
+        try:
+            subscriber.open(
+                settings_url,
+                data=urllib.parse.urlencode(
+                    {"action": "pmir_new_token", "pmir_new_token_nonce": subscriber_nonce}
+                ).encode(),
+                timeout=20,
+            )
+            raise AssertionError("a subscriber should be refused")
+        except urllib.error.HTTPError as error:
+            assert error.code == 403, error.code
+        assert web_php("echo json_encode(get_option('pmir_token_hash'));") == hash_before
+        assert status_code(ENV["MIRROR_TOKEN"]) == 200
+
+        # A new token is shown once on the page itself, with the admin menu and tabs.
         web_php(
             'global $wpdb; $wpdb->query("DELETE FROM {$wpdb->options} WHERE '
             "option_name LIKE '_transient_pmir_new_token_%' OR "
@@ -194,10 +258,12 @@ def admin_flow():
                 "pmir_new_token_nonce": field(page, "pmir_new_token_nonce"),
             }
         ).encode()
-        response = opener.open(poster, data=form, timeout=20)
+        response = opener.open(settings_url, data=form, timeout=20)
         page = response.read().decode()
         assert "New Make token" in page
-        assert response.geturl() == poster, response.geturl()
+        assert response.geturl() == settings_url, response.geturl()
+        assert 'id="adminmenu"' in page
+        assert 'class="nav-tab-wrapper"' in page and "nav-tab-active" in page
         cache_control = response.headers.get("Cache-Control", "").lower()
         assert "no-cache" in cache_control or "no-store" in cache_control, cache_control
         token = field(page, "pmir_new_token")
@@ -247,6 +313,12 @@ def admin_flow():
         assert state["state"] == "pending" and int(state["attempts"]) == 0, state
         assert state["error"] is None and int(state["retry_at"]) == 0, state
     finally:
+        if subscriber_id:
+            php(
+                "require_once ABSPATH . 'wp-admin/includes/user.php'; wp_delete_user("
+                + str(subscriber_id)
+                + "); echo json_encode(true);"
+            )
         web_php(
             """
         global $wpdb;

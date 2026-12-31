@@ -26,7 +26,10 @@ function pmir_require_list_tables(): void
 /** Register the page under Settings. */
 function pmir_admin_menu(): void
 {
-    add_options_page(__('Post Mirror', 'post-mirror'), __('Post Mirror', 'post-mirror'), 'manage_options', 'post-mirror', 'pmir_render_admin_page');
+    $hook = add_options_page(__('Post Mirror', 'post-mirror'), __('Post Mirror', 'post-mirror'), 'manage_options', 'post-mirror', 'pmir_render_admin_page');
+    if (is_string($hook)) {
+        add_action('load-' . $hook, 'pmir_handle_new_token');
+    }
 }
 
 /**
@@ -279,17 +282,35 @@ function pmir_generate_token(): string
     return $token;
 }
 
-/** Create a new Make token. */
+/** Create a new Make token when the page's form is posted. */
 function pmir_handle_new_token(): void
 {
+    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- check_admin_referer() below verifies the nonce.
+    if (!isset($_POST['action']) || sanitize_key(wp_unslash($_POST['action'])) !== 'pmir_new_token') {
+        return;
+    }
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
     }
     check_admin_referer('pmir_new_token', 'pmir_new_token_nonce');
     $token = pmir_generate_token();
     nocache_headers();
-    pmir_render_admin_page($token);
-    exit;
+    add_action('admin_notices', static function () use ($token): void {
+        pmir_render_new_token_notice($token);
+    });
+}
+
+/** Show a newly created Make token once. */
+function pmir_render_new_token_notice(string $token): void
+{
+    ?>
+    <div class="notice notice-success">
+        <p><strong><?php echo esc_html__('New Make token', 'post-mirror'); ?></strong></p>
+        <p><?php echo esc_html__('Copy this token now. It is shown once, only its hash is stored, and the old token no longer works.', 'post-mirror'); ?></p>
+        <p><label for="pmir_new_token"><?php echo esc_html__('Token', 'post-mirror'); ?></label>
+        <input type="text" id="pmir_new_token" name="pmir_new_token" readonly="readonly" class="large-text code" value="<?php echo esc_attr($token); ?>" /></p>
+    </div>
+    <?php
 }
 
 /** Retry one failed or blocked post and schedule a worker. */
@@ -319,7 +340,7 @@ function pmir_admin_time(int|string $value): string
 }
 
 /** Print the Post Mirror page, its tabs and the open tab. */
-function pmir_render_admin_page(string $new_token = ''): void
+function pmir_render_admin_page(): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
@@ -345,7 +366,7 @@ function pmir_render_admin_page(string $new_token = ''): void
         } elseif ($tab === 'report') {
             pmir_render_report_tab();
         } else {
-            pmir_render_settings_tab($new_token);
+            pmir_render_settings_tab();
         }
     ?>
     </div>
@@ -353,7 +374,7 @@ function pmir_render_admin_page(string $new_token = ''): void
 }
 
 /** Settings and status tab content. */
-function pmir_render_settings_tab(string $new_token = ''): void
+function pmir_render_settings_tab(): void
 {
     $status = pmir_status_summary();
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
@@ -381,15 +402,6 @@ function pmir_render_settings_tab(string $new_token = ''): void
         </div>
     <?php endif; ?>
 
-    <?php if ($new_token !== '') : ?>
-        <div class="notice notice-success">
-            <p><strong><?php echo esc_html__('New Make token', 'post-mirror'); ?></strong></p>
-            <p><?php echo esc_html__('Copy this token now. It is shown once, only its hash is stored, and the old token no longer works.', 'post-mirror'); ?></p>
-            <p><label for="pmir_new_token"><?php echo esc_html__('Token', 'post-mirror'); ?></label>
-            <input type="text" id="pmir_new_token" name="pmir_new_token" readonly="readonly" class="large-text code" value="<?php echo esc_attr($new_token); ?>" /></p>
-        </div>
-    <?php endif; ?>
-
         <h2><?php echo esc_html__('Settings', 'post-mirror'); ?></h2>
         <form method="post" action="options.php">
             <?php settings_fields('post-mirror'); ?>
@@ -402,7 +414,7 @@ function pmir_render_settings_tab(string $new_token = ''): void
             ? esc_html__('A Make token is set.', 'post-mirror')
             : esc_html__('No Make token is set yet. Create one and paste it into Make.', 'post-mirror'); ?></p>
         <p><?php echo esc_html__('Creating a new token immediately stops the old token from working. The new token is shown once.', 'post-mirror'); ?></p>
-        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+        <form method="post" action="<?php echo esc_url(pmir_admin_url()); ?>">
             <input type="hidden" name="action" value="pmir_new_token" />
             <?php wp_nonce_field('pmir_new_token', 'pmir_new_token_nonce'); ?>
             <button type="submit" class="button"><?php echo esc_html__('Create a new token', 'post-mirror'); ?></button>

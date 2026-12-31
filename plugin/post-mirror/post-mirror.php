@@ -90,7 +90,6 @@ add_action('admin_menu', 'pmir_admin_menu');
 add_action('admin_init', 'pmir_register_settings');
 add_action('admin_init', 'pmir_handle_list_bulk');
 add_action('admin_notices', 'pmir_admin_notice');
-add_action('admin_post_pmir_new_token', 'pmir_handle_new_token');
 add_action('admin_post_pmir_retry', 'pmir_handle_retry');
 add_action('admin_post_pmir_retry_all', 'pmir_handle_retry_all');
 add_action('admin_post_pmir_fetch_input', 'pmir_handle_fetch_input');

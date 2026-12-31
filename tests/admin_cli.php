@@ -164,22 +164,13 @@ ob_start();
 pmir_render_admin_page();
 $page1 = ob_get_clean();
 pmir_check(strpos($page1, $token_b) === false, 'a normal settings page load does not show the new token');
-ob_start();
-pmir_render_admin_page($token_b);
-$page_shown = ob_get_clean();
-pmir_check(strpos($page_shown, $token_b) !== false, 'the new-token response shows the token');
-pmir_check(strpos($page_shown, (string) get_option('pmir_token_hash')) === false, 'the new-token response shows the token, not its hash');
-ob_start();
-pmir_render_admin_page();
-$page2 = ob_get_clean();
-pmir_check(strpos($page2, $token_b) === false, 'a later settings page load does not show the token again');
 
 // Every form handler requires a capability and a nonce.
 add_filter('wp_die_handler', 'pmir_test_wp_die_handler');
 add_filter('wp_redirect', 'pmir_test_throw_redirect', 1);
 $hash_before = get_option('pmir_token_hash');
-$_POST = [];
-$_REQUEST = [];
+$_POST = ['action' => 'pmir_new_token'];
+$_REQUEST = $_POST;
 $died = false;
 try {
     pmir_handle_new_token();
@@ -190,7 +181,7 @@ pmir_check($died, 'new-token handler refuses a request without a nonce');
 pmir_check_same(get_option('pmir_token_hash'), $hash_before, 'a nonce failure does not change the token');
 
 wp_set_current_user(0);
-$_POST = ['pmir_new_token_nonce' => wp_create_nonce('pmir_new_token')];
+$_POST = ['action' => 'pmir_new_token', 'pmir_new_token_nonce' => wp_create_nonce('pmir_new_token')];
 $_REQUEST = $_POST;
 $died = false;
 try {
@@ -200,6 +191,26 @@ try {
 }
 pmir_check($died, 'a handler refuses a user without manage_options');
 wp_set_current_user($user_id);
+
+// A posted form creates a token and shows it once through admin_notices.
+$_POST = ['action' => 'pmir_new_token', 'pmir_new_token_nonce' => wp_create_nonce('pmir_new_token')];
+$_REQUEST = $_POST;
+pmir_handle_new_token();
+ob_start();
+do_action('admin_notices');
+$notice = ob_get_clean();
+pmir_check(strpos($notice, 'New Make token') !== false, 'the new-token notice is shown through admin_notices');
+preg_match('/name="pmir_new_token"[^>]*value="([^"]+)"/', $notice, $matches);
+$generated = $matches[1] ?? '';
+pmir_check(strlen($generated) === 48, 'the new-token notice shows a 48-character token');
+pmir_check(wp_verify_fast_hash($generated, (string) get_option('pmir_token_hash')), 'the notice token verifies against the stored hash');
+pmir_check(strpos($notice, (string) get_option('pmir_token_hash')) === false, 'the notice shows the token, not its hash');
+ob_start();
+pmir_render_admin_page();
+$page2 = ob_get_clean();
+pmir_check(strpos($page2, $generated) === false, 'a later page load does not show the token again');
+$_POST = [];
+$_REQUEST = [];
 
 // Retry resets a failed or blocked job, not an imported one.
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:6501', 'payload' => null, 'published_ms' => 1, 'state' => 'failed', 'attempts' => 5, 'error' => 'boom', 'retry_at' => 123]);
