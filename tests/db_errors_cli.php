@@ -149,7 +149,7 @@ function pmir_dbt_snapshot(array $urns): array
         'images' => $wpdb->get_results("SELECT post_urn, position, urn, url, expires, attachment_id, unavailable FROM " . pmir_table('images') . " WHERE post_urn IN ($in) ORDER BY post_urn, position", ARRAY_A),
         'links' => $wpdb->get_results("SELECT post_urn, position, url, destination, label, resolved FROM " . pmir_table('links') . " WHERE post_urn IN ($in) ORDER BY post_urn, position", ARRAY_A),
         'seen' => $wpdb->get_results("SELECT urn, outcome, reason, seen FROM " . pmir_table('seen_posts') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
-        'requests' => $wpdb->get_results("SELECT urn, requested_at, requested_by FROM " . pmir_table('requests') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
+        'requests' => $wpdb->get_results("SELECT urn, requested_at, requested_by, attempts FROM " . pmir_table('requests') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
     ];
 }
 function pmir_dbt_prepare_route(array $payload): array
@@ -263,6 +263,7 @@ $prepare_targets = [
     ['insert seen C', "/^INSERT INTO {$prefix}pmir_seen_posts .*urn:li:share:8103/"],
     ['delete request C', "/^DELETE FROM `{$prefix}pmir_requests` WHERE `urn` = 'urn:li:share:8103'/"],
     ['insert request D', "/^INSERT INTO {$prefix}pmir_requests .*urn:li:share:8104/"],
+    ['end failing requests', "/^DELETE FROM {$prefix}pmir_requests WHERE attempts >=/"],
     ['expire image urls', "/^UPDATE {$prefix}pmir_images SET url = NULL, expires = NULL WHERE expires <=/"],
     ['mark ready B', "/^UPDATE `{$prefix}pmir_jobs` SET `ready_at` = .*urn:li:share:8102/"],
     ['commit prepare', "/^COMMIT$/"],

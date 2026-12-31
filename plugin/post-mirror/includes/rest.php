@@ -862,6 +862,7 @@ function pmir_save_prepare_batch(array $state): array
         foreach ($state['transient'] as $urn) {
             pmir_request_post((string) $urn, 'automatic');
         }
+        pmir_end_failing_requests();
         pmir_expire_image_urls($state['now']);
         foreach ($state['posts'] as $entry) {
             pmir_mark_ready_if_done((string) $entry['urn']);

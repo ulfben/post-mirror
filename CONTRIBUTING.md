@@ -134,7 +134,7 @@ days without activity; turn it on again in the Actions tab.
   - `includes/commands.php`: fetch requests, reconciliation and reporting.
   - `includes/admin-commands.php`: fetch, reconcile, report and retry-all
     pages, forms and bulk actions.
-  - `includes/lists.php`: the `WP_List_Table` lists for problems, skipped and
+  - `includes/lists.php`: the `WP_List_Table` lists for problems, skipped,
     rejected and requested posts, reconcile differences and report reasons.
   - `includes/doctor.php`: Site Health tests and debug information.
   - `uninstall.php`: removal of options, transients, cron and queue tables.

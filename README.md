@@ -106,8 +106,8 @@ one step and creates no duplicate.
   and missing post, and in the requested list.
 - **Post Mirror Lists** shows one list at a time, chosen with `WP_List_Table`
   views that carry counts: **Failed and blocked**, **Skipped**, **Rejected**
-  and **Requested**. Each is a paged, sortable, searchable table
-  with its reason and first and last sightings. Failed and blocked posts have a
+  and **Requested**. Each is a paged, sortable, searchable table. The first
+  three show the reason and the first and last sightings. Failed and blocked posts have a
   **Retry** link, a **Retry selected** bulk action and a **Retry all failed and
   blocked posts** button; retrying resets attempts, errors and image
   unavailable counts. Skipped posts have a **Fetch** link and bulk fetch
@@ -237,8 +237,10 @@ skipped and replaces a post that is already imported; an automatic request
 does neither.
 
 A request ends when the post arrives, is skipped, is rejected for a lasting
-reason, or is reported as not found. The next Prepare answers at most 200
-requests, oldest first, so a post that fails again moves behind the rest. The
+reason, or is reported as not found. It also ends when LinkedIn has answered 429
+or 5xx for the post 14 times; the post stays in the **Rejected** list, where you
+can fetch it again. Each Prepare answer holds at most 200 requests, oldest first,
+and a post that fails again moves behind the rest. The
 **Requested** list shows whether a person or an automatic retry asked.
 
 ### Posts already on the site

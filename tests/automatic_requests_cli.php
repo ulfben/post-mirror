@@ -210,6 +210,33 @@ pmir_check_same((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM " . pm
 $seen = ar_row('seen_posts', 'urn', $fail);
 pmir_check_same((int) $seen->seen, 3, 'the rejected post counts three sightings');
 
+// A post that LinkedIn never delivers stops costing Make operations.
+$fail_again = fn() => ar_prepare([
+    'requested_ids' => [$fail],
+    'response' => ['results' => (object) [], 'errors' => [$fail => ['status' => 503]]],
+]);
+for ($night = 4; $night < PMIR_REQUEST_ATTEMPTS; $night++) {
+    $fail_again();
+}
+pmir_check_same(pmir_request_source($fail), 'automatic', 'the request is still open before the last try');
+$last = $fail_again();
+pmir_check(pmir_request_source($fail) === null, 'the request ends after the last try');
+pmir_check(!in_array($fail, ar_batch_ids($last['post_batches']), true), 'the ended request is not sent again');
+pmir_check(ar_row('seen_posts', 'urn', $fail) !== null, 'the post stays in the rejected list');
+pmir_check_same(pmir_request_source($other), 'automatic', 'other requests stay open');
+
+// Taking over an automatic request gives a person all the tries.
+$fail_again();
+$fail_again();
+pmir_check(pmir_fetch_post($fail)['ok'], 'a person can fetch the failing post');
+pmir_check_same((int) ar_row('requests', 'urn', $fail)->attempts, 0, 'fetching starts counting again');
+for ($night = 1; $night < PMIR_REQUEST_ATTEMPTS; $night++) {
+    $fail_again();
+}
+pmir_check_same(pmir_request_source($fail), 'person', 'the person keeps the request before the last try');
+$fail_again();
+pmir_check(pmir_request_source($fail) === null, 'the request of a person ends too');
+
 // A short reshare that failed for the moment is still skipped when it arrives.
 $short = 'urn:li:share:635031';
 ar_reset();

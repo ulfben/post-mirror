@@ -205,6 +205,7 @@ pmir_maybe_upgrade_schema();
 pmir_check_same((int) get_option('pmir_schema_version'), PMIR_SCHEMA_VERSION, 'the version 6 upgrade stores the current schema version');
 $columns_v6 = pmir_schema_columns($requests);
 pmir_check(in_array('requested_by', $columns_v6, true), 'the version 6 upgrade adds requested_by to requests');
+pmir_check(in_array('attempts', $columns_v6, true), 'the version 6 upgrade adds attempts to requests');
 $v6_first = $wpdb->get_row("SELECT * FROM $requests WHERE urn = 'urn:li:share:7008'");
 $v6_second = $wpdb->get_row("SELECT * FROM $requests WHERE urn = 'urn:li:share:7009'");
 pmir_check($v6_first !== null && (int) $v6_first->requested_at === 1700000000, 'the version 6 upgrade keeps the first waiting request');

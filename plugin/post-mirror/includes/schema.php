@@ -227,6 +227,7 @@ function pmir_install_schema(): void
         urn $urn,
         requested_at bigint NOT NULL,
         requested_by varchar(20) NOT NULL DEFAULT 'person',
+        attempts int NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY waiting (requested_at, urn)
     ) $charset;");
