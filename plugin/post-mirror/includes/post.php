@@ -318,10 +318,7 @@ function pmir_decode_job_payload(mixed $payload): mixed
     return $raw;
 }
 
-/**
- * @return array{urn: string, commentary: string, published_ms: int|float, is_reshare: bool, images: list<array{urn: string, alt: string}>}
- */
-function pmir_parse_job_post(mixed $raw): array
+function pmir_parse_job_post(mixed $raw): PmirParsedPost
 {
     $organization = (string) get_option('pmir_organization');
     try {
@@ -336,17 +333,16 @@ function pmir_parse_job_post(mixed $raw): array
 }
 
 /**
- * @param array{urn: string, commentary: string, published_ms: int|float, is_reshare: bool, images: list<array{urn: string, alt: string}>} $post
- * @return array{0: array{urn: string, commentary: string, published_ms: int|float, is_reshare: bool, images: list<array{urn: string, alt: string}>}, 1: list<array{urn: string, id: int, url: string}>}
+ * @return array{0: PmirParsedPost, 1: list<array{urn: string, id: int, url: string}>}
  */
-function pmir_job_images(string $urn, array $post): array
+function pmir_job_images(string $urn, PmirParsedPost $post): array
 {
     global $wpdb;
     $rows = pmir_db_results($wpdb->prepare(
         "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s ORDER BY position",
         $urn,
     ));
-    if (count($post['images']) !== count($rows)) {
+    if (count($post->images) !== count($rows)) {
         throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
     }
     $images = [];
@@ -360,7 +356,7 @@ function pmir_job_images(string $urn, array $post): array
                 (int) $row->attachment_id,
             )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
         }
-        $ref = $post['images'][$index];
+        $ref = $post->images[$index];
         if ($ref['urn'] !== (string) $row->urn) {
             throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
         }
@@ -368,8 +364,7 @@ function pmir_job_images(string $urn, array $post): array
         $images[] = ['urn' => $ref['urn'], 'alt' => $alt];
         $attachments[] = ['urn' => $ref['urn'], 'id' => (int) $row->attachment_id, 'url' => $url];
     }
-    $post['images'] = $images;
-    return [$post, $attachments];
+    return [new PmirParsedPost($post->urn, $post->commentary, $post->published_ms, $post->is_reshare, $images), $attachments];
 }
 
 /** @return array<string, array{0: string, 1: string}> */

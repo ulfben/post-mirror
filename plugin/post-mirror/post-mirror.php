@@ -31,6 +31,7 @@ const PMIR_POST_URN = '/^urn:li:(share|ugcPost):[0-9]+$/D';
 const PMIR_IMAGE_URN = '/^urn:li:image:[A-Za-z0-9_-]+$/D';
 
 require_once __DIR__ . '/includes/schema.php';
+require_once __DIR__ . '/includes/types.php';
 require_once __DIR__ . '/includes/text.php';
 require_once __DIR__ . '/includes/model.php';
 require_once __DIR__ . '/includes/render.php';

@@ -29,25 +29,25 @@ final class ModelTest extends TestCase
     public function testParsesAPublicPublishedOrganizationPost(): void
     {
         $raw = self::raw(['content' => ['media' => ['id' => 'urn:li:image:Photo_1', 'altText' => 'A photo']]]);
-        $this->assertSame([
-            'urn' => 'urn:li:share:1001',
-            'commentary' => 'Synthetic post',
-            'published_ms' => 1669550430000,
-            'is_reshare' => false,
-            'images' => [['urn' => 'urn:li:image:Photo_1', 'alt' => 'A photo']],
-        ], \pmir_parse_post($raw, self::ORGANIZATION));
+        $this->assertEquals(new \PmirParsedPost(
+            'urn:li:share:1001',
+            'Synthetic post',
+            1669550430000,
+            false,
+            [['urn' => 'urn:li:image:Photo_1', 'alt' => 'A photo']],
+        ), \pmir_parse_post($raw, self::ORGANIZATION));
     }
 
     public function testAcceptsUgcPostUrns(): void
     {
         $parsed = \pmir_parse_post(self::raw(['id' => 'urn:li:ugcPost:99']), self::ORGANIZATION);
-        $this->assertSame('urn:li:ugcPost:99', $parsed['urn'] ?? null);
+        $this->assertSame('urn:li:ugcPost:99', $parsed?->urn);
     }
 
     public function testAcceptsAFloatPublicationDate(): void
     {
         $parsed = \pmir_parse_post(self::raw(['publishedAt' => 1669550430000.5]), self::ORGANIZATION);
-        $this->assertSame(1669550430000.5, $parsed['published_ms'] ?? null);
+        $this->assertSame(1669550430000.5, $parsed?->published_ms);
     }
 
     #[DataProvider('publishedBoundaryProvider')]
@@ -56,7 +56,7 @@ final class ModelTest extends TestCase
         try {
             $parsed = \pmir_parse_post(self::raw(['publishedAt' => $published]), self::ORGANIZATION);
             $this->assertTrue($accepted, 'Publication date was accepted unexpectedly');
-            $this->assertSame($published, $parsed['published_ms'] ?? null);
+            $this->assertSame($published, $parsed?->published_ms);
         } catch (InvalidArgumentException $exception) {
             $this->assertFalse($accepted, $exception->getMessage());
             $this->assertSame('Invalid LinkedIn publication date', $exception->getMessage());
@@ -177,14 +177,14 @@ final class ModelTest extends TestCase
         $raw = self::raw();
         unset($raw['commentary']);
         $parsed = \pmir_parse_post($raw, self::ORGANIZATION);
-        $this->assertSame('', $parsed['commentary'] ?? null);
+        $this->assertSame('', $parsed?->commentary);
     }
 
     #[DataProvider('contentProvider')]
     public function testExtractsImagesFromContent(mixed $content, array $expected): void
     {
         $parsed = \pmir_parse_post(self::raw(['content' => $content]), self::ORGANIZATION);
-        $this->assertSame($expected, $parsed['images'] ?? null);
+        $this->assertSame($expected, $parsed?->images);
     }
 
     public static function contentProvider(): array
@@ -244,7 +244,7 @@ final class ModelTest extends TestCase
     {
         $raw = self::raw(['reshareContext' => $context]);
         $parsed = \pmir_parse_post($raw, self::ORGANIZATION);
-        $this->assertSame($expected, $parsed['is_reshare'] ?? null);
+        $this->assertSame($expected, $parsed?->is_reshare);
     }
 
     public static function reshareProvider(): array
@@ -263,7 +263,7 @@ final class ModelTest extends TestCase
         $raw = self::raw();
         unset($raw['reshareContext']);
         $parsed = \pmir_parse_post($raw, self::ORGANIZATION);
-        $this->assertFalse($parsed['is_reshare'] ?? null);
+        $this->assertFalse($parsed?->is_reshare);
     }
 
     #[DataProvider('skipReasonProvider')]

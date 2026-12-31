@@ -85,7 +85,7 @@ final class RestClassifyTest extends TestCase
             'empty array' => [(object) ['errors' => []], 'errors', []],
             'non-empty string' => [(object) ['errors' => 'not-a-map'], 'errors', []],
             'integer' => [(object) ['errors' => 5], 'errors', []],
-            'list' => [(object) ['errors' => [1]], 'errors', []],
+            'list' => [(object) ['errors' => [1]], 'errors', [1]],
         ];
     }
 
@@ -170,19 +170,22 @@ final class RestClassifyTest extends TestCase
         );
     }
 
+    /**
+     * @param list<\PmirPostRecord> $records
+     * @return list<array{id: string, reason: string}>
+     */
+    private static function records(array $records): array
+    {
+        return array_map(static fn(\PmirPostRecord $record): array => ['id' => $record->id, 'reason' => $record->reason], $records);
+    }
+
     public function testClassifiesOneReturnedPost(): void
     {
-        $this->assertSame(
+        $this->assertEquals(
             [
                 'kind' => 'post',
                 'raw' => self::raw(),
-                'parsed' => [
-                    'urn' => 'urn:li:share:1001',
-                    'commentary' => 'Synthetic post',
-                    'published_ms' => 1669550430000,
-                    'is_reshare' => false,
-                    'images' => [],
-                ],
+                'parsed' => new \PmirParsedPost('urn:li:share:1001', 'Synthetic post', 1669550430000, false, []),
             ],
             \pmir_classify_post_result('urn:li:share:1001', self::raw(), [], [], self::ORGANIZATION),
         );
@@ -273,11 +276,11 @@ final class RestClassifyTest extends TestCase
         $this->assertSame([
             ['id' => 'urn:li:share:1002', 'reason' => 'post is no longer public and published'],
             ['id' => 'urn:li:share:1003', 'reason' => 'post author is no longer the configured organization'],
-        ], $classified['skipped']);
+        ], self::records($classified['skipped']));
         $this->assertSame([
             ['id' => 'urn:li:share:1004', 'reason' => 'LinkedIn result key does not match post ID'],
             ['id' => 'urn:li:share:1006', 'reason' => 'LinkedIn reported status 404'],
-        ], $classified['rejected']);
+        ], self::records($classified['rejected']));
         $this->assertSame(['urn:li:share:1006'], $classified['not_found']);
         $this->assertSame(
             ['urn:li:share:1004' => true, 'urn:li:share:1006' => true],
@@ -300,7 +303,7 @@ final class RestClassifyTest extends TestCase
         $this->assertCount(1, $returned['posts']);
         $this->assertSame([
             ['id' => 'urn:li:share:1002', 'reason' => 'LinkedIn returned an unrequested post'],
-        ], $returned['rejected']);
+        ], self::records($returned['rejected']));
         $this->assertSame([], $returned['not_found']);
         $this->assertSame(['urn:li:share:1002' => true], $returned['rejected_ids']);
     }
@@ -317,7 +320,7 @@ final class RestClassifyTest extends TestCase
         );
         $this->assertSame(['urn:li:share:1001'], array_column($returned['posts'], 'urn'));
         $this->assertSame($raw, $returned['posts'][0]['raw']);
-        $this->assertSame('Synthetic post', $returned['posts'][0]['parsed']['commentary']);
+        $this->assertSame('Synthetic post', $returned['posts'][0]['parsed']->commentary);
     }
 
     public function testAsksForAtMostTwentyImagesAtATime(): void
@@ -343,7 +346,7 @@ final class RestClassifyTest extends TestCase
             ['id' => 'urn:li:share:4', 'reason' => 'LinkedIn did not return this post'],
             ['id' => 'urn:li:share:5', 'reason' => 'LinkedIn reported status 429'],
             ['id' => '6', 'reason' => 'LinkedIn did not return this post'],
-        ], $result['rejected']);
+        ], self::records($result['rejected']));
         $this->assertSame(['urn:li:share:3'], $result['not_found']);
         $this->assertSame([
             'urn:li:share:2' => true,
@@ -387,7 +390,7 @@ final class RestClassifyTest extends TestCase
         $this->assertSame([
             ['id' => 'urn:li:share:2', 'reason' => 'LinkedIn reported status 404'],
             ['id' => 'urn:li:share:4', 'reason' => 'LinkedIn lookup failed'],
-        ], $result['rejected']);
+        ], self::records($result['rejected']));
         $this->assertSame(['urn:li:share:2'], $result['not_found']);
     }
 
@@ -410,7 +413,7 @@ final class RestClassifyTest extends TestCase
             ['id' => 'urn:li:share:4', 'reason' => 'LinkedIn did not return this post'],
             ['id' => 'urn:li:share:5', 'reason' => 'LinkedIn reported status 500'],
             ['id' => 'urn:li:share:6', 'reason' => 'LinkedIn reported status 404'],
-        ], $result['rejected']);
+        ], self::records($result['rejected']));
         $this->assertSame(['urn:li:share:2', 'urn:li:share:6'], $result['not_found']);
         $without_requested = \pmir_classify_results(
             ['urn:li:share:1' => self::raw(['id' => 'urn:li:share:1'])],
@@ -423,9 +426,9 @@ final class RestClassifyTest extends TestCase
     }
 
     #[DataProvider('imageResultProvider')]
-    public function testClassifiesOneImageResult(string $urn, mixed $image, array $expected): void
+    public function testClassifiesOneImageResult(string $urn, mixed $image, \PmirImageAnswer $expected): void
     {
-        $this->assertSame($expected, \pmir_classify_image_result($urn, $image, 1000000));
+        $this->assertEquals($expected, \pmir_classify_image_result($urn, $image, 1000000));
     }
 
     public static function imageResultProvider(): array
@@ -437,67 +440,67 @@ final class RestClassifyTest extends TestCase
             'valid update' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => $expires, 'altText' => 'A photo'],
-                ['kind' => 'update', 'url' => $url, 'expires' => 1000600, 'alt' => 'A photo'],
+                new \PmirImageAnswer('update', url: $url, expires: 1000600, alt: 'A photo'),
             ],
             'missing alt' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => $expires],
-                ['kind' => 'update', 'url' => $url, 'expires' => 1000600, 'alt' => null],
+                new \PmirImageAnswer('update', url: $url, expires: 1000600),
             ],
             'non-string alt' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => $expires, 'altText' => ['bad']],
-                ['kind' => 'update', 'url' => $url, 'expires' => 1000600, 'alt' => null],
+                new \PmirImageAnswer('update', url: $url, expires: 1000600),
             ],
             'null expiry uses default' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => null],
-                ['kind' => 'update', 'url' => $url, 'expires' => 1000600, 'alt' => null],
+                new \PmirImageAnswer('update', url: $url, expires: 1000600),
             ],
-            'invalid urn' => ['urn:li:share:1', ['id' => $urn], ['kind' => 'invalid']],
-            'non-array image' => [$urn, 'bad', ['kind' => 'invalid']],
-            'empty image' => [$urn, [], ['kind' => 'invalid']],
-            'list image' => [$urn, ['x'], ['kind' => 'invalid']],
-            'id mismatch' => [$urn, ['id' => 'urn:li:image:Other'], ['kind' => 'invalid']],
+            'invalid urn' => ['urn:li:share:1', ['id' => $urn], new \PmirImageAnswer('invalid')],
+            'non-array image' => [$urn, 'bad', new \PmirImageAnswer('invalid')],
+            'empty image' => [$urn, [], new \PmirImageAnswer('invalid')],
+            'list image' => [$urn, ['x'], new \PmirImageAnswer('invalid')],
+            'id mismatch' => [$urn, ['id' => 'urn:li:image:Other'], new \PmirImageAnswer('invalid')],
             'missing status' => [
                 $urn,
                 ['id' => $urn],
-                ['kind' => 'unavailable_status', 'status' => null, 'reason' => 'LinkedIn reported status UNKNOWN'],
+                new \PmirImageAnswer('unavailable_status', reason: 'LinkedIn reported status UNKNOWN'),
             ],
             '503 status' => [
                 $urn,
                 ['id' => $urn, 'status' => 503],
-                ['kind' => 'unavailable_status', 'status' => 503, 'reason' => 'LinkedIn reported status 503'],
+                new \PmirImageAnswer('unavailable_status', status: 503, reason: 'LinkedIn reported status 503'),
             ],
             'string status' => [
                 $urn,
                 ['id' => $urn, 'status' => 'PENDING'],
-                ['kind' => 'unavailable_status', 'status' => 'PENDING', 'reason' => 'LinkedIn reported status PENDING'],
+                new \PmirImageAnswer('unavailable_status', status: 'PENDING', reason: 'LinkedIn reported status PENDING'),
             ],
             'http url' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => 'http://media.licdn.com/a.jpg', 'downloadUrlExpiresAt' => $expires],
-                ['kind' => 'invalid_url'],
+                new \PmirImageAnswer('invalid_url'),
             ],
             'non-cdn url' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => 'https://example.org/a.jpg', 'downloadUrlExpiresAt' => $expires],
-                ['kind' => 'invalid_url'],
+                new \PmirImageAnswer('invalid_url'),
             ],
             'missing url' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrlExpiresAt' => $expires],
-                ['kind' => 'invalid_url'],
+                new \PmirImageAnswer('invalid_url'),
             ],
             'expired url' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => 1000000000],
-                ['kind' => 'invalid_url'],
+                new \PmirImageAnswer('invalid_url'),
             ],
             'string expiry' => [
                 $urn,
                 ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => (string) $expires],
-                ['kind' => 'invalid_url'],
+                new \PmirImageAnswer('invalid_url'),
             ],
         ];
     }
@@ -546,7 +549,7 @@ final class RestClassifyTest extends TestCase
             ['id' => 'urn:li:image:F', 'reason' => 'Image download URL is invalid or expired'],
             ['id' => 'urn:li:image:G', 'reason' => 'Image result is invalid'],
             ['id' => 'urn:li:share:1', 'reason' => 'Image result is invalid'],
-        ], $result['rejected']);
+        ], self::records($result['rejected']));
         $this->assertSame(5, $result['unavailable_count']);
         $this->assertSame(
             [
@@ -592,7 +595,7 @@ final class RestClassifyTest extends TestCase
             ['id' => 'urn:li:image:F', 'reason' => 'LinkedIn image lookup failed'],
             ['id' => 'urn:li:share:1', 'reason' => 'LinkedIn reported status 500'],
             ['id' => 'urn:li:share:2', 'reason' => 'LinkedIn image lookup failed'],
-        ], $result['rejected']);
+        ], self::records($result['rejected']));
     }
 
     public function testReadsImageBatchInput(): void

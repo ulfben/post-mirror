@@ -10,9 +10,7 @@ if (!defined('ABSPATH')) {
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 
-/**
- * @param list<array{id: mixed, reason: mixed}> $entries
- */
+/** @param list<PmirPostRecord> $entries */
 function pmir_record_seen(string $outcome, array $entries, int $now): void
 {
     global $wpdb;
@@ -22,9 +20,9 @@ function pmir_record_seen(string $outcome, array $entries, int $now): void
              VALUES (%s, %s, %s, %d, %d, 1)
              ON DUPLICATE KEY UPDATE outcome = VALUES(outcome), reason = VALUES(reason),
                  last_seen = VALUES(last_seen), seen = seen + 1",
-            (string) $entry['id'],
+            $entry->id,
             (string) $outcome,
-            (string) $entry['reason'],
+            $entry->reason,
             (int) $now,
             (int) $now,
         ));
