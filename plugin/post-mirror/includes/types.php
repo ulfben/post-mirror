@@ -65,7 +65,9 @@ final class PmirPostResult
     /** Whether the lookup failed in a way worth retrying. */
     public function is_transient(): bool
     {
-        return $this->kind === 'rejected' && pmir_transient_post_status($this->status);
+        return $this->kind === 'rejected'
+            && preg_match(PMIR_POST_URN, $this->urn) === 1
+            && pmir_transient_post_status($this->status);
     }
 }
 

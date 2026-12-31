@@ -416,6 +416,42 @@ def main():
         got = plugin[case["name"]]
         assert got == want, f"{case['name']}: reference {want!r}, plugin {got!r}"
     print(f"PASS prepare rules ({len(cases)} cases; parse_batch and Queue.prepare parity)")
+    transient_requests_test()
+
+
+def transient_requests_test():
+    valid = "urn:li:share:1"
+    invalid = "not-a-post"
+    image = "urn:li:image:1"
+    result = run_plugin(
+        [
+            {
+                "name": "transient_ids",
+                "seed_requests": [],
+                "steps": [
+                    {
+                        "body": body(
+                            {
+                                "requested_ids": [valid, invalid, image],
+                                "response": {
+                                    "results": {},
+                                    "statuses": {valid: 503, invalid: 503, image: 503},
+                                },
+                            }
+                        )
+                    }
+                ],
+            }
+        ]
+    )["transient_ids"]
+    rejected = result["responses"][0]["data"]["rejected"]
+    assert rejected == [
+        {"id": valid, "reason": "LinkedIn reported status 503"},
+        {"id": invalid, "reason": "LinkedIn reported status 503"},
+        {"id": image, "reason": "LinkedIn reported status 503"},
+    ], rejected
+    assert result["requests"] == [valid], result
+    print("PASS transient requests (only valid post URNs are asked for again)")
 
 
 if __name__ == "__main__":
