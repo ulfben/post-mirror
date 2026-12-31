@@ -103,22 +103,16 @@ function pmir_rest_validation_response(mixed $response, mixed $handler, mixed $r
 {
     if (!$response instanceof WP_Error || $response->get_error_code() !== 'rest_invalid_json'
         || !$request instanceof WP_REST_Request
-        || pmir_make_route($request->get_route()) === null) {
+        || !pmir_is_make_route($request->get_route())) {
         return $response;
     }
     return new WP_REST_Response(['error' => __('Invalid JSON payload', 'post-mirror')], 400);
 }
 
-/** Which Make endpoint a REST route names, matched case-insensitively like WordPress routes. */
-function pmir_make_route(string $route): ?string
+/** Whether Make posts to this REST route; case is ignored, as WordPress does. */
+function pmir_is_make_route(string $route): bool
 {
-    if (preg_match('@^/post-mirror/v1/prepare$@i', $route) === 1) {
-        return 'prepare';
-    }
-    if (preg_match('@^/post-mirror/v1/images$@i', $route) === 1) {
-        return 'images';
-    }
-    return null;
+    return preg_match('@^/post-mirror/v1/(?:prepare|images)$@i', $route) === 1;
 }
 
 function pmir_status_text(mixed $value): string
@@ -193,7 +187,7 @@ function pmir_rest_pre_dispatch(mixed $result, mixed $server, mixed $request): m
     if (!$request instanceof WP_REST_Request) {
         return $result;
     }
-    if (pmir_make_route($request->get_route()) === null || $request->get_method() !== 'POST') {
+    if (!pmir_is_make_route($request->get_route()) || $request->get_method() !== 'POST') {
         return $result;
     }
     if (pmir_authorized($request) !== true) {
