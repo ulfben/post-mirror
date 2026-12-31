@@ -1,5 +1,5 @@
 {
-  "name": "Post Mirror - refresh pending image URLs",
+  "name": "Post Mirror - recovery",
   "flow": [
     {
       "id": 1,
@@ -26,110 +26,383 @@
         "designer": {
           "x": 300,
           "y": 0,
-          "name": "Find pending image downloads"
+          "name": "Find requested posts and missing image downloads"
         }
       }
     },
     {
       "id": 2,
-      "module": "builtin:BasicFeeder",
+      "module": "builtin:BasicRouter",
       "version": 1,
       "parameters": {},
-      "mapper": {
-        "array": "{{1.data.image_batches}}"
-      },
+      "mapper": null,
       "metadata": {
         "designer": {
           "x": 600,
           "y": 0,
-          "name": "Iterate missing image batches"
+          "name": "Fetch requested posts, then images"
         }
-      }
-    },
-    {
-      "id": 3,
-      "module": "linkedin:MakeAPICall",
-      "version": 2,
-      "parameters": {},
-      "mapper": {
-        "url": "/rest/images",
-        "method": "GET",
-        "sendUnencodedQueryString": true,
-        "qs": [
-          {
-            "key": "ids",
-            "value": "{{2.ids_query}}"
-          }
-        ],
-        "headers": [
-          {
-            "key": "X-Restli-Protocol-Version",
-            "value": "2.0.0"
-          },
-          {
-            "key": "Linkedin-Version",
-            "value": "202605"
-          },
-          {
-            "key": "X-RestLi-Method",
-            "value": "BATCH_GET"
-          }
-        ]
       },
-      "metadata": {
-        "designer": {
-          "x": 900,
-          "y": 0,
-          "name": "Get image download URLs"
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 3,
+              "module": "builtin:BasicFeeder",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "array": "{{1.data.post_batches}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 900,
+                  "y": 0,
+                  "name": "Iterate requested post batches"
+                }
+              },
+              "filter": {
+                "name": "There are posts to fetch",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{length(1.data.post_batches)}}",
+                      "o": "number:greater",
+                      "b": "0"
+                    }
+                  ]
+                ]
+              },
+              "onerror": [
+                {
+                  "id": 13,
+                  "module": "builtin:Ignore",
+                  "version": 1,
+                  "metadata": {
+                    "designer": {
+                      "x": 3900,
+                      "y": 150,
+                      "name": "Ignore a failed post batch"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 4,
+              "module": "linkedin:MakeAPICall",
+              "version": 2,
+              "parameters": {},
+              "mapper": {
+                "url": "/rest/posts",
+                "method": "GET",
+                "sendUnencodedQueryString": true,
+                "qs": [
+                  {
+                    "key": "ids",
+                    "value": "{{3.ids_query}}"
+                  }
+                ],
+                "headers": [
+                  {
+                    "key": "X-Restli-Protocol-Version",
+                    "value": "2.0.0"
+                  },
+                  {
+                    "key": "Linkedin-Version",
+                    "value": "202611"
+                  },
+                  {
+                    "key": "X-RestLi-Method",
+                    "value": "BATCH_GET"
+                  }
+                ]
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1200,
+                  "y": 0,
+                  "name": "Get requested posts"
+                }
+              },
+              "onerror": [
+                {
+                  "id": 14,
+                  "module": "builtin:Ignore",
+                  "version": 1,
+                  "metadata": {
+                    "designer": {
+                      "x": 4200,
+                      "y": 150,
+                      "name": "Ignore a failed post batch"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {
+                "space": ""
+              },
+              "mapper": {
+                "object": "{{4.body}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1500,
+                  "y": 0,
+                  "name": "Serialize LinkedIn response"
+                }
+              },
+              "onerror": [
+                {
+                  "id": 15,
+                  "module": "builtin:Ignore",
+                  "version": 1,
+                  "metadata": {
+                    "designer": {
+                      "x": 4500,
+                      "y": 150,
+                      "name": "Ignore a failed post batch"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {
+                "space": ""
+              },
+              "mapper": {
+                "object": "{{3.ids}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1800,
+                  "y": 0,
+                  "name": "Serialize requested post IDs"
+                }
+              },
+              "onerror": [
+                {
+                  "id": 16,
+                  "module": "builtin:Ignore",
+                  "version": 1,
+                  "metadata": {
+                    "designer": {
+                      "x": 4800,
+                      "y": 150,
+                      "name": "Ignore a failed post batch"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 7,
+              "module": "http:MakeRequest",
+              "version": 4,
+              "parameters": {
+                "authenticationType": "apiKeyConnection",
+                "tlsType": ""
+              },
+              "mapper": {
+                "url": "https://example.invalid/wp-json/post-mirror/v1/prepare",
+                "method": "post",
+                "contentType": "json",
+                "inputMethod": "jsonString",
+                "jsonStringBodyContent": "{\"requested_ids\":{{6.json}},\"response\":{{5.json}}}",
+                "parseResponse": true,
+                "stopOnHttpError": true,
+                "timeout": 60,
+                "allowRedirects": false,
+                "shareCookies": false,
+                "requestCompressedContent": true
+              },
+              "metadata": {
+                "designer": {
+                  "x": 2100,
+                  "y": 0,
+                  "name": "Queue requested posts"
+                }
+              },
+              "onerror": [
+                {
+                  "id": 17,
+                  "module": "builtin:Ignore",
+                  "version": 1,
+                  "metadata": {
+                    "designer": {
+                      "x": 5100,
+                      "y": 150,
+                      "name": "Ignore a failed post batch"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 8,
+              "module": "http:MakeRequest",
+              "version": 4,
+              "parameters": {
+                "authenticationType": "apiKeyConnection",
+                "tlsType": ""
+              },
+              "mapper": {
+                "url": "https://example.invalid/wp-json/post-mirror/v1/prepare",
+                "method": "post",
+                "contentType": "json",
+                "inputMethod": "jsonString",
+                "jsonStringBodyContent": "{\"results\":{}}",
+                "parseResponse": true,
+                "stopOnHttpError": true,
+                "timeout": 60,
+                "allowRedirects": false,
+                "shareCookies": false,
+                "requestCompressedContent": true
+              },
+              "metadata": {
+                "designer": {
+                  "x": 2400,
+                  "y": 0,
+                  "name": "Find missing image downloads"
+                }
+              },
+              "filter": {
+                "name": "There was work in the first answer",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{length(1.data.post_batches)}}",
+                      "o": "number:greater",
+                      "b": "0"
+                    }
+                  ],
+                  [
+                    {
+                      "a": "{{length(1.data.image_batches)}}",
+                      "o": "number:greater",
+                      "b": "0"
+                    }
+                  ]
+                ]
+              }
+            },
+            {
+              "id": 9,
+              "module": "builtin:BasicFeeder",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "array": "{{8.data.image_batches}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 2700,
+                  "y": 0,
+                  "name": "Iterate missing image batches"
+                }
+              }
+            },
+            {
+              "id": 10,
+              "module": "linkedin:MakeAPICall",
+              "version": 2,
+              "parameters": {},
+              "mapper": {
+                "url": "/rest/images",
+                "method": "GET",
+                "sendUnencodedQueryString": true,
+                "qs": [
+                  {
+                    "key": "ids",
+                    "value": "{{9.ids_query}}"
+                  }
+                ],
+                "headers": [
+                  {
+                    "key": "X-Restli-Protocol-Version",
+                    "value": "2.0.0"
+                  },
+                  {
+                    "key": "Linkedin-Version",
+                    "value": "202611"
+                  },
+                  {
+                    "key": "X-RestLi-Method",
+                    "value": "BATCH_GET"
+                  }
+                ]
+              },
+              "metadata": {
+                "designer": {
+                  "x": 3000,
+                  "y": 0,
+                  "name": "Get image download URLs"
+                }
+              }
+            },
+            {
+              "id": 11,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {
+                "space": ""
+              },
+              "mapper": {
+                "object": "{{10.body}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 3300,
+                  "y": 0,
+                  "name": "Serialize LinkedIn response"
+                }
+              }
+            },
+            {
+              "id": 12,
+              "module": "http:MakeRequest",
+              "version": 4,
+              "parameters": {
+                "authenticationType": "apiKeyConnection",
+                "tlsType": ""
+              },
+              "mapper": {
+                "url": "https://example.invalid/wp-json/post-mirror/v1/images",
+                "method": "post",
+                "contentType": "json",
+                "inputMethod": "jsonString",
+                "jsonStringBodyContent": "{{11.json}}",
+                "parseResponse": true,
+                "stopOnHttpError": true,
+                "timeout": 60,
+                "allowRedirects": false,
+                "shareCookies": false,
+                "requestCompressedContent": true
+              },
+              "metadata": {
+                "designer": {
+                  "x": 3600,
+                  "y": 0,
+                  "name": "Supply image download URLs"
+                }
+              }
+            }
+          ]
         }
-      }
-    },
-    {
-      "id": 4,
-      "module": "json:TransformToJSON",
-      "version": 1,
-      "parameters": {
-        "space": ""
-      },
-      "mapper": {
-        "object": "{{3.body}}"
-      },
-      "metadata": {
-        "designer": {
-          "x": 1200,
-          "y": 0,
-          "name": "Serialize LinkedIn response"
-        }
-      }
-    },
-    {
-      "id": 5,
-      "module": "http:MakeRequest",
-      "version": 4,
-      "parameters": {
-        "authenticationType": "apiKeyConnection",
-        "tlsType": ""
-      },
-      "mapper": {
-        "url": "https://example.invalid/wp-json/post-mirror/v1/images",
-        "method": "post",
-        "contentType": "json",
-        "inputMethod": "jsonString",
-        "jsonStringBodyContent": "{{4.json}}",
-        "parseResponse": true,
-        "stopOnHttpError": true,
-        "timeout": 60,
-        "allowRedirects": false,
-        "shareCookies": false,
-        "requestCompressedContent": true
-      },
-      "metadata": {
-        "designer": {
-          "x": 1500,
-          "y": 0,
-          "name": "Supply image download URLs"
-        }
-      }
+      ]
     }
   ],
   "metadata": {

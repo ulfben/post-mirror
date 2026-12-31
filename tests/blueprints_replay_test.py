@@ -1,4 +1,4 @@
-"""Replay the Make recovery and fetch scenarios against the plugin's REST routes."""
+"""Replay the Make recovery scenario against the plugin's REST routes."""
 
 import json
 import os
@@ -56,7 +56,7 @@ def raw_post(urn, images=()):
     if len(images) == 1:
         content = {"media": {"id": images[0], "altText": "Replay image"}}
     elif images:
-        content = {"multiImage": {"images": [{"id": image} for image in images]}}
+        content = {"multiImage": {"images": [{"id": image, "altText": "Replay image"} for image in images]}}
     return {
         "id": urn,
         "author": ORG,
@@ -73,18 +73,21 @@ def ids_from_query(ids_query):
     return [urllib.parse.unquote(item) for item in ids_query[5:-1].split(",") if item]
 
 
+def request_source(urn):
+    return php("echo json_encode(pmir_request_source(" + json.dumps(urn) + "));")
+
+
 def supply_images(image_batches):
     supplied = 0
     for batch in image_batches:
         image_urns = ids_from_query(batch["ids_query"])
         assert image_urns, batch
-        link = "https://fake.licdn.com/replay/" + image_urns[0][-6:]
         linkedin_body = {
             "results": {
                 image_urn: {
                     "id": image_urn,
                     "status": "AVAILABLE",
-                    "downloadUrl": link + "?sig=replay",
+                    "downloadUrl": "https://fake.licdn.com/replay/" + image_urn[-6:] + "?sig=replay",
                     "downloadUrlExpiresAt": int((time.time() + 3600) * 1000),
                 }
                 for image_urn in image_urns
@@ -100,17 +103,24 @@ def supply_images(image_batches):
     return supplied
 
 
-def wait_for_state(urn, states, limit=30):
-    started = time.time()
-    while time.time() - started < limit:
-        state = php(
-            "global $wpdb; echo json_encode($wpdb->get_var("
-            "$wpdb->prepare('SELECT state FROM ' . pmir_table('jobs') . ' WHERE urn = %s', " + json.dumps(urn) + ")));"
-        )
-        if state in states:
-            return state
-        time.sleep(1)
-    raise AssertionError(f"{urn} did not reach {states}; last state {state}")
+def finish_import(urn):
+    """Run the worker rounds WP-Cron would ask for until the post is imported."""
+    state = php(
+        "global $wpdb; $urn = "
+        + json.dumps(urn)
+        + "; "
+        + "$state = null; "
+        + "$sql = 'SELECT state FROM ' . pmir_table('jobs') . ' WHERE urn = %s'; "
+        + "for ($i = 0; $i < 8; $i++) { "
+        + "$state = $wpdb->get_var($wpdb->prepare($sql, $urn)); "
+        + "if ($state === 'imported' || $state === null) { break; } "
+        + "pmir_work(); "
+        + "} "
+        + "$state = $wpdb->get_var($wpdb->prepare($sql, $urn)); "
+        + "echo json_encode($state);"
+    )
+    assert state == "imported", (urn, state)
+    return state
 
 
 def cleanup():
@@ -141,99 +151,158 @@ echo json_encode(['ok' => true]);
     )
 
 
-def replay_recovery():
-    post_urn = f"{PREFIX}0101"
-    image_urn = "urn:li:image:ReplayImage001"
-    status, first = call(
-        "prepare",
-        {"requested_ids": [post_urn], "response": {"results": {post_urn: raw_post(post_urn, (image_urn,))}}},
-    )
-    assert status == 200 and first["accepted"] == 1, first
-    assert first["image_batches"], first
-
-    # Recovery module 1: ask for pending image downloads.
-    status, reply = call("prepare", {"results": {}})
-    assert status == 200, reply
-    batches = reply["image_batches"]
-    assert batches, reply
-    assert any(image_urn in ids_from_query(batch["ids_query"]) for batch in batches), batches
-
-    # Recovery modules 2-5: iterate batches, get LinkedIn image URLs, stringify and POST /images.
-    supplied = supply_images(batches)
-    assert supplied >= 1, supplied
-    assert wait_for_state(post_urn, {"imported"}) == "imported"
-    status, empty = call("prepare", {"results": {}})
-    assert not empty["image_batches"], empty
-    row = php(
-        "global $wpdb; echo json_encode($wpdb->get_row($wpdb->prepare("
-        '"SELECT a.ID, a.post_status, m.meta_value AS source '
-        "FROM {$wpdb->posts} a JOIN {$wpdb->postmeta} m ON m.post_id = a.ID "
-        "AND m.meta_key = '_linkedin_mirror_source' WHERE m.meta_value = %s\", "
-        + json.dumps(post_urn)
-        + "), ARRAY_A));"
-    )
-    assert row and row["post_status"] == "pending" and row["source"] == post_urn, row
-    print("PASS replay recovery (image_batches -> LinkedIn -> /images -> imported)")
-
-
-def replay_fetch():
-    post_urn = f"{PREFIX}0201"
-    image_urn = "urn:li:image:ReplayImage002"
-    requested = php(
-        "update_option('pmir_test_no_loopback', 1, false); echo json_encode(pmir_request_post("
-        + json.dumps(post_urn)
-        + "));"
-    )
-    assert requested is True, requested
-
-    # Fetch module 1: ask for requested posts.
-    status, found = call("prepare", {"results": {}})
-    assert status == 200 and found["post_batches"], found
-    batch = found["post_batches"][0]
-    assert batch["ids"] == [post_urn], batch
-    assert batch["ids_query"] == "List(" + urllib.parse.quote(post_urn, safe="") + ")", batch
-
-    # Fetch modules 2-5: iterate post batches and get the full posts from LinkedIn.
-    post_urns = batch["ids"]
-    linkedin_response = {
-        "results": {urn: raw_post(urn, (image_urn,)) for urn in post_urns},
+def run_post_route(batch, images_by_urn):
+    """Modules 3-7: LinkedIn posts, two serializers, then POST /prepare."""
+    response = {
+        "results": {urn: raw_post(urn, images_by_urn.get(urn, ())) for urn in batch["ids"]},
         "statuses": {},
         "errors": {},
     }
-    ids_json = json.dumps(batch["ids"])
-    response_json = json.dumps(linkedin_response)
+    return call("prepare", {"requested_ids": batch["ids"], "response": response})
 
-    # Fetch module 6: serialize both and POST /prepare.
-    prepared = json.loads('{"requested_ids":' + ids_json + ',"response":' + response_json + "}")
-    status, queued = call("prepare", prepared)
+
+def replay_empty_night():
+    status, reply = call("prepare", {"results": {}})
+    assert status == 200, reply
+    assert reply["post_batches"] == [] and reply["image_batches"] == [], reply
+    print("PASS replay empty night (root Prepare only; 1 operation)")
+
+
+def replay_requested_post_two_images():
+    post_urn = f"{PREFIX}0101"
+    image_urns = ["urn:li:image:ReplayImage001", "urn:li:image:ReplayImage002"]
+    assert php("echo json_encode(pmir_request_post(" + json.dumps(post_urn) + "));") is True
+
+    # Root Prepare (module 1) returns one post batch and no image batch yet.
+    status, first = call("prepare", {"results": {}})
+    assert status == 200 and len(first["post_batches"]) == 1, first
+    assert first["post_batches"][0]["ids"] == [post_urn], first
+    assert first["image_batches"] == [], first
+
+    # Route 1 (modules 3-7) fetches the post and queues its images.
+    status, queued = run_post_route(first["post_batches"][0], {post_urn: image_urns})
     assert status == 200 and queued["accepted"] == 1, queued
-    assert not queued["post_batches"], queued
+    assert queued["post_batches"] == [], queued
+    assert len(queued["image_batches"]) == 1, queued
+    assert sorted(ids_from_query(queued["image_batches"][0]["ids_query"])) == sorted(image_urns), queued
+
+    # Route 2 (modules 8-12) asks Prepare again and supplies both images in one batch.
+    status, second = call("prepare", {"results": {}})
+    assert status == 200 and len(second["image_batches"]) == 1, second
+    assert sorted(ids_from_query(second["image_batches"][0]["ids_query"])) == sorted(image_urns), second
+    supplied = supply_images(second["image_batches"])
+    assert supplied == 2, supplied
+    assert finish_import(post_urn) == "imported"
+    assert request_source(post_urn) is None
+    print("PASS replay requested post (2 images in 1 batch; 11 operations)")
+
+
+def replay_transient_batch():
+    good_urn = f"{PREFIX}0201"
+    retry_urn = f"{PREFIX}0202"
+    rate_limited_urn = f"{PREFIX}0203"
+    status, acquired = call(
+        "prepare",
+        {
+            "requested_ids": [good_urn, retry_urn, rate_limited_urn],
+            "response": {
+                "results": {good_urn: raw_post(good_urn)},
+                "errors": {
+                    retry_urn: {"status": 503},
+                    rate_limited_urn: {"status": 429},
+                },
+            },
+        },
+    )
+    assert status == 200 and acquired["accepted"] == 1, acquired
+    assert request_source(retry_urn) == "automatic", request_source(retry_urn)
+    assert request_source(rate_limited_urn) == "automatic", request_source(rate_limited_urn)
+    assert sorted(ids_from_query(acquired["post_batches"][0]["ids_query"])) == sorted([retry_urn, rate_limited_urn])
+
+    # The next recovery run fetches both again and supplies their images.
+    status, first = call("prepare", {"results": {}})
+    assert status == 200 and len(first["post_batches"]) == 1, first
+    batch = first["post_batches"][0]
+    assert sorted(batch["ids"]) == sorted([retry_urn, rate_limited_urn]), batch
+    images = {
+        retry_urn: ("urn:li:image:ReplayImage003",),
+        rate_limited_urn: ("urn:li:image:ReplayImage004",),
+    }
+    status, queued = run_post_route(batch, images)
+    assert status == 200 and queued["accepted"] == 2, queued
+    assert len(queued["image_batches"]) == 1, queued
+    status, second = call("prepare", {"results": {}})
+    assert status == 200 and second["image_batches"], second
+    assert supply_images(second["image_batches"]) == 2
+    for urn in (retry_urn, rate_limited_urn, good_urn):
+        assert finish_import(urn) == "imported"
+        assert request_source(urn) is None
+    print("PASS replay transient batch (503 and 429 retried and imported)")
+
+
+def replay_image_only():
+    post_urn = f"{PREFIX}0301"
+    image_urn = "urn:li:image:ReplayImage005"
+    status, queued = call(
+        "prepare",
+        {"requested_ids": [post_urn], "response": {"results": {post_urn: raw_post(post_urn, (image_urn,))}}},
+    )
+    assert status == 200 and queued["accepted"] == 1, queued
     assert queued["image_batches"], queued
 
-    # Fetch modules 7-10: supply the image download URLs.
-    supplied = supply_images(queued["image_batches"])
-    assert supplied >= 1, supplied
-    assert wait_for_state(post_urn, {"imported"}) == "imported"
-    assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(post_urn) + "));") is False
-    row = php(
-        "global $wpdb; echo json_encode($wpdb->get_row($wpdb->prepare("
-        '"SELECT a.ID, a.post_status, c.meta_value AS complete '
-        "FROM {$wpdb->posts} a JOIN {$wpdb->postmeta} m ON m.post_id = a.ID "
-        "AND m.meta_key = '_linkedin_mirror_source' AND m.meta_value = %s "
-        "JOIN {$wpdb->postmeta} c ON c.post_id = a.ID AND c.meta_key = '_linkedin_mirror_complete'\", "
-        + json.dumps(post_urn)
-        + "), ARRAY_A));"
+    # No posts are requested; route 1 stops and route 2 refreshes the image URL.
+    status, first = call("prepare", {"results": {}})
+    assert status == 200 and first["post_batches"] == [] and first["image_batches"], first
+    status, second = call("prepare", {"results": {}})
+    assert status == 200 and second["image_batches"], second
+    assert supply_images(second["image_batches"]) == 1
+    assert finish_import(post_urn) == "imported"
+    print("PASS replay image-only recovery (post route skipped; image route runs)")
+
+
+def replay_post_error_does_not_stop_images():
+    pending_post = f"{PREFIX}0401"
+    image_urn = "urn:li:image:ReplayImage006"
+    requested_post = f"{PREFIX}0402"
+    status, queued = call(
+        "prepare",
+        {
+            "requested_ids": [pending_post],
+            "response": {"results": {pending_post: raw_post(pending_post, (image_urn,))}},
+        },
     )
-    assert row and row["post_status"] == "pending" and row["complete"] == "1", row
-    print("PASS replay fetch (post_batches -> LinkedIn -> /prepare -> images -> imported)")
+    assert status == 200 and queued["accepted"] == 1 and queued["image_batches"], queued
+    assert php("echo json_encode(pmir_request_post(" + json.dumps(requested_post) + "));") is True
+
+    status, first = call("prepare", {"results": {}})
+    assert status == 200 and len(first["post_batches"]) == 1 and len(first["image_batches"]) == 1, first
+    assert first["post_batches"][0]["ids"] == [requested_post], first
+
+    # Route 1's LinkedIn call fails and its Ignore handlers swallow the error.
+    # Route 2 still runs: it asks Prepare again and supplies the pending image.
+    status, second = call("prepare", {"results": {}})
+    assert status == 200 and second["image_batches"], second
+    assert supply_images(second["image_batches"]) == 1
+    assert finish_import(pending_post) == "imported"
+    assert request_source(requested_post) == "person"
+    status, next_run = call("prepare", {"results": {}})
+    assert status == 200 and next_run["post_batches"][0]["ids"] == [requested_post], next_run
+    print("PASS replay post error isolation (route 1 fails; route 2 still supplies images)")
 
 
 def main():
     saved = php("echo json_encode(get_option('pmir_test_no_loopback', null));")
     cleanup()
     try:
-        replay_recovery()
-        replay_fetch()
+        php("update_option('pmir_test_no_loopback', 1, false); echo json_encode(true);")
+        replay_empty_night()
+        replay_requested_post_two_images()
+        cleanup()
+        replay_transient_batch()
+        cleanup()
+        replay_image_only()
+        cleanup()
+        replay_post_error_does_not_stop_images()
     finally:
         cleanup()
         php(
