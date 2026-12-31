@@ -252,6 +252,12 @@ final class RestClassifyTest extends TestCase
         $this->assertFalse($temporary->is_not_found());
         $this->assertTrue($temporary->is_transient());
 
+        $malformed = new \PmirPostResult('not-a-post', 'rejected', 'LinkedIn reported status 503', 503);
+        $this->assertFalse($malformed->is_transient());
+
+        $image = new \PmirPostResult('urn:li:image:1', 'rejected', 'LinkedIn reported status 503', 503);
+        $this->assertFalse($image->is_transient());
+
         $post = new \PmirPostResult('urn:li:share:3', 'post', '', 200, self::raw());
         $this->assertFalse($post->is_not_found());
         $this->assertFalse($post->is_transient());

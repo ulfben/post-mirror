@@ -187,7 +187,7 @@ def make_only():
         assert state == "imported", state
         post = web_php(
             """
-        $id = pmir_find_post(__URN__, pmir_post_slug(__URN__))['id'];
+        $id = pmir_find_post(__URN__)['id'];
         $attachment = pmir_find_media(__URN__, __IMAGE__)['id'] ?? null;
         echo json_encode([
             'id' => $id,
@@ -628,9 +628,7 @@ def setup_gate():
 def existing_post():
     """A pending job whose post is already published must finish without downloading anything."""
     urn = "urn:li:share:6452"
-    old_slug = "linkedin-share-6452"
-    script = (
-        """
+    script = """
     global $wpdb;
     $urn = __URN__;
     $saved = [
@@ -672,9 +670,9 @@ def existing_post():
         $post_id = (int) wp_insert_post(wp_slash([
             'post_type' => 'post',
             'post_status' => 'publish',
-            'post_title' => 'Existing post found by its old slug',
+            'post_title' => 'Existing post found by its source metadata',
             'post_content' => 'Already on the site.',
-            'post_name' => __SLUG__,
+            'meta_input' => ['_linkedin_mirror_source' => $urn],
         ]), true);
         $payload = [
             'id' => $urn,
@@ -777,10 +775,7 @@ def existing_post():
         }
     }
     echo json_encode($result);
-    """.replace("__URN__", json.dumps(urn))
-        .replace("__ORG__", json.dumps(ORG))
-        .replace("__SLUG__", json.dumps(old_slug))
-    )
+    """.replace("__URN__", json.dumps(urn)).replace("__ORG__", json.dumps(ORG))
     result = web_php(script)
     assert result["post_id"] > 0, result
     assert result["state"] == "imported", result

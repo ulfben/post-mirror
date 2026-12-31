@@ -452,7 +452,7 @@ function pmir_step(stdClass $job, ?float $deadline = null): void
     pmir_record_step_attempt((string) $job->urn, $attempt);
     $image = null;
     try {
-        $found = pmir_find_post((string) $job->urn, pmir_post_slug((string) $job->urn));
+        $found = pmir_find_post((string) $job->urn);
         if ($found['id'] !== null && $found['complete']) {
             pmir_finish_existing_import((string) $job->urn, (int) $found['id']);
             return;

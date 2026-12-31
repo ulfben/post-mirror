@@ -248,18 +248,17 @@ and a post that fails again moves behind the rest. The
 ### Posts already on the site
 
 Before creating a post, the plugin looks for an existing copy by source
-metadata, by the deterministic import slug, or by the "Originally posted on
-LinkedIn" paragraph at the end (or immediately before the images in older
-imports). A link to the post elsewhere in an article is not a match. If more
-than one post matches, the import stops with a clear error instead of picking
-one. Only a draft the importer can prove it started is changed; everything
-else is left alone. A finished post is recognised before any image or link is
-fetched, so importing it again creates no new attachments. A configured
-category or tag that no longer exists is reported as an error with a reason.
-An image upload or draft left half-saved by a killed request is recognised on
-retry by its unique attachment title or placeholder slug; missing metadata and
-image sizes are filled in and the existing row is finished instead of making a
-duplicate.
+metadata. If no post has that metadata, it looks for an interrupted draft of
+this import: a draft by the configured author with the reserved placeholder
+slug. No other post counts as an import, whatever its text or slug says. If
+more than one post matches, the import stops with a clear error instead of
+picking one. Only a draft the importer can prove it started is changed;
+everything else is left alone. A finished post is recognised before any image
+or link is fetched, so importing it again creates no new attachments. A configured category or tag that no longer exists is
+reported as an error with a reason. An image upload or draft left half-saved by
+a killed request is recognised on retry by its unique attachment title or
+placeholder slug; missing metadata and image sizes are filled in and the
+existing row is finished instead of making a duplicate.
 
 ## Uninstall
 

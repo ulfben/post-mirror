@@ -12,32 +12,19 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
 /**
- * Find the WordPress post that already holds a LinkedIn source, by metadata,
- * deterministic slug, or the older attribution paragraph.
+ * Find the WordPress post that already holds a LinkedIn source, by source
+ * metadata, or an interrupted draft by its placeholder slug and configured
+ * author when no post carries the metadata.
  * Returns ['id' => int|null, 'complete' => bool] or throws when ambiguous.
  *
  * @return array{id: int|null, complete: bool}
  */
-function pmir_find_post(string $urn, string $slug): array
+function pmir_find_post(string $urn): array
 {
     if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
-    $url = 'https://www.linkedin.com/feed/update/';
-    $candidates = pmir_find_post_candidates($urn, $slug, $url);
-    $ids = [];
-    foreach ($candidates as $candidate) {
-        $post = get_post((int) $candidate);
-        if ($post === null) {
-            // It was deleted after the query found it.
-            continue;
-        }
-        $is_source = $post->post_name === $slug
-            || get_post_meta($post->ID, '_linkedin_mirror_source', true) === $urn;
-        if ($is_source || pmir_content_has_attribution($post->post_content, $url, $urn)) {
-            $ids[] = (int) $post->ID;
-        }
-    }
+    $ids = pmir_find_post_ids($urn);
     if (count($ids) > 1) {
         throw new InvalidArgumentException(__('Multiple WordPress posts match this LinkedIn source', 'post-mirror'));
     }
@@ -48,61 +35,37 @@ function pmir_find_post(string $urn, string $slug): array
     return ['id' => $id, 'complete' => pmir_post_is_complete($id, $urn)];
 }
 
-/** @return array<int, string> */
-function pmir_find_post_candidates(string $urn, string $slug, string $url): array
+/**
+ * Source metadata identifies an import. When no post has it, accept only a
+ * draft by the configured author carrying the reserved placeholder slug, as
+ * left behind by an interrupted request.
+ *
+ * @return list<string>
+ */
+function pmir_find_post_ids(string $urn): array
 {
     global $wpdb;
-    $candidates = pmir_db_col(
+    $ids = pmir_db_col(
         "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
-         LEFT JOIN {$wpdb->postmeta} m ON m.post_id=p.ID AND m.meta_key='_linkedin_mirror_source'
+         JOIN {$wpdb->postmeta} m ON m.post_id=p.ID
+           AND m.meta_key='_linkedin_mirror_source' AND m.meta_value=%s
          WHERE p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft')
-           AND (m.meta_value=%s OR p.post_name=%s)
          ORDER BY p.ID LIMIT 2",
-        [$urn, $slug],
+        [$urn],
     );
-    if ($candidates !== []) {
-        return $candidates;
+    if ($ids !== []) {
+        return $ids;
     }
-    // Earlier imports may only carry the source link at the end of the text.
+    $author = (int) get_option('pmir_author', 0);
+    if ($author <= 0) {
+        return [];
+    }
     return pmir_db_col(
-        "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
-         WHERE p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft')
-           AND (p.post_name=%s OR p.post_content LIKE %s OR p.post_content LIKE %s)
-         ORDER BY p.ID",
-        [
-            $slug,
-            '%' . $wpdb->esc_like($url . $urn . '/') . '%',
-            '%' . $wpdb->esc_like($url . rawurlencode($urn) . '/') . '%',
-        ],
+        "SELECT ID FROM {$wpdb->posts}
+         WHERE post_type='post' AND post_status='draft' AND post_author=%d AND post_name=%s
+         ORDER BY ID LIMIT 2",
+        [$author, pmir_pending_slug($urn)],
     );
-}
-
-function pmir_content_has_attribution(string $content, string $url, string $urn): bool
-{
-    // A reference to the source anywhere in another article is not an import marker.
-    foreach (array_reverse(parse_blocks($content)) as $block) {
-        $block_name = $block['blockName'] ?? null;
-        $inner = $block['innerHTML'];
-        $trimmed = trim($inner);
-        if (($block_name === null || $block_name === '' || $block_name === '0')
-            && ($trimmed === '' || $trimmed === '0')) {
-            continue;
-        }
-        // Older importers placed the attribution immediately before their media.
-        if (in_array($block_name, ['core/image', 'core/gallery'], true)) {
-            continue;
-        }
-        if ($block_name === 'core/paragraph'
-            && trim(wp_strip_all_tags($inner)) === 'Originally posted on LinkedIn') {
-            $tags = new WP_HTML_Tag_Processor($inner);
-            if ($tags->next_tag('A')) {
-                $href = $tags->get_attribute('href');
-                return is_string($href) && rawurldecode($href) === $url . $urn . '/';
-            }
-        }
-        return false;
-    }
-    return false;
 }
 
 function pmir_post_is_complete(int $id, string $urn): bool
@@ -141,7 +104,7 @@ function pmir_save_post(
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if ($existing === null) {
-        $found = pmir_find_post($urn, pmir_post_slug($urn));
+        $found = pmir_find_post($urn);
         if ($found['id'] !== null && $found['complete']) {
             return (int) $found['id'];
         }
@@ -290,7 +253,7 @@ function pmir_create_post(stdClass $job, ?int $existing = null): int
 {
     $urn = (string) $job->urn;
     if ($existing === null) {
-        $found = pmir_find_post($urn, pmir_post_slug($urn));
+        $found = pmir_find_post($urn);
         if ($found['id'] !== null && $found['complete']) {
             return (int) $found['id'];
         }

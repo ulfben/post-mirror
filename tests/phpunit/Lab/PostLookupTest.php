@@ -3,6 +3,7 @@
 namespace PostMirror\Tests\Lab;
 
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PmirPermanentImportException;
 use RuntimeException;
 
@@ -11,45 +12,152 @@ final class PostLookupTest extends LabTestCase
     private const URL = 'https://www.linkedin.com/feed/update/';
     private const ORGANIZATION = 'urn:li:organization:123456';
 
+    private mixed $previousAuthor;
+
+    private int $contributor = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->previousAuthor = get_option('pmir_author', false);
+        update_option('pmir_author', 1, false);
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+        if ($this->previousAuthor === false) {
+            delete_option('pmir_author');
+        } else {
+            update_option('pmir_author', $this->previousAuthor, false);
+        }
+        if ($this->contributor > 0) {
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($this->contributor, 1);
+            $this->contributor = 0;
+        }
+    }
+
+    private static function attributionParagraph(string $urn): string
+    {
+        return \pmir_paragraph_block(
+            '<em><a href="' . self::URL . $urn . '/">Originally posted on LinkedIn</a></em>',
+        );
+    }
+
+    private function createContributor(): int
+    {
+        $suffix = bin2hex(random_bytes(6));
+        $id = wp_insert_user([
+            'user_login' => 'pmir_contributor_' . $suffix,
+            'user_pass' => 'synthetic-password',
+            'user_email' => 'pmir_' . $suffix . '@example.org',
+            'role' => 'contributor',
+        ]);
+        if (is_wp_error($id) || !is_int($id)) {
+            throw new RuntimeException(
+                'Could not create contributor: ' . (is_wp_error($id) ? $id->get_error_message() : 'unknown error'),
+            );
+        }
+        $this->contributor = $id;
+        return $id;
+    }
+
+    private function assertImportMakesItsOwnPost(string $urn, int $existing): void
+    {
+        $before = get_post($existing);
+        $imported = \pmir_save_post(
+            $urn,
+            'Imported post ' . $urn,
+            'Body.',
+            '2021-02-03 04:05:06',
+            0,
+            1,
+            0,
+            0,
+        );
+        $this->createdPosts[] = $imported;
+        $this->assertNotSame($existing, $imported);
+        $after = get_post($existing);
+        $this->assertNotNull($before);
+        $this->assertNotNull($after);
+        $this->assertSame($before->post_status, $after->post_status);
+        $this->assertSame($before->post_content, $after->post_content);
+        $this->assertSame($before->post_name, $after->post_name);
+        $this->assertSame($before->post_title, $after->post_title);
+        $this->assertSame($before->post_author, $after->post_author);
+        $this->assertSame($before->post_modified_gmt, $after->post_modified_gmt);
+        $this->assertSame('', get_post_meta($existing, '_linkedin_mirror_source', true));
+    }
+
     public function testFindPostReturnsEmptyWhenNoPostMatches(): void
     {
         $urn = 'urn:li:share:990001';
-        $this->assertSame(
-            ['id' => null, 'complete' => false],
-            \pmir_find_post($urn, \pmir_post_slug($urn)),
-        );
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($urn));
     }
 
-    public function testFindPostFindsAPostBySourceMetadataOrSlug(): void
+    public function testFindPostFindsAPostBySourceMetadataOnly(): void
     {
         $urn = 'urn:li:share:990002';
         $byMeta = $this->createPost(['post_name' => 'unrelated-meta-post'], ['_linkedin_mirror_source' => $urn]);
-        $this->assertSame(['id' => $byMeta, 'complete' => true], \pmir_find_post($urn, \pmir_post_slug($urn)));
-
-        $urn = 'urn:li:share:990003';
-        $slug = \pmir_post_slug($urn);
-        $bySlug = $this->createPost(['post_name' => $slug]);
-        $this->assertSame(['id' => $bySlug, 'complete' => true], \pmir_find_post($urn, $slug));
+        $this->assertSame(['id' => $byMeta, 'complete' => true], \pmir_find_post($urn));
     }
 
-    public function testFindPostFindsAnOlderImportByItsAttributionParagraph(): void
+    public function testFindPostDoesNotUseALegacySlugOrTheAttributionParagraph(): void
     {
-        $urn = 'urn:li:share:990004';
-        $content = \pmir_paragraph_block(
-            '<em><a href="' . self::URL . $urn . '/">Originally posted on LinkedIn</a></em>',
-        );
-        $id = $this->createPost(['post_name' => 'older-import-without-meta', 'post_content' => $content]);
-        $this->assertSame(['id' => $id, 'complete' => true], \pmir_find_post($urn, \pmir_post_slug($urn)));
+        $slugUrn = 'urn:li:share:990003';
+        $this->createPost(['post_name' => 'linkedin-share-990003']);
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($slugUrn));
+
+        $paragraphUrn = 'urn:li:share:990004';
+        $this->createPost([
+            'post_name' => 'older-import-without-meta',
+            'post_content' => self::attributionParagraph($paragraphUrn),
+        ]);
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($paragraphUrn));
+
+        $encodedUrn = 'urn:li:share:990005';
+        $this->createPost([
+            'post_name' => 'older-import-encoded-address',
+            'post_content' => \pmir_paragraph_block(
+                '<em><a href="' . self::URL . rawurlencode($encodedUrn) . '/">Originally posted on LinkedIn</a></em>',
+            ),
+        ]);
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($encodedUrn));
     }
 
-    public function testFindPostFindsAnOlderImportWithAnEncodedAttributionAddress(): void
+    public function testFindPostFindsAnInterruptedDraftByItsPlaceholderSlugAndAuthor(): void
     {
-        $urn = 'urn:li:share:990005';
-        $content = \pmir_paragraph_block(
-            '<em><a href="' . self::URL . rawurlencode($urn) . '/">Originally posted on LinkedIn</a></em>',
+        $contributor = $this->createContributor();
+        $urn = 'urn:li:share:990011';
+        $pending = $this->createPost([
+            'post_status' => 'draft',
+            'post_author' => 1,
+            'post_name' => \pmir_pending_slug($urn),
+        ]);
+        $this->assertSame(['id' => $pending, 'complete' => false], \pmir_find_post($urn));
+        $this->assertSame(
+            $pending,
+            \pmir_save_post($urn, 'Finished post', 'Body.', '2021-02-03 04:05:06', 0, 1, 0, 0),
         );
-        $id = $this->createPost(['post_name' => 'older-import-encoded-address', 'post_content' => $content]);
-        $this->assertSame(['id' => $id, 'complete' => true], \pmir_find_post($urn, \pmir_post_slug($urn)));
+        $this->assertSame('pending', get_post_status($pending));
+        $this->assertSame($urn, get_post_meta($pending, '_linkedin_mirror_source', true));
+
+        $otherUrn = 'urn:li:share:990012';
+        $this->createPost([
+            'post_status' => 'draft',
+            'post_author' => $contributor,
+            'post_name' => \pmir_pending_slug($otherUrn),
+        ]);
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($otherUrn));
+
+        $publishedUrn = 'urn:li:share:990013';
+        $this->createPost([
+            'post_status' => 'publish',
+            'post_author' => 1,
+            'post_name' => \pmir_pending_slug($publishedUrn),
+        ]);
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($publishedUrn));
     }
 
     public function testFindPostIgnoresTrashedAndAutoDraftPosts(): void
@@ -58,46 +166,47 @@ final class PostLookupTest extends LabTestCase
         $trashed = $this->createPost([], ['_linkedin_mirror_source' => $urn]);
         wp_trash_post($trashed);
         $this->createPost(['post_status' => 'auto-draft'], ['_linkedin_mirror_source' => $urn]);
-        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($urn, \pmir_post_slug($urn)));
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($urn));
     }
 
     public function testFindPostRejectsAmbiguousMatches(): void
     {
         $urn = 'urn:li:share:990007';
-        $slug = \pmir_post_slug($urn);
-        $this->createPost(['post_name' => $slug]);
+        $this->createPost(['post_name' => 'first-matching-post'], ['_linkedin_mirror_source' => $urn]);
         $this->createPost(['post_name' => 'second-matching-post'], ['_linkedin_mirror_source' => $urn]);
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Multiple WordPress posts match this LinkedIn source');
-        \pmir_find_post($urn, $slug);
+        \pmir_find_post($urn);
     }
 
     public function testFindPostRejectsAnInvalidUrn(): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid LinkedIn post URN');
-        \pmir_find_post('not-a-urn', 'slug');
+        \pmir_find_post('not-a-urn');
     }
 
-    public function testFindPostCandidatesLimitsMetaOrSlugMatchesToTwo(): void
+    /** @param array<string, string> $args */
+    #[DataProvider('postsByOtherUsersProvider')]
+    public function testImportLeavesPostsByOtherUsersAlone(string $urn, array $args): void
     {
-        $urn = 'urn:li:share:990008';
-        $first = $this->createPost([], ['_linkedin_mirror_source' => $urn]);
-        $second = $this->createPost([], ['_linkedin_mirror_source' => $urn]);
-        $this->createPost([], ['_linkedin_mirror_source' => $urn]);
-        $candidates = \pmir_find_post_candidates($urn, 'no-such-slug', self::URL);
-        $this->assertSame([$first, $second], array_map('intval', $candidates));
+        $existing = $this->createPost(['post_author' => $this->createContributor()] + $args);
+        $this->assertImportMakesItsOwnPost($urn, $existing);
     }
 
-    public function testFindPostCandidatesFallsBackToLinksInPostContent(): void
+    /** @return array<string, array{string, array<string, string>}> */
+    public static function postsByOtherUsersProvider(): array
     {
-        $urn = 'urn:li:share:990009';
-        $content = \pmir_paragraph_block(
-            '<em><a href="' . self::URL . $urn . '/">Originally posted on LinkedIn</a></em>',
-        );
-        $id = $this->createPost(['post_name' => 'content-only-candidate', 'post_content' => $content]);
-        $candidates = \pmir_find_post_candidates($urn, 'another-slug', self::URL);
-        $this->assertSame([$id], array_map('intval', $candidates));
+        $urn = 'urn:li:share:990021';
+        $paragraph = ['post_content' => self::attributionParagraph($urn)];
+        $slug = ['post_name' => 'linkedin-share-990021'];
+        return [
+            'draft with the attribution paragraph' => [$urn, ['post_status' => 'draft'] + $paragraph],
+            'draft with an import slug' => [$urn, ['post_status' => 'draft'] + $slug],
+            'draft with the placeholder slug' => [$urn, ['post_status' => 'draft', 'post_name' => \pmir_pending_slug($urn)]],
+            'published post with the attribution paragraph' => [$urn, ['post_status' => 'publish'] + $paragraph],
+            'published post with an import slug' => [$urn, ['post_status' => 'publish'] + $slug],
+        ];
     }
 
     public function testPostIsCompleteOnlyForFinishedOrUnownedDrafts(): void

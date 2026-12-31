@@ -23,8 +23,9 @@ create the post. Every step is committed before the next starts, so a request
 that is killed costs one step and creates no duplicate.
 
 Posts wait under Posts > Pending Review until an editor publishes them. Images
-are imported into the Media Library, and imported text, links, images and page
-titles are treated as untrusted content.
+are imported into the Media Library, where WordPress serves them publicly,
+before the post is reviewed. Imported text, links, images and page titles are
+treated as untrusted content.
 
 == Installation ==
 
