@@ -23,7 +23,12 @@ final class LinksTest extends TestCase
             'only tracking removed' => ['https://example.org/page?utm_source=li', 'https://example.org/page'],
             'trailing question kept' => ['https://example.org/page?', 'https://example.org/page?'],
             'uppercase scheme and host kept' => ['HTTPS://Example.ORG/Path?utm_medium=x&z=1', 'https://Example.ORG/Path?z=1'],
-            'percent encoding becomes plus' => ['https://example.org/a%20b?x=a%20b&utm_source=1', 'https://example.org/a%20b?x=a+b'],
+            'percent encoding kept' => ['https://example.org/a%20b?x=a%20b&utm_source=1', 'https://example.org/a%20b?x=a%20b'],
+            'query parts kept as written' => [
+                'https://example.org/p?a=1&a=2&x.y=3&q=a%20b&empty=&flag&utm_source=li',
+                'https://example.org/p?a=1&a=2&x.y=3&q=a%20b&empty=&flag',
+            ],
+            'encoded tracking key' => ['https://example.org/x?utm%5Fsource=1&a=1', 'https://example.org/x?a=1'],
             'plus kept' => ['https://example.org/a?x=1+2&utm_source=1', 'https://example.org/a?x=1+2'],
             'uppercase tracking key' => ['https://example.org/x?UTM_SOURCE=1&a=1', 'https://example.org/x?a=1'],
             'fbclid' => ['https://example.org/x?fbclid=1&a=1', 'https://example.org/x?a=1'],

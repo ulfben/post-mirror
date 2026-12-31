@@ -49,18 +49,43 @@ function pmir_clean_url(mixed $value): string
         || !is_string($host) || in_array($host, ['', '0'], true)) {
         return $value;
     }
-    $params = [];
-    wp_parse_str((string) ($parts['query'] ?? ''), $params);
-    $tracking = [];
-    foreach (array_keys($params) as $key) {
-        if (preg_match('~' . PMIR_TRACKING_PATTERN . '~Di', (string) $key) === 1) {
-            $tracking[] = (string) $key;
-        }
-    }
-    if ($tracking === []) {
+    $query = $parts['query'] ?? null;
+    if (!is_string($query) || $query === '') {
         return $candidate;
     }
-    return remove_query_arg($tracking, $candidate);
+    $new_query = pmir_clean_query($query);
+    if ($new_query === null) {
+        return $candidate;
+    }
+    $query_start = strpos($candidate, '?');
+    if ($query_start === false) {
+        return $candidate;
+    }
+    $fragment_start = strpos($candidate, '#', $query_start);
+    $base = substr($candidate, 0, $query_start);
+    if (stripos($base, 'http://') === 0) {
+        $base = 'http://' . substr($base, 7);
+    } elseif (stripos($base, 'https://') === 0) {
+        $base = 'https://' . substr($base, 8);
+    }
+    $fragment = $fragment_start === false ? '' : substr($candidate, $fragment_start);
+    return $base . ($new_query === '' ? '' : '?' . $new_query) . $fragment;
+}
+
+/** Remove tracking parameters from a query string, keeping the rest as written. */
+function pmir_clean_query(string $query): ?string
+{
+    $kept = [];
+    $dropped = false;
+    foreach (explode('&', $query) as $part) {
+        $name = explode('=', $part, 2)[0];
+        if (preg_match('~' . PMIR_TRACKING_PATTERN . '~Di', urldecode($name)) === 1) {
+            $dropped = true;
+            continue;
+        }
+        $kept[] = $part;
+    }
+    return $dropped ? implode('&', $kept) : null;
 }
 
 function pmir_is_shortened_link(mixed $value): bool
