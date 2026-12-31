@@ -87,7 +87,6 @@ add_filter('site_status_tests', 'pmir_site_status_tests');
 add_filter('debug_information', 'pmir_debug_information');
 
 add_action('admin_menu', 'pmir_admin_menu');
-add_action('admin_menu', 'pmir_register_command_pages');
 add_action('admin_init', 'pmir_register_settings');
 add_action('admin_init', 'pmir_handle_list_bulk');
 add_action('admin_notices', 'pmir_admin_notice');

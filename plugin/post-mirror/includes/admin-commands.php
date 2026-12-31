@@ -11,46 +11,6 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for these administrator actions.
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names come from $wpdb->prefix and fixed suffixes; all values are prepared.
 
-/** Register the Post Mirror command pages under Settings. */
-function pmir_register_command_pages(): void
-{
-    add_submenu_page(
-        'options-general.php',
-        __('Post Mirror Lists', 'post-mirror'),
-        __('Post Mirror Lists', 'post-mirror'),
-        'manage_options',
-        'post-mirror-lists',
-        'pmir_render_lists_page',
-    );
-    add_submenu_page(
-        'options-general.php',
-        __('Post Mirror Reconcile', 'post-mirror'),
-        __('Post Mirror Reconcile', 'post-mirror'),
-        'manage_options',
-        'post-mirror-reconcile',
-        'pmir_render_reconcile_page',
-    );
-    add_submenu_page(
-        'options-general.php',
-        __('Post Mirror Report', 'post-mirror'),
-        __('Post Mirror Report', 'post-mirror'),
-        'manage_options',
-        'post-mirror-report',
-        'pmir_render_report_page',
-    );
-}
-
-/**
- * A link to a Post Mirror page under Settings.
- *
- * @param array<string, mixed> $args
- */
-function pmir_admin_page_url(string $page, array $args = []): string
-{
-    $url = admin_url('options-general.php?page=' . rawurlencode($page));
-    return $args !== [] ? add_query_arg($args, $url) : $url;
-}
-
 /**
  * Keep a fetch command's result briefly for this user and redirect back.
  *
@@ -85,8 +45,12 @@ function pmir_results_kind(array $results): string
 function pmir_redirect_back(): void
 {
     $target = wp_get_referer();
+    if ($target === false) {
+        $raw = wp_get_raw_referer();
+        $target = is_string($raw) && $raw !== '' ? wp_validate_redirect($raw, '') : '';
+    }
     $admin_path = (string) wp_parse_url(admin_url(), PHP_URL_PATH);
-    if (!is_string($target)
+    if ($target === ''
         || (strpos($target, admin_url()) !== 0 && ($admin_path === '' || strpos($target, $admin_path) !== 0))) {
         $target = pmir_admin_url();
     }
@@ -94,12 +58,13 @@ function pmir_redirect_back(): void
     exit;
 }
 
-/** A GET search form around WP_List_Table::search_box(), carrying the page and view. */
-function pmir_render_search_form(string $page, string $view, WP_List_Table $table): void
+/** A GET search form around WP_List_Table::search_box(), carrying the page, tab and view. */
+function pmir_render_search_form(string $tab, string $view, WP_List_Table $table): void
 {
     ?>
     <form method="get" action="<?php echo esc_url(admin_url('options-general.php')); ?>" class="pmir-search-form">
-        <input type="hidden" name="page" value="<?php echo esc_attr($page); ?>" />
+        <input type="hidden" name="page" value="post-mirror" />
+        <input type="hidden" name="tab" value="<?php echo esc_attr($tab); ?>" />
         <input type="hidden" name="view" value="<?php echo esc_attr($view); ?>" />
         <?php $table->search_box(__('Search posts', 'post-mirror'), 'pmir-list'); ?>
     </form>
@@ -315,14 +280,9 @@ function pmir_handle_retry_all(): void
     pmir_redirect_back();
 }
 
-/** Reconcile page: the four differences between the queue and WordPress. */
-function pmir_render_reconcile_page(): void
+/** Reconcile tab: the four differences between the queue and WordPress. */
+function pmir_render_reconcile_tab(): void
 {
-    if (!current_user_can('manage_options')) {
-        wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
-    }
-    nocache_headers();
-    pmir_require_list_tables();
     $report = pmir_reconcile();
     $sections = [
         'missing' => __('Missing from WordPress', 'post-mirror'),
@@ -338,32 +298,23 @@ function pmir_render_reconcile_page(): void
     $table = new Pmir_Reconcile_Table($view, $report[$view], $report['counts']);
     $table->prepare_items();
     ?>
-    <div class="wrap">
-        <h1><?php esc_html_e('Post Mirror Reconcile', 'post-mirror'); ?></h1>
+        <p><?php esc_html_e('Reconcile lists posts that are missing from WordPress, in the trash, reassigned to another source, or unknown to the queue.', 'post-mirror'); ?></p>
         <p><?php esc_html_e('This page compares the import queue with WordPress and changes nothing. Use Fetch to request a post again.', 'post-mirror'); ?></p>
-        <p><a href="<?php echo esc_url(pmir_admin_url()); ?>"><?php esc_html_e('Back to Post Mirror settings', 'post-mirror'); ?></a></p>
-        <?php pmir_render_fetch_result(); ?>
         <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
         <?php pmir_render_fetch_form(); ?>
         <h2><?php echo esc_html($sections[$view]); ?></h2>
         <?php $table->views(); ?>
-        <?php pmir_render_search_form('post-mirror-reconcile', $view, $table); ?>
-        <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-reconcile', ['view' => $view])); ?>">
+        <?php pmir_render_search_form('reconcile', $view, $table); ?>
+        <form method="post" action="<?php echo esc_url(pmir_admin_url('reconcile', ['view' => $view])); ?>">
             <input type="hidden" name="pmir_table" value="<?php echo esc_attr('reconcile_' . $view); ?>" />
             <?php $table->display(); ?>
         </form>
-    </div>
     <?php
 }
 
-/** Lists page: failed and blocked, skipped, rejected and requested posts, one list at a time. */
-function pmir_render_lists_page(): void
+/** Lists tab: failed and blocked, skipped, rejected and requested posts, one list at a time. */
+function pmir_render_lists_tab(): void
 {
-    if (!current_user_can('manage_options')) {
-        wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
-    }
-    nocache_headers();
-    pmir_require_list_tables();
     $titles = [
         'problems' => __('Posts that failed or are blocked', 'post-mirror'),
         'skipped' => __('Skipped posts', 'post-mirror'),
@@ -381,32 +332,22 @@ function pmir_render_lists_page(): void
     }
     $table->prepare_items();
     ?>
-    <div class="wrap">
-        <h1><?php esc_html_e('Post Mirror Lists', 'post-mirror'); ?></h1>
-        <p><a href="<?php echo esc_url(pmir_admin_url()); ?>"><?php esc_html_e('Back to Post Mirror settings', 'post-mirror'); ?></a></p>
-        <?php pmir_render_fetch_result(); ?>
         <h2><?php echo esc_html($titles[$view]); ?></h2>
         <?php $table->views(); ?>
-        <?php pmir_render_search_form('post-mirror-lists', $view, $table); ?>
+        <?php pmir_render_search_form('lists', $view, $table); ?>
         <?php if ($view === 'problems') : ?>
             <?php pmir_retry_all_form(); ?>
         <?php endif; ?>
-        <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-lists', ['view' => $view])); ?>">
+        <form method="post" action="<?php echo esc_url(pmir_admin_url('lists', ['view' => $view])); ?>">
             <input type="hidden" name="pmir_table" value="<?php echo esc_attr($view); ?>" />
             <?php $table->display(); ?>
         </form>
-    </div>
     <?php
 }
 
-/** Report page: counts of every post seen and the reasons for skipped and rejected posts. */
-function pmir_render_report_page(): void
+/** Report tab: counts of every post seen and the reasons for skipped and rejected posts. */
+function pmir_render_report_tab(): void
 {
-    if (!current_user_can('manage_options')) {
-        wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
-    }
-    nocache_headers();
-    pmir_require_list_tables();
     $report = pmir_report();
     $counts = [
         'total' => __('Seen posts', 'post-mirror'),
@@ -436,10 +377,7 @@ function pmir_render_report_page(): void
     }
     $table->prepare_items();
     ?>
-    <div class="wrap">
-        <h1><?php esc_html_e('Post Mirror Report', 'post-mirror'); ?></h1>
-        <p><a href="<?php echo esc_url(pmir_admin_url()); ?>"><?php esc_html_e('Back to Post Mirror settings', 'post-mirror'); ?></a></p>
-        <?php pmir_render_fetch_result(); ?>
+        <p><?php esc_html_e('Report counts every post seen and groups the reasons for skipped and rejected posts.', 'post-mirror'); ?></p>
         <h2><?php esc_html_e('Every post seen', 'post-mirror'); ?></h2>
         <table class="widefat striped" style="max-width: 30em">
             <tbody>
@@ -456,15 +394,14 @@ function pmir_render_report_page(): void
         <?php pmir_render_fetch_form(); ?>
         <h2><?php echo esc_html($titles[$view]); ?></h2>
         <?php $table->views(); ?>
-        <?php pmir_render_search_form('post-mirror-report', $view, $table); ?>
+        <?php pmir_render_search_form('report', $view, $table); ?>
         <?php if ($view === 'skipped_reshares') : ?>
-            <form method="post" action="<?php echo esc_url(pmir_admin_page_url('post-mirror-report', ['view' => $view])); ?>">
+            <form method="post" action="<?php echo esc_url(pmir_admin_url('report', ['view' => $view])); ?>">
                 <input type="hidden" name="pmir_table" value="skipped" />
                 <?php $table->display(); ?>
             </form>
         <?php else : ?>
             <?php $table->display(); ?>
         <?php endif; ?>
-    </div>
     <?php
 }

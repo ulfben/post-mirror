@@ -26,18 +26,46 @@ function pmir_require_list_tables(): void
 /** Register the page under Settings. */
 function pmir_admin_menu(): void
 {
-    add_options_page(__('Post Mirror', 'post-mirror'), __('Post Mirror', 'post-mirror'), 'manage_options', 'post-mirror', 'pmir_render_settings_page');
+    add_options_page(__('Post Mirror', 'post-mirror'), __('Post Mirror', 'post-mirror'), 'manage_options', 'post-mirror', 'pmir_render_admin_page');
 }
 
 /**
- * The settings page address, optionally with query arguments.
+ * The Post Mirror page address, optionally for a tab and with query arguments.
  *
+ * @param string $tab The tab slug; the default settings tab is left out of the address.
  * @param array<string, mixed> $args
  */
-function pmir_admin_url(array $args = []): string
+function pmir_admin_url(string $tab = 'settings', array $args = []): string
 {
+    if ($tab !== '' && $tab !== 'settings') {
+        $args = ['tab' => $tab] + $args;
+    }
     $url = admin_url('options-general.php?page=post-mirror');
     return $args !== [] ? add_query_arg($args, $url) : $url;
+}
+
+/**
+ * The tabs on the Post Mirror page.
+ *
+ * @return array<string, string>
+ */
+function pmir_admin_tabs(): array
+{
+    return [
+        'settings' => __('Settings', 'post-mirror'),
+        'lists' => __('Lists', 'post-mirror'),
+        'reconcile' => __('Reconcile', 'post-mirror'),
+        'report' => __('Report', 'post-mirror'),
+    ];
+}
+
+/** The requested tab, or settings when it is missing or unknown. */
+function pmir_current_tab(): string
+{
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only tab selection; no action is taken.
+    $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'settings';
+    $tabs = pmir_admin_tabs();
+    return isset($tabs[$tab]) ? $tab : 'settings';
 }
 
 /** Tell administrators in wp-admin when work is stuck. */
@@ -260,7 +288,7 @@ function pmir_handle_new_token(): void
     check_admin_referer('pmir_new_token', 'pmir_new_token_nonce');
     $token = pmir_generate_token();
     nocache_headers();
-    pmir_render_settings_page($token);
+    pmir_render_admin_page($token);
     exit;
 }
 
@@ -290,14 +318,43 @@ function pmir_admin_time(int|string $value): string
     return is_string($date) && $date !== '' ? $date : '—';
 }
 
-/** Print the settings and status page. */
-function pmir_render_settings_page(string $new_token = ''): void
+/** Print the Post Mirror page, its tabs and the open tab. */
+function pmir_render_admin_page(string $new_token = ''): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
     }
     nocache_headers();
     pmir_require_list_tables();
+    $tab = pmir_current_tab();
+    $tabs = pmir_admin_tabs();
+    ?>
+    <div class="wrap">
+        <h1><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></h1>
+        <nav class="nav-tab-wrapper" aria-label="<?php echo esc_attr__('Post Mirror sections', 'post-mirror'); ?>">
+            <?php foreach ($tabs as $key => $label) : ?>
+                <a href="<?php echo esc_url(pmir_admin_url($key)); ?>" class="nav-tab<?php echo $key === $tab ? ' nav-tab-active' : ''; ?>"<?php echo $key === $tab ? ' aria-current="page"' : ''; ?>><?php echo esc_html($label); ?></a>
+            <?php endforeach; ?>
+        </nav>
+        <?php pmir_render_fetch_result(); ?>
+        <?php
+        if ($tab === 'lists') {
+            pmir_render_lists_tab();
+        } elseif ($tab === 'reconcile') {
+            pmir_render_reconcile_tab();
+        } elseif ($tab === 'report') {
+            pmir_render_report_tab();
+        } else {
+            pmir_render_settings_tab($new_token);
+        }
+    ?>
+    </div>
+    <?php
+}
+
+/** Settings and status tab content. */
+function pmir_render_settings_tab(string $new_token = ''): void
+{
     $status = pmir_status_summary();
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
     $scheme = is_string($scheme) ? $scheme : null;
@@ -317,28 +374,23 @@ function pmir_render_settings_page(string $new_token = ''): void
     ];
     $rows = pmir_queue_rows($status, $list_counts, $state_labels);
     ?>
-    <div class="wrap">
-        <h1><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></h1>
+    <?php if (pmir_site_needs_https()) : ?>
+        <div class="notice notice-warning">
+            <p><strong><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></strong></p>
+            <p><?php echo esc_html(pmir_https_warning()); ?></p>
+        </div>
+    <?php endif; ?>
 
-        <?php if (pmir_site_needs_https()) : ?>
-            <div class="notice notice-warning">
-                <p><strong><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></strong></p>
-                <p><?php echo esc_html(pmir_https_warning()); ?></p>
-            </div>
-        <?php endif; ?>
+    <?php settings_errors(); ?>
 
-        <?php settings_errors(); ?>
-
-        <?php pmir_render_fetch_result(); ?>
-
-        <?php if ($new_token !== '') : ?>
-            <div class="notice notice-success">
-                <p><strong><?php echo esc_html__('New Make token', 'post-mirror'); ?></strong></p>
-                <p><?php echo esc_html__('Copy this token now. It is shown once, only its hash is stored, and the old token no longer works.', 'post-mirror'); ?></p>
-                <p><label for="pmir_new_token"><?php echo esc_html__('Token', 'post-mirror'); ?></label>
-                <input type="text" id="pmir_new_token" name="pmir_new_token" readonly="readonly" class="large-text code" value="<?php echo esc_attr($new_token); ?>" /></p>
-            </div>
-        <?php endif; ?>
+    <?php if ($new_token !== '') : ?>
+        <div class="notice notice-success">
+            <p><strong><?php echo esc_html__('New Make token', 'post-mirror'); ?></strong></p>
+            <p><?php echo esc_html__('Copy this token now. It is shown once, only its hash is stored, and the old token no longer works.', 'post-mirror'); ?></p>
+            <p><label for="pmir_new_token"><?php echo esc_html__('Token', 'post-mirror'); ?></label>
+            <input type="text" id="pmir_new_token" name="pmir_new_token" readonly="readonly" class="large-text code" value="<?php echo esc_attr($new_token); ?>" /></p>
+        </div>
+    <?php endif; ?>
 
         <h2><?php echo esc_html__('Settings', 'post-mirror'); ?></h2>
         <form method="post" action="options.php">
@@ -377,11 +429,8 @@ function pmir_render_settings_page(string $new_token = ''): void
 
         <h2><?php echo esc_html__('Commands', 'post-mirror'); ?></h2>
         <p>
-            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-reconcile')); ?>"><?php esc_html_e('Reconcile with WordPress', 'post-mirror'); ?></a>
-            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-report')); ?>"><?php esc_html_e('Report', 'post-mirror'); ?></a>
             <a class="button" href="<?php echo esc_url(admin_url('site-health.php')); ?>"><?php esc_html_e('Site Health', 'post-mirror'); ?></a>
         </p>
-        <p><?php esc_html_e('Reconcile lists posts that are missing from WordPress, in the trash, reassigned to another source, or unknown to the queue. Report counts every post seen and groups the reasons for skipped and rejected posts.', 'post-mirror'); ?></p>
         <h3><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h3>
         <?php pmir_render_fetch_form(); ?>
 
@@ -416,10 +465,6 @@ function pmir_render_settings_page(string $new_token = ''): void
                 </tr>
             </tbody>
         </table>
-        <p>
-            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-lists')); ?>"><?php esc_html_e('Open the failed, skipped, rejected and requested lists', 'post-mirror'); ?></a>
-        </p>
-    </div>
     <?php
 }
 

@@ -85,12 +85,12 @@ if (!class_exists('Pmir_List_Table')) {
          * @param array<string, array{0: string, 1: int}> $views
          * @return array<string, string>
          */
-        protected function view_links(string $page, array $views, string $current): array
+        protected function view_links(string $tab, array $views, string $current): array
         {
             $links = [];
             foreach ($views as $key => [$label, $count]) {
                 $links[$key] = [
-                    'url' => pmir_admin_page_url($page, ['view' => $key]),
+                    'url' => pmir_admin_url($tab, ['view' => $key]),
                     'label' => esc_html($label) . ' <span class="count">(' . esc_html((string) (int) $count) . ')</span>',
                     'current' => $key === $current,
                 ];
@@ -104,7 +104,7 @@ if (!class_exists('Pmir_List_Table')) {
         protected function lists_views(string $current): array
         {
             $counts = pmir_list_view_counts();
-            return $this->view_links('post-mirror-lists', [
+            return $this->view_links('lists', [
                 'problems' => [__('Failed and blocked', 'post-mirror'), $counts['problems']],
                 'skipped' => [__('Skipped', 'post-mirror'), $counts['skipped']],
                 'rejected' => [__('Rejected', 'post-mirror'), $counts['rejected']],
@@ -118,7 +118,7 @@ if (!class_exists('Pmir_List_Table')) {
         protected function report_views(string $current): array
         {
             $counts = pmir_report_view_counts();
-            return $this->view_links('post-mirror-report', [
+            return $this->view_links('report', [
                 'reasons_rejected' => [__('Rejected reasons', 'post-mirror'), $counts['reasons_rejected']],
                 'reasons_skipped' => [__('Skipped reasons', 'post-mirror'), $counts['reasons_skipped']],
                 'skipped_reshares' => [__('Skipped reshares', 'post-mirror'), $counts['skipped_reshares']],
@@ -555,7 +555,7 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         foreach ($labels as $key => $label) {
             $views[$key] = [$label, $this->counts[$key] ?? 0];
         }
-        return $this->view_links('post-mirror-reconcile', $views, $this->kind);
+        return $this->view_links('reconcile', $views, $this->kind);
     }
 
     public function prepare_items(): void

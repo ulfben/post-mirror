@@ -79,7 +79,7 @@ def admin_flow():
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     settings_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror"
-    lists_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror-lists"
+    lists_url = settings_url + "&tab=lists"
     poster = f"{BASE}/wp-admin/admin-post.php"
     try:
         opener.open(f"{BASE}/wp-login.php", timeout=20).read()
@@ -98,7 +98,7 @@ def admin_flow():
 
         # The page is registered under Settings, for administrators only.
         assert "Addresses for Make" in page and "Create a new token" in page
-        assert "page=post-mirror-lists" in page
+        assert "tab=lists" in page
         lists_page = opener.open(lists_url, timeout=20).read().decode()
         assert "HTTP test failure" in lists_page and urn in lists_page
         save_nonce = field(page, "_wpnonce")
