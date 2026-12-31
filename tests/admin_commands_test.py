@@ -404,7 +404,9 @@ echo json_encode(['ok' => true]);
         assert "Fetch post" in page and 'name="pmir_fetch"' in page
         assert "pmir_fetch_input_nonce" in page
         assert "tab=lists" in page and "tab=reconcile" in page and "tab=report" in page
-        assert "site-health.php" in page
+        status_section = page.split("<h2>Status</h2>", 1)[1]
+        assert "Site Health checks the settings" in status_section
+        assert 'site-health.php">Open Site Health</a>' in status_section
         assert "Failed" in page and "Blocked" in page and "Skipped" in page and "Rejected" in page
         assert "Requested" in page
 
