@@ -45,18 +45,22 @@ function pmir_register_command_pages(): void
  *
  * @param array<string, mixed> $args
  */
-function pmir_admin_page_url(mixed $page, array $args = []): string
+function pmir_admin_page_url(string $page, array $args = []): string
 {
-    $url = admin_url('options-general.php?page=' . rawurlencode((string) $page));
+    $url = admin_url('options-general.php?page=' . rawurlencode($page));
     return $args !== [] ? add_query_arg($args, $url) : $url;
 }
 
-/** Keep a fetch command's result briefly for this user and redirect back. */
-function pmir_set_fetch_result(mixed $kind, mixed $messages): void
+/**
+ * Keep a fetch command's result briefly for this user and redirect back.
+ *
+ * @param list<string> $messages
+ */
+function pmir_set_fetch_result(string $kind, array $messages): void
 {
     set_transient('pmir_fetch_results_' . get_current_user_id(), [
-        'kind' => (string) $kind,
-        'messages' => array_values(array_map('strval', (array) $messages)),
+        'kind' => $kind,
+        'messages' => $messages,
     ], 60);
 }
 
@@ -91,12 +95,12 @@ function pmir_redirect_back(): void
 }
 
 /** A GET search form around WP_List_Table::search_box(), carrying the page and view. */
-function pmir_render_search_form(mixed $page, mixed $view, WP_List_Table $table): void
+function pmir_render_search_form(string $page, string $view, WP_List_Table $table): void
 {
     ?>
     <form method="get" action="<?php echo esc_url(admin_url('options-general.php')); ?>" class="pmir-search-form">
-        <input type="hidden" name="page" value="<?php echo esc_attr((string) $page); ?>" />
-        <input type="hidden" name="view" value="<?php echo esc_attr((string) $view); ?>" />
+        <input type="hidden" name="page" value="<?php echo esc_attr($page); ?>" />
+        <input type="hidden" name="view" value="<?php echo esc_attr($view); ?>" />
         <?php $table->search_box(__('Search posts', 'post-mirror'), 'pmir-list'); ?>
     </form>
     <?php
@@ -138,16 +142,16 @@ function pmir_render_fetch_form(): void
 }
 
 /** Fetch link for one post, for a list table's row actions. */
-function pmir_fetch_link(mixed $urn): string
+function pmir_fetch_link(string $urn): string
 {
-    $url = admin_url('admin-post.php?action=pmir_fetch_urn&urn=' . rawurlencode((string) $urn));
+    $url = admin_url('admin-post.php?action=pmir_fetch_urn&urn=' . rawurlencode($urn));
     return wp_nonce_url($url, 'pmir_fetch_' . $urn);
 }
 
 /** Retry link beside one failed or blocked post, for a list table's row actions. */
-function pmir_retry_link(mixed $urn): string
+function pmir_retry_link(string $urn): string
 {
-    $url = admin_url('admin-post.php?action=pmir_retry&urn=' . rawurlencode((string) $urn));
+    $url = admin_url('admin-post.php?action=pmir_retry&urn=' . rawurlencode($urn));
     return wp_nonce_url($url, 'pmir_retry_' . $urn);
 }
 

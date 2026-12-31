@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
  * automatic failure moves it to the end of the queue. Returns true when a row
  * was added or changed.
  */
-function pmir_request_post(mixed $urn, string $requested_by = 'person'): bool
+function pmir_request_post(string $urn, string $requested_by = 'person'): bool
 {
     global $wpdb;
     $requested_by = $requested_by === 'automatic' ? 'automatic' : 'person';
@@ -25,7 +25,7 @@ function pmir_request_post(mixed $urn, string $requested_by = 'person'): bool
             requested_at = IF(%s = 'person' AND requested_by = 'person', requested_at, %d),
             attempts = IF(%s = 'person', IF(requested_by = 'person', attempts, 0), attempts + 1),
             requested_by = IF(%s = 'person', 'person', requested_by)",
-        [(string) $urn, $now, $requested_by, $requested_by === 'automatic' ? 1 : 0, $requested_by, $now, $requested_by, $requested_by],
+        [$urn, $now, $requested_by, $requested_by === 'automatic' ? 1 : 0, $requested_by, $now, $requested_by, $requested_by],
     );
     return $changed > 0;
 }
@@ -279,16 +279,16 @@ function pmir_save_prepare_batch(array $state): array
 }
 
 /** Count one unavailable image answer and block posts after three strikes. */
-function pmir_count_unavailable_image(mixed $urn, mixed $status): void
+function pmir_count_unavailable_image(string $urn, mixed $status): void
 {
     global $wpdb;
     pmir_db_write(
         "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
          WHERE urn = %s AND attachment_id IS NULL
            AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
-        [(string) $urn],
+        [$urn],
     );
-    $posts = pmir_db_col("SELECT DISTINCT post_urn FROM {$wpdb->prefix}pmir_images WHERE urn = %s AND unavailable >= 3", [(string) $urn]);
+    $posts = pmir_db_col("SELECT DISTINCT post_urn FROM {$wpdb->prefix}pmir_images WHERE urn = %s AND unavailable >= 3", [$urn]);
     $reason = sprintf(
         /* translators: 1: LinkedIn image URN, 2: LinkedIn status or error text. */
         __('block image: %1$s is unavailable (LinkedIn status %2$s)', 'post-mirror'),
@@ -299,19 +299,19 @@ function pmir_count_unavailable_image(mixed $urn, mixed $status): void
         pmir_db_write(
             "UPDATE {$wpdb->prefix}pmir_jobs SET state = 'blocked', error = %s, retry_at = 0
              WHERE urn = %s AND state = 'pending'",
-            [$reason, (string) $post_urn],
+            [$reason, $post_urn],
         );
     }
 }
 
 /** Defer every pending post waiting for this image instead of counting a strike. */
-function pmir_defer_transient_image(mixed $urn, mixed $status, int $now): void
+function pmir_defer_transient_image(string $urn, mixed $status, int $now): void
 {
     global $wpdb;
     $reason = sprintf(
         /* translators: 1: LinkedIn image URN, 2: LinkedIn status or error text. */
         __('image: %1$s is temporarily unavailable (LinkedIn status %2$s)', 'post-mirror'),
-        (string) $urn,
+        $urn,
         pmir_image_status_text($status),
     );
     pmir_db_write(
@@ -322,7 +322,7 @@ function pmir_defer_transient_image(mixed $urn, mixed $status, int $now): void
             SELECT post_urn FROM {$wpdb->prefix}pmir_images
             WHERE urn = %s AND attachment_id IS NULL AND url IS NULL
          )",
-        [$reason, (int) $now + 60, (string) $urn],
+        [$reason, $now + 60, $urn],
     );
 }
 
@@ -406,7 +406,7 @@ function pmir_finish_existing_import(string $urn, int $wp_id): void
     pmir_store_imported_job($urn, $wp_id, time());
 }
 
-function pmir_store_image_attachment(string $post_urn, mixed $position, int $attachment_id): void
+function pmir_store_image_attachment(string $post_urn, int $position, int $attachment_id): void
 {
     pmir_db_update(pmir_table('images'), [
         'attachment_id' => $attachment_id, 'url' => null, 'expires' => null,
@@ -474,7 +474,7 @@ function pmir_settle_remaining_links(string $urn): void
     pmir_db_update(pmir_table('jobs'), ['links_started_ms' => 0], ['urn' => $urn]);
 }
 
-function pmir_store_link_resolution(string $urn, mixed $position, string $destination, string $label, int $spent_ms): void
+function pmir_store_link_resolution(string $urn, int $position, string $destination, string $label, int $spent_ms): void
 {
     pmir_db_update(pmir_table('links'), ['destination' => $destination, 'label' => $label, 'resolved' => 1], ['post_urn' => $urn, 'position' => $position]);
     pmir_db_update(pmir_table('jobs'), ['links_spent_ms' => $spent_ms, 'links_started_ms' => 0], ['urn' => $urn]);

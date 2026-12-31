@@ -18,11 +18,6 @@ if (!class_exists('Pmir_List_Table')) {
     {
         protected int $per_page = 20;
 
-        public function __construct(mixed $args = [])
-        {
-            parent::__construct($args);
-        }
-
         public function pmir_plural(): string
         {
             return (string) $this->_args['plural'];
@@ -246,10 +241,11 @@ class Pmir_Seen_Table extends Pmir_List_Table
     /** @var list<string>|null */
     private ?array $reasons;
 
-    public function __construct(mixed $outcome, mixed $reasons = null)
+    /** @param list<string>|null $reasons */
+    public function __construct(string $outcome, ?array $reasons = null)
     {
-        $this->outcome = (string) $outcome;
-        $this->reasons = is_array($reasons) ? array_values(array_map('strval', $reasons)) : null;
+        $this->outcome = $outcome;
+        $this->reasons = $reasons;
         parent::__construct([
             'singular' => 'post',
             'plural' => 'post-mirror-' . $this->outcome,
@@ -508,9 +504,9 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
      * @param list<array<string, mixed>> $rows
      * @param array<string, int>|null $counts
      */
-    public function __construct(mixed $kind, array $rows, ?array $counts = null)
+    public function __construct(string $kind, array $rows, ?array $counts = null)
     {
-        $this->kind = (string) $kind;
+        $this->kind = $kind;
         $this->rows = $rows;
         $this->counts = $counts ?? [$this->kind => count($this->rows)];
         parent::__construct([
@@ -638,9 +634,9 @@ class Pmir_Reasons_Table extends Pmir_List_Table
 {
     private string $outcome;
 
-    public function __construct(mixed $outcome)
+    public function __construct(string $outcome)
     {
-        $this->outcome = (string) $outcome;
+        $this->outcome = $outcome;
         parent::__construct([
             'singular' => 'reason',
             'plural' => 'post-mirror-reasons-' . $this->outcome,
@@ -771,10 +767,10 @@ function pmir_report_view_counts(): array
 }
 
 /** Return the list table for a bulk action identifier, or null. */
-function pmir_list_table_for(mixed $which): ?Pmir_List_Table
+function pmir_list_table_for(string $which): ?Pmir_List_Table
 {
     pmir_require_list_tables();
-    switch ((string) $which) {
+    switch ($which) {
         case 'problems':
             return new Pmir_Problems_Table();
         case 'skipped':
@@ -791,7 +787,7 @@ function pmir_list_table_for(mixed $which): ?Pmir_List_Table
         case 'reconcile_in_trash':
         case 'reconcile_reassigned':
         case 'reconcile_unknown_imports':
-            return new Pmir_Reconcile_Table(substr((string) $which, strlen('reconcile_')), []);
+            return new Pmir_Reconcile_Table(substr($which, strlen('reconcile_')), []);
     }
     return null;
 }

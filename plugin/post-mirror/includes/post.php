@@ -18,9 +18,9 @@ if (!defined('ABSPATH')) {
  *
  * @return array{id: int|null, complete: bool}
  */
-function pmir_find_post(mixed $urn, string $slug): array
+function pmir_find_post(string $urn, string $slug): array
 {
-    if (!is_string($urn) || preg_match(PMIR_POST_URN, $urn) !== 1) {
+    if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     $url = 'https://www.linkedin.com/feed/update/';
@@ -127,7 +127,7 @@ function pmir_post_is_complete(int $id, string $urn): bool
  * the post Pending Review.
  */
 function pmir_save_post(
-    mixed $urn,
+    string $urn,
     string $title,
     string $content,
     string $date_gmt,
@@ -137,7 +137,7 @@ function pmir_save_post(
     int $tag,
     ?int $existing = null,
 ): int {
-    if (!is_string($urn) || preg_match(PMIR_POST_URN, $urn) !== 1) {
+    if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
     if ($existing === null) {
@@ -147,10 +147,6 @@ function pmir_save_post(
         }
         $existing = $found['id'] ?? 0;
     }
-    $author = (int) $author;
-    $category = (int) $category;
-    $tag = (int) $tag;
-    $featured = (int) $featured;
     pmir_save_validate($author, $category, $tag, $featured);
     $data = [
         'post_type' => 'post', 'post_status' => 'draft', 'post_author' => $author,

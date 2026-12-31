@@ -31,7 +31,7 @@ function pmir_route_prepare(WP_REST_Request $request): WP_REST_Response|array
 function pmir_prepare_input(WP_REST_Request $request): array|WP_Error
 {
     $message = __('Expected a LinkedIn batch posts response with results', 'post-mirror');
-    $object = pmir_decode_json_body($request->get_body(), $message);
+    $object = pmir_decode_json_body($request->get_body() ?? '', $message);
     if (is_wp_error($object)) {
         return $object;
     }
@@ -258,7 +258,7 @@ function pmir_requested_urns(): array
 }
 
 /** @param array<string, true> $person_requested */
-function pmir_is_short_reshare(PmirParsedPost $parsed, string $urn, array $person_requested, mixed $old_state): bool
+function pmir_is_short_reshare(PmirParsedPost $parsed, string $urn, array $person_requested, ?string $old_state): bool
 {
     return $parsed->is_reshare
         && mb_strlen(pmir_visible_text($parsed->commentary), 'UTF-8') < PMIR_RESHARE_MIN_CHARS

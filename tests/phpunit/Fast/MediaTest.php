@@ -138,7 +138,7 @@ final class MediaTest extends TestCase
             'activity' => ['urn:li:activity:456', 'linkedin-activity-456'],
             'extra colon' => ['urn:li:share:1:2', 'linkedin-share-1-2'],
             'no prefix' => ['Other:Thing', 'other-thing'],
-            'null' => [null, ''],
+            'empty' => ['', ''],
             'integer' => [123, '123'],
         ];
     }
@@ -155,7 +155,6 @@ final class MediaTest extends TestCase
             'share' => ['urn:li:share:1001', 'linkedin-mirror-pending-5b7ca0679f7c329bf47b'],
             'uppercase' => ['urn:li:share:ABC_123', 'linkedin-mirror-pending-6429208083f8b6e1d6f1'],
             'empty' => ['', 'linkedin-mirror-pending-e3b0c44298fc1c149afb'],
-            'null' => [null, 'linkedin-mirror-pending-e3b0c44298fc1c149afb'],
         ];
     }
 
@@ -183,13 +182,9 @@ final class MediaTest extends TestCase
     {
         return [
             'invalid post urn' => ['urn:li:organization:1', 'urn:li:image:Photo_1', 1, 'Invalid LinkedIn post URN'],
-            'null post urn' => [null, 'urn:li:image:Photo_1', 1, 'Invalid LinkedIn post URN'],
             'invalid image urn' => ['urn:li:share:1001', 'urn:li:share:1', 1, 'Invalid LinkedIn image identity'],
-            'null image urn' => ['urn:li:share:1001', null, 1, 'Invalid LinkedIn image identity'],
             'zero position' => ['urn:li:share:1001', 'urn:li:image:Photo_1', 0, 'Invalid LinkedIn image identity'],
             'negative position' => ['urn:li:share:1001', 'urn:li:image:Photo_1', -1, 'Invalid LinkedIn image identity'],
-            'text position' => ['urn:li:share:1001', 'urn:li:image:Photo_1', 'first', 'Invalid LinkedIn image identity'],
-            'null position' => ['urn:li:share:1001', 'urn:li:image:Photo_1', null, 'Invalid LinkedIn image identity'],
         ];
     }
 

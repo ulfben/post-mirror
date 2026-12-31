@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
-function pmir_iso_time(mixed $timestamp): string
+function pmir_iso_time(int|string $timestamp): string
 {
     return gmdate('c', (int) $timestamp);
 }
@@ -439,7 +439,7 @@ function pmir_resolve_next_link(stdClass $job, ?float $deadline = null): void
     }
     $elapsed_ms = (int) round(microtime(true) * 1000) - $started_ms;
     $spent_ms += max(0, min($timeout_ms, $elapsed_ms));
-    pmir_store_link_resolution((string) $job->urn, $row->position, (string) $destination, (string) $label, $spent_ms);
+    pmir_store_link_resolution((string) $job->urn, (int) $row->position, $destination, $label, $spent_ms);
 }
 
 /** Import one image, resolve one link, or create the post when all its work is in place. */
@@ -464,7 +464,7 @@ function pmir_step(stdClass $job, ?float $deadline = null): void
         $done_at = time();
         if ($image !== null) {
             $id = pmir_import_image($image, $deadline);
-            pmir_store_image_attachment((string) $image->post_urn, $image->position, $id);
+            pmir_store_image_attachment((string) $image->post_urn, (int) $image->position, $id);
             pmir_store_step_complete((string) $job->urn, $done_at);
         } elseif (pmir_pending_link_count((string) $job->urn) > 0) {
             pmir_resolve_next_link($job, $deadline);

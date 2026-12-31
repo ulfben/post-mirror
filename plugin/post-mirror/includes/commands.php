@@ -11,12 +11,12 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each command.
 
 /** Who asked for a post, or null when nobody did. */
-function pmir_request_source(mixed $urn): ?string
+function pmir_request_source(string $urn): ?string
 {
     global $wpdb;
     $source = pmir_db_var(
         "SELECT requested_by FROM {$wpdb->prefix}pmir_requests WHERE urn = %s",
-        [(string) $urn],
+        [$urn],
     );
     return $source === null ? null : (string) $source;
 }
@@ -27,9 +27,9 @@ function pmir_request_source(mixed $urn): ?string
  *
  * @return array{urn: string|null, error: string}
  */
-function pmir_parse_fetch_input(mixed $value): array
+function pmir_parse_fetch_input(string $value): array
 {
-    $value = trim((string) $value);
+    $value = trim($value);
     if ($value === '') {
         return ['urn' => null, 'error' => __('Enter a LinkedIn post URN or address.', 'post-mirror')];
     }
@@ -61,10 +61,9 @@ function pmir_parse_fetch_input(mixed $value): array
  *
  * @return array{ok: bool, message: string}
  */
-function pmir_fetch_post(mixed $urn): array
+function pmir_fetch_post(string $urn): array
 {
     global $wpdb;
-    $urn = (string) $urn;
     if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         return ['ok' => false, 'message' => __('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')];
     }

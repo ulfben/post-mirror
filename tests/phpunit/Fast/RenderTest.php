@@ -94,7 +94,7 @@ final class RenderTest extends TestCase
             'shorts extra segment' => ['https://www.youtube.com/shorts/Example0123/extra', null],
             'other youtube path' => ['https://www.youtube.com/channel/Example0123', null],
             'not a url' => ['not a url', null],
-            'null' => [null, null],
+            'empty' => ['', null],
             'integer' => [12345, null],
             'trailing question mark' => ['https://www.youtube.com/watch?v=Example0123?', null],
         ];
@@ -159,7 +159,7 @@ final class RenderTest extends TestCase
             'br case insensitive' => ['<Br>hello<br>', 'hello'],
             'inner br kept' => ['a<br>b', 'a<br>b'],
             'only br' => ['<br /><br>', ''],
-            'null' => [null, ''],
+            'empty' => ['', ''],
         ];
     }
 

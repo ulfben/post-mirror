@@ -42,7 +42,7 @@ final class LinksTest extends TestCase
             'not a url' => ['not a url', 'not a url'],
             'ftp kept' => ['ftp://example.org/x?utm_source=1', 'ftp://example.org/x?utm_source=1'],
             'no host' => ['https:///x?utm_source=1', 'https:///x?utm_source=1'],
-            'null' => [null, ''],
+            'empty' => ['', ''],
             'integer' => [123, '123'],
         ];
     }
@@ -53,7 +53,6 @@ final class LinksTest extends TestCase
         $this->assertTrue(\pmir_is_shortened_link('http://LNKD.IN/demo'));
         $this->assertFalse(\pmir_is_shortened_link('https://lnkd.in.evil.example/demo'));
         $this->assertFalse(\pmir_is_shortened_link('https://example.org/lnkd.in/demo'));
-        $this->assertFalse(\pmir_is_shortened_link(null));
     }
 
     #[DataProvider('normalizeSpaceProvider')]
@@ -70,7 +69,6 @@ final class LinksTest extends TestCase
             'unicode whitespace' => ["\u{00A0}Hello\u{2003}world\u{00A0}", 'Hello world'],
             'empty' => ['', ''],
             'whitespace only' => [" \t\n ", ''],
-            'null' => [null, ''],
         ];
     }
 
@@ -100,7 +98,6 @@ final class LinksTest extends TestCase
             'article title mentioning error' => ['Error Handling in Unity', false],
             'article title mentioning 404' => ['404 ways to improve your game', false],
             'empty' => ['', false],
-            'null' => [null, false],
             'no separator' => ['Error Example', false],
         ];
     }
@@ -149,7 +146,6 @@ final class LinksTest extends TestCase
             'empty h1 falls to title' => ['<h1>  </h1><title>Fallback</title>', 'Fallback'],
             'no headline' => ['<p>Body</p>', ''],
             'empty html' => ['', ''],
-            'null' => [null, ''],
         ];
     }
 
@@ -212,7 +208,7 @@ final class LinksTest extends TestCase
             ],
             'meta without url' => ['<meta http-equiv="refresh" content="0">', null],
             'no target' => ['<p>Nothing</p>', null],
-            'null' => [null, null],
+            'empty' => ['', null],
         ];
     }
 
@@ -231,7 +227,7 @@ final class LinksTest extends TestCase
             'case insensitive' => ["<script>WINDOW.LOCATION = 'https://example.test/js4';</script>", 'https://example.test/js4'],
             'empty assignment' => ["<script>location.href = '';</script>", null],
             'no assignment' => ['<script>const x = 1;</script>', null],
-            'null' => [null, null],
+            'empty' => ['', null],
         ];
     }
 
@@ -256,7 +252,7 @@ final class LinksTest extends TestCase
             'user only refused' => ['https://user@example.test/page', false],
             'not a url' => ['not a url', false],
             'missing host' => ['https:///path', false],
-            'null' => [null, false],
+            'empty' => ['', false],
             'integer' => [123, false],
         ];
     }
@@ -294,7 +290,7 @@ final class LinksTest extends TestCase
             'quoted charset' => ["Caf\xe9", "text/html; charset='windows-1252'", 'Café'],
             'charset lowercase' => ["Caf\xe9", 'text/html; CHARSET=iso-8859-1', 'Café'],
             'unknown charset keeps valid bytes' => ['A', 'text/html; charset=bad-charset', 'A'],
-            'null body' => [null, '', ''],
+            'empty body' => ['', '', ''],
             'integer body' => [65, '', '65'],
         ];
     }
@@ -778,7 +774,7 @@ final class LinksTest extends TestCase
             \pmir_extract_links('With @[Company](urn:li:organization:123456): https://example.org/after'),
         );
         $this->assertSame([], \pmir_extract_links('No links here.'));
-        $this->assertSame([], \pmir_extract_links(null));
+        $this->assertSame([], \pmir_extract_links(''));
         $this->assertSame(
             ['https://example.org/a', 'https://example.org/b'],
             \pmir_extract_links('See https://example.org/a and https://example.org/b.'),

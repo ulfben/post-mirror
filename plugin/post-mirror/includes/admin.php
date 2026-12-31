@@ -283,7 +283,7 @@ function pmir_handle_retry(): void
 }
 
 /** Local date and time for an ISO string or Unix timestamp. */
-function pmir_admin_time(mixed $value): string
+function pmir_admin_time(int|string $value): string
 {
     $timestamp = is_numeric($value) ? (int) $value : strtotime((string) $value);
     $date = $timestamp > 0 ? wp_date('Y-m-d H:i:s', $timestamp) : '';
@@ -291,7 +291,7 @@ function pmir_admin_time(mixed $value): string
 }
 
 /** Print the settings and status page. */
-function pmir_render_settings_page(mixed $new_token = ''): void
+function pmir_render_settings_page(string $new_token = ''): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
@@ -299,7 +299,6 @@ function pmir_render_settings_page(mixed $new_token = ''): void
     nocache_headers();
     pmir_require_list_tables();
     $status = pmir_status_summary();
-    $new_token = is_string($new_token) ? $new_token : '';
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
     $scheme = is_string($scheme) ? $scheme : null;
     $prepare_url = set_url_scheme(rest_url('post-mirror/v1/prepare'), $scheme);

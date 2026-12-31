@@ -56,9 +56,9 @@ function pmir_bad_request(string $message): WP_Error
     return new WP_Error('pmir_bad_request', $message, ['status' => 400]);
 }
 
-function pmir_decode_json_body(mixed $body, string $message): stdClass|WP_Error
+function pmir_decode_json_body(string $body, string $message): stdClass|WP_Error
 {
-    $object = json_decode((string) $body, false);
+    $object = json_decode($body, false);
     if (json_last_error() !== JSON_ERROR_NONE) {
         return pmir_bad_request(__('Invalid JSON payload', 'post-mirror'));
     }
@@ -110,11 +110,8 @@ function pmir_rest_validation_response(mixed $response, mixed $handler, mixed $r
 }
 
 /** Which Make endpoint a REST route names, matched case-insensitively like WordPress routes. */
-function pmir_make_route(mixed $route): ?string
+function pmir_make_route(string $route): ?string
 {
-    if (!is_string($route)) {
-        return null;
-    }
     if (preg_match('@^/post-mirror/v1/prepare$@i', $route) === 1) {
         return 'prepare';
     }

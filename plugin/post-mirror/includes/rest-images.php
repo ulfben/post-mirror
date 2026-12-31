@@ -29,7 +29,7 @@ function pmir_route_images(WP_REST_Request $request): WP_REST_Response|array
 function pmir_images_input(WP_REST_Request $request): array|WP_Error
 {
     $message = __('Expected a LinkedIn batch images response with results', 'post-mirror');
-    $object = pmir_decode_json_body($request->get_body(), $message);
+    $object = pmir_decode_json_body($request->get_body() ?? '', $message);
     if (is_wp_error($object)) {
         return $object;
     }
