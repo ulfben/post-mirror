@@ -128,6 +128,13 @@ if (!class_exists('Pmir_List_Table')) {
                     $counts['rejected'],
                     $current,
                 ),
+                'requests' => $this->view_link(
+                    'post-mirror-lists',
+                    'requests',
+                    __('Requested', 'post-mirror'),
+                    $counts['requests'],
+                    $current,
+                ),
             ];
         }
 
@@ -414,6 +421,119 @@ class Pmir_Seen_Table extends Pmir_List_Table
 
 }
 
+/** Open requests for posts to fetch from LinkedIn. */
+class Pmir_Requests_Table extends Pmir_List_Table
+{
+    public function __construct()
+    {
+        parent::__construct([
+            'singular' => 'request',
+            'plural' => 'post-mirror-requests',
+            'ajax' => false,
+        ]);
+    }
+
+    public function get_columns(): array
+    {
+        return [
+            'cb' => '<input type="checkbox" />',
+            'urn' => esc_html__('Post', 'post-mirror'),
+            'requested_by' => esc_html__('Requested by', 'post-mirror'),
+            'requested_at' => esc_html__('Requested', 'post-mirror'),
+        ];
+    }
+
+    public function get_sortable_columns(): array
+    {
+        return [
+            'urn' => ['urn', false],
+            'requested_by' => ['requested_by', false],
+            'requested_at' => ['requested_at', true],
+        ];
+    }
+
+    public function get_bulk_actions(): array
+    {
+        return ['fetch' => esc_html__('Fetch selected', 'post-mirror')];
+    }
+
+    protected function get_views(): array
+    {
+        return $this->lists_views('requests');
+    }
+
+    public function prepare_items(): void
+    {
+        global $wpdb;
+        [$paged, $orderby, $order, $search] = $this->paging_args();
+        $columns = [
+            'urn' => 'urn',
+            'requested_by' => 'requested_by',
+            'requested_at' => 'requested_at',
+        ];
+        $sort = esc_sql($columns[$orderby] ?? 'requested_at');
+        $direction = esc_sql($orderby === '' ? 'ASC' : ($order === 'DESC' ? 'DESC' : 'ASC'));
+        $like = $this->like_placeholder($search);
+        $total = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_requests WHERE urn LIKE %s OR requested_by LIKE %s",
+            $like,
+            $like,
+        ));
+        $offset = ($paged - 1) * $this->per_page;
+        $this->items = $wpdb->get_results($wpdb->prepare(
+            "SELECT urn, requested_by, requested_at FROM {$wpdb->prefix}pmir_requests
+             WHERE urn LIKE %s OR requested_by LIKE %s ORDER BY $sort $direction, urn ASC LIMIT %d OFFSET %d",
+            $like,
+            $like,
+            $this->per_page,
+            $offset,
+        ));
+        $this->pagination_args($total);
+        $this->set_column_headers();
+    }
+
+    public function no_items(): void
+    {
+        esc_html_e('No open requests.', 'post-mirror');
+    }
+
+    /** @param mixed $item */
+    public function column_cb(mixed $item): string
+    {
+        return $this->checkbox($item);
+    }
+
+    public function column_urn(mixed $item): string
+    {
+        $urn = (string) $item->urn;
+        $actions = [
+            'fetch' => sprintf(
+                '<a href="%s">%s</a>',
+                esc_url(pmir_fetch_link($urn)),
+                esc_html__('Fetch', 'post-mirror'),
+            ),
+        ];
+        return '<code>' . esc_html($urn) . '</code>' . $this->row_actions($actions);
+    }
+
+    public function column_requested_by(mixed $item): string
+    {
+        $source = (string) $item->requested_by;
+        if ($source === 'automatic') {
+            return esc_html__('Automatic', 'post-mirror');
+        }
+        if ($source === 'person') {
+            return esc_html__('Person', 'post-mirror');
+        }
+        return esc_html($source);
+    }
+
+    public function column_requested_at(mixed $item): string
+    {
+        return esc_html(pmir_admin_time((string) $item->requested_at));
+    }
+}
+
 /** One of the four reconcile differences, built from pmir_reconcile(). */
 class Pmir_Reconcile_Table extends Pmir_List_Table
 {
@@ -641,9 +761,9 @@ class Pmir_Reasons_Table extends Pmir_List_Table
 }
 
 /**
- * Counts for the failed/blocked, skipped and rejected list views.
+ * Counts for the failed/blocked, skipped, rejected and requested list views.
  *
- * @return array{problems: int, skipped: int, rejected: int}
+ * @return array{problems: int, skipped: int, rejected: int, requests: int}
  */
 function pmir_list_view_counts(): array
 {
@@ -659,6 +779,9 @@ function pmir_list_view_counts(): array
         'rejected' => (int) $wpdb->get_var(
             "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts s WHERE s.outcome = 'rejected'
              AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)",
+        ),
+        'requests' => (int) $wpdb->get_var(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_requests",
         ),
     ];
 }
@@ -704,6 +827,8 @@ function pmir_list_table_for(mixed $which): ?Pmir_List_Table
             return new Pmir_Seen_Table('skipped');
         case 'rejected':
             return new Pmir_Seen_Table('rejected');
+        case 'requests':
+            return new Pmir_Requests_Table();
         case 'reasons_rejected':
             return new Pmir_Reasons_Table('rejected');
         case 'reasons_skipped':

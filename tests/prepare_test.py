@@ -135,7 +135,6 @@ def build_cases():
         [
             {"requested_ids": [u5], "response": {"results": {}}},
         ],
-        seed=[(u5, 1700000001)],
     )
 
     u6 = base + "051"

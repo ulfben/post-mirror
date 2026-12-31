@@ -444,7 +444,7 @@ function pmir_post_result_matches(string $urn, mixed $raw): bool
 /**
  * @param array<mixed> $statuses
  * @param array<mixed> $errors
- * @return array{kind: string, raw?: mixed, parsed?: array<string, mixed>, reason?: string, status_code?: string}
+ * @return array{kind: string, raw?: mixed, parsed?: array<string, mixed>, reason?: string, status_code?: string, transient?: bool}
  */
 function pmir_classify_post_result(string $urn, mixed $raw, array $statuses, array $errors, string $organization): array
 {
@@ -455,6 +455,7 @@ function pmir_classify_post_result(string $urn, mixed $raw, array $statuses, arr
             'kind' => 'rejected',
             'reason' => pmir_status_reason($status, __('LinkedIn lookup failed', 'post-mirror')),
             'status_code' => $status_code,
+            'transient' => pmir_transient_post_status($status),
         ];
     }
     if (!pmir_post_result_matches($urn, $raw)) {
@@ -476,7 +477,7 @@ function pmir_classify_post_result(string $urn, mixed $raw, array $statuses, arr
  * @param array<mixed> $statuses
  * @param array<mixed> $errors
  * @param array<mixed>|null $requested
- * @return array{posts: list<array<string, mixed>>, skipped: list<array{id: string, reason: string}>, rejected: list<array{id: string, reason: string}>, not_found: list<string>, rejected_ids: array<string, true>}
+ * @return array{posts: list<array<string, mixed>>, skipped: list<array{id: string, reason: string}>, rejected: list<array{id: string, reason: string}>, not_found: list<string>, rejected_ids: array<string, true>, transient: list<string>}
  */
 function pmir_classify_returned_results(
     array $results,
@@ -490,6 +491,7 @@ function pmir_classify_returned_results(
     $rejected = [];
     $not_found = [];
     $rejected_ids = [];
+    $transient = [];
     foreach ($results as $urn => $raw) {
         $urn = (string) $urn;
         if ($requested !== null && !in_array($urn, $requested, true)) {
@@ -508,6 +510,9 @@ function pmir_classify_returned_results(
             if (($outcome['status_code'] ?? '') === '404') {
                 $not_found[] = $urn;
             }
+            if (($outcome['transient'] ?? false) === true) {
+                $transient[] = $urn;
+            }
         }
     }
     return [
@@ -516,6 +521,7 @@ function pmir_classify_returned_results(
         'rejected' => $rejected,
         'not_found' => $not_found,
         'rejected_ids' => $rejected_ids,
+        'transient' => $transient,
     ];
 }
 
@@ -525,7 +531,7 @@ function pmir_classify_returned_results(
  * @param array<mixed> $statuses
  * @param array<mixed> $errors
  * @param array<string, true> $rejected_ids
- * @return array{rejected: list<array{id: string, reason: string}>, not_found: list<string>, rejected_ids: array<string, true>}
+ * @return array{rejected: list<array{id: string, reason: string}>, not_found: list<string>, rejected_ids: array<string, true>, transient: list<string>}
  */
 function pmir_reject_missing_requested(
     array $requested,
@@ -536,6 +542,7 @@ function pmir_reject_missing_requested(
 ): array {
     $rejected = [];
     $not_found = [];
+    $transient = [];
     foreach ($requested as $urn) {
         if (!is_string($urn) && !is_int($urn)) {
             throw new InvalidArgumentException(__('Missing requested LinkedIn post IDs', 'post-mirror'));
@@ -550,20 +557,24 @@ function pmir_reject_missing_requested(
         if (pmir_status_code_text($status) === '404') {
             $not_found[] = (string) $urn;
         }
+        if (pmir_transient_post_status($status)) {
+            $transient[] = (string) $urn;
+        }
     }
-    return ['rejected' => $rejected, 'not_found' => $not_found, 'rejected_ids' => $rejected_ids];
+    return ['rejected' => $rejected, 'not_found' => $not_found, 'rejected_ids' => $rejected_ids, 'transient' => $transient];
 }
 
 /**
  * @param array<mixed> $results
  * @param array<mixed> $errors
  * @param array<string, true> $rejected_ids
- * @return array{rejected: list<array{id: string, reason: string}>, not_found: list<string>}
+ * @return array{rejected: list<array{id: string, reason: string}>, not_found: list<string>, transient: list<string>}
  */
 function pmir_reject_unseen_errors(array $results, array $errors, array $rejected_ids): array
 {
     $rejected = [];
     $not_found = [];
+    $transient = [];
     foreach ($errors as $urn => $lookup_error) {
         $urn = (string) $urn;
         if (array_key_exists($urn, $results) || isset($rejected_ids[$urn])) {
@@ -574,8 +585,11 @@ function pmir_reject_unseen_errors(array $results, array $errors, array $rejecte
         if (pmir_status_code_text($status) === '404') {
             $not_found[] = $urn;
         }
+        if (pmir_transient_post_status($status)) {
+            $transient[] = $urn;
+        }
     }
-    return ['rejected' => $rejected, 'not_found' => $not_found];
+    return ['rejected' => $rejected, 'not_found' => $not_found, 'transient' => $transient];
 }
 
 /**
@@ -583,7 +597,7 @@ function pmir_reject_unseen_errors(array $results, array $errors, array $rejecte
  * @param array<mixed> $statuses
  * @param array<mixed> $errors
  * @param array<mixed>|null $requested
- * @return array{posts: list<array<string, mixed>>, skipped: list<array{id: string, reason: string}>, rejected: list<array{id: string, reason: string}>, not_found: list<string>}
+ * @return array{posts: list<array<string, mixed>>, skipped: list<array{id: string, reason: string}>, rejected: list<array{id: string, reason: string}>, not_found: list<string>, transient: list<string>}
  */
 function pmir_classify_results(
     array $results,
@@ -596,11 +610,13 @@ function pmir_classify_results(
     $rejected = $classified['rejected'];
     $not_found = $classified['not_found'];
     $rejected_ids = $classified['rejected_ids'];
+    $transient = $classified['transient'];
     if ($requested !== null) {
         $missing = pmir_reject_missing_requested($requested, $results, $statuses, $errors, $rejected_ids);
         $rejected = array_merge($rejected, $missing['rejected']);
         $not_found = array_merge($not_found, $missing['not_found']);
         $rejected_ids = $missing['rejected_ids'];
+        $transient = array_merge($transient, $missing['transient']);
     }
     $unseen = pmir_reject_unseen_errors($results, $errors, $rejected_ids);
     return [
@@ -608,11 +624,23 @@ function pmir_classify_results(
         'skipped' => $classified['skipped'],
         'rejected' => array_merge($rejected, $unseen['rejected']),
         'not_found' => array_merge($not_found, $unseen['not_found']),
+        'transient' => array_values(array_unique(array_merge($transient, $unseen['transient']))),
     ];
 }
 
 /** @return array<string, true> */
-function pmir_operator_requested_urns(): array
+function pmir_person_requested_urns(): array
+{
+    $requested = [];
+    global $wpdb;
+    foreach (pmir_db_col("SELECT urn FROM {$wpdb->prefix}pmir_requests WHERE requested_by = 'person'") as $urn) {
+        $requested[(string) $urn] = true;
+    }
+    return $requested;
+}
+
+/** @return array<string, true> */
+function pmir_all_requested_urns(): array
 {
     $requested = [];
     global $wpdb;
@@ -624,13 +652,13 @@ function pmir_operator_requested_urns(): array
 
 /**
  * @param array<string, mixed> $parsed
- * @param array<string, true> $operator_requested
+ * @param array<string, true> $person_requested
  */
-function pmir_is_short_reshare(array $parsed, string $urn, array $operator_requested, mixed $old_state): bool
+function pmir_is_short_reshare(array $parsed, string $urn, array $person_requested, mixed $old_state): bool
 {
     return !pmir_is_falsy($parsed['is_reshare'] ?? null)
         && mb_strlen(pmir_visible_text($parsed['commentary']), 'UTF-8') < PMIR_RESHARE_MIN_CHARS
-        && !isset($operator_requested[$urn])
+        && !isset($person_requested[$urn])
         && $old_state === null;
 }
 
@@ -689,18 +717,18 @@ function pmir_insert_post_children(string $urn, array $parsed, bool $omit_traili
 
 /**
  * @param array<string, mixed> $entry
- * @param array<string, true> $operator_requested
+ * @param array<string, true> $person_requested
  */
-function pmir_store_prepared_post(string $urn, array $entry, array $operator_requested, bool $omit_trailing_people): string
+function pmir_store_prepared_post(string $urn, array $entry, array $person_requested, bool $omit_trailing_people): string
 {
     global $wpdb;
     $raw = $entry['raw'];
     $parsed = $entry['parsed'];
     $old_state = pmir_db_var($wpdb->prepare("SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s", $urn));
-    if (pmir_is_short_reshare($parsed, $urn, $operator_requested, $old_state)) {
+    if (pmir_is_short_reshare($parsed, $urn, $person_requested, $old_state)) {
         return 'short';
     }
-    if (isset($operator_requested[$urn]) && $old_state === 'imported') {
+    if (isset($person_requested[$urn]) && $old_state === 'imported') {
         pmir_replace_operator_import($urn);
     }
     $inserted_now = pmir_db_write($wpdb->prepare(
@@ -714,24 +742,22 @@ function pmir_store_prepared_post(string $urn, array $entry, array $operator_req
         pmir_insert_post_children($urn, $parsed, $omit_trailing_people);
     }
     pmir_db_delete(pmir_table('seen_posts'), ['urn' => $urn]);
-    if (isset($operator_requested[$urn])) {
-        pmir_db_delete(pmir_table('requests'), ['urn' => $urn]);
-    }
+    pmir_db_delete(pmir_table('requests'), ['urn' => $urn]);
     return $inserted_now !== 0 ? 'inserted' : 'duplicate';
 }
 
 /**
  * @param list<array<string, mixed>> $posts
- * @param array<string, true> $operator_requested
+ * @param array<string, true> $person_requested
  * @return array{inserted: int, short_reshares: list<array{id: string, reason: string}>}
  */
-function pmir_store_prepared_posts(array $posts, array $operator_requested, bool $omit_trailing_people): array
+function pmir_store_prepared_posts(array $posts, array $person_requested, bool $omit_trailing_people): array
 {
     $inserted = 0;
     $short_reshares = [];
     foreach ($posts as $entry) {
         $urn = (string) $entry['urn'];
-        $outcome = pmir_store_prepared_post($urn, $entry, $operator_requested, $omit_trailing_people);
+        $outcome = pmir_store_prepared_post($urn, $entry, $person_requested, $omit_trailing_people);
         if ($outcome === 'short') {
             $short_reshares[] = ['id' => $urn, 'reason' => PMIR_SHORT_RESHARE_REASON];
         } elseif ($outcome === 'inserted') {
@@ -742,7 +768,7 @@ function pmir_store_prepared_posts(array $posts, array $operator_requested, bool
 }
 
 /**
- * @param array{rejected: list<array{id: string, reason: string}>, skipped: list<array{id: string, reason: string}>, short_reshares: list<array{id: string, reason: string}>, not_found: list<string>, operator_requested: array<string, true>, now: int} $context
+ * @param array{rejected: list<array{id: string, reason: string}>, skipped: list<array{id: string, reason: string}>, short_reshares: list<array{id: string, reason: string}>, not_found: list<string>, requested: array<string, true>, now: int} $context
  * @return list<array{id: string, reason: string}>
  */
 function pmir_record_prepare_seen(array $context): array
@@ -752,7 +778,7 @@ function pmir_record_prepare_seen(array $context): array
     $seen_rejected = [];
     foreach ($context['rejected'] as $row) {
         $id = (string) $row['id'];
-        if (isset($not_found_set[$id]) && isset($context['operator_requested'][$id])) {
+        if (isset($not_found_set[$id]) && isset($context['requested'][$id])) {
             $seen_rejected_requested[] = ['id' => $id, 'reason' => __('LinkedIn reports the requested post no longer exists', 'post-mirror')];
         } elseif (!isset($not_found_set[$id])) {
             $seen_rejected[] = $row;
@@ -768,21 +794,32 @@ function pmir_record_prepare_seen(array $context): array
 /**
  * @param list<string> $not_found
  * @param list<array{id: string, reason: string}> $all_skipped
- * @param array<string, true> $operator_requested
+ * @param list<array{id: string, reason: string}> $permanent_rejected
+ * @param array<string, true> $requested
  */
-function pmir_delete_resolved_requests(array $not_found, array $all_skipped, array $operator_requested): void
+function pmir_delete_resolved_requests(array $not_found, array $all_skipped, array $permanent_rejected, array $requested): void
 {
     $requests = pmir_table('requests');
+    $clear = [];
     foreach ($not_found as $urn) {
-        if (isset($operator_requested[$urn])) {
-            pmir_db_delete($requests, ['urn' => $urn]);
+        if (isset($requested[$urn])) {
+            $clear[$urn] = true;
         }
     }
     foreach ($all_skipped as $entry) {
         $urn = (string) $entry['id'];
-        if (isset($operator_requested[$urn])) {
-            pmir_db_delete($requests, ['urn' => $urn]);
+        if (isset($requested[$urn])) {
+            $clear[$urn] = true;
         }
+    }
+    foreach ($permanent_rejected as $entry) {
+        $urn = (string) $entry['id'];
+        if (isset($requested[$urn])) {
+            $clear[$urn] = true;
+        }
+    }
+    foreach (array_keys($clear) as $urn) {
+        pmir_db_delete($requests, ['urn' => (string) $urn]);
     }
 }
 
@@ -797,7 +834,7 @@ function pmir_expire_image_urls(int $now): void
 }
 
 /**
- * @param array{posts: list<array<string, mixed>>, rejected: list<array{id: string, reason: string}>, skipped: list<array{id: string, reason: string}>, not_found: list<string>, operator_requested: array<string, true>, omit_trailing_people: bool, now: int} $state
+ * @param array{posts: list<array<string, mixed>>, rejected: list<array{id: string, reason: string}>, skipped: list<array{id: string, reason: string}>, not_found: list<string>, transient: list<string>, person_requested: array<string, true>, requested: array<string, true>, omit_trailing_people: bool, now: int} $state
  * @return array{inserted: int, duplicates: int, all_skipped: list<array{id: string, reason: string}>, missing: list<string>, request_rows: list<string>}
  */
 function pmir_save_prepare_batch(array $state): array
@@ -805,7 +842,7 @@ function pmir_save_prepare_batch(array $state): array
     global $wpdb;
     pmir_db_begin();
     try {
-        $stored = pmir_store_prepared_posts($state['posts'], $state['operator_requested'], $state['omit_trailing_people']);
+        $stored = pmir_store_prepared_posts($state['posts'], $state['person_requested'], $state['omit_trailing_people']);
         $short_reshares = $stored['short_reshares'];
         $duplicates = count($state['posts']) - $stored['inserted'] - count($short_reshares);
         $all_skipped = pmir_record_prepare_seen([
@@ -813,10 +850,18 @@ function pmir_save_prepare_batch(array $state): array
             'skipped' => $state['skipped'],
             'short_reshares' => $short_reshares,
             'not_found' => $state['not_found'],
-            'operator_requested' => $state['operator_requested'],
+            'requested' => $state['requested'],
             'now' => $state['now'],
         ]);
-        pmir_delete_resolved_requests($state['not_found'], $all_skipped, $state['operator_requested']);
+        $transient_set = array_fill_keys(array_map('strval', $state['transient']), true);
+        $permanent_rejected = array_values(array_filter(
+            $state['rejected'],
+            static fn(array $entry): bool => !isset($transient_set[(string) $entry['id']]),
+        ));
+        pmir_delete_resolved_requests($state['not_found'], $all_skipped, $permanent_rejected, $state['requested']);
+        foreach ($state['transient'] as $urn) {
+            pmir_request_post((string) $urn, 'automatic');
+        }
         pmir_expire_image_urls($state['now']);
         foreach ($state['posts'] as $entry) {
             pmir_mark_ready_if_done((string) $entry['urn']);
@@ -868,7 +913,9 @@ function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array
         'rejected' => $classified['rejected'],
         'skipped' => $classified['skipped'],
         'not_found' => $classified['not_found'],
-        'operator_requested' => pmir_operator_requested_urns(),
+        'transient' => $classified['transient'],
+        'person_requested' => pmir_person_requested_urns(),
+        'requested' => pmir_all_requested_urns(),
         'omit_trailing_people' => $omit_trailing_people,
         'now' => $now,
     ]);
@@ -1152,7 +1199,7 @@ function pmir_supply_images_request(WP_REST_Request $request): array
 }
 
 /**
- * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string}>}
+ * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string, requested_by: string}>}
  */
 function pmir_route_status(): array
 {
@@ -1192,11 +1239,12 @@ function pmir_route_status(): array
     }
     $requests = [];
     foreach ($wpdb->get_results(
-        "SELECT urn, requested_at FROM {$wpdb->prefix}pmir_requests ORDER BY requested_at, urn",
+        "SELECT urn, requested_at, requested_by FROM {$wpdb->prefix}pmir_requests ORDER BY requested_at, urn",
     ) as $row) {
         $requests[] = [
             'urn' => $row->urn,
             'requested_at' => pmir_iso_time($row->requested_at),
+            'requested_by' => (string) $row->requested_by,
         ];
     }
     $asked = get_option('pmir_last_asked', null);

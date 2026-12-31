@@ -10,25 +10,45 @@ if (!defined('ABSPATH')) {
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each command.
 
-/** Record an open fetch request; return false when one is already open. */
-function pmir_request_post(mixed $urn): bool
+/**
+ * Record an open request for a post. A person's request replaces an automatic
+ * one, never the reverse; a repeated automatic failure moves it to the end of
+ * the queue. Returns true when a row was added or changed.
+ */
+function pmir_request_post(mixed $urn, string $requested_by = 'person'): bool
 {
     global $wpdb;
-    $added = pmir_db_write($wpdb->prepare(
-        "INSERT IGNORE INTO {$wpdb->prefix}pmir_requests (urn, requested_at) VALUES (%s, %d)",
+    $requested_by = $requested_by === 'automatic' ? 'automatic' : 'person';
+    $now = time();
+    $changed = pmir_db_write($wpdb->prepare(
+        "INSERT INTO {$wpdb->prefix}pmir_requests (urn, requested_at, requested_by) VALUES (%s, %d, %s)
+         ON DUPLICATE KEY UPDATE
+            requested_at = IF(%s = 'person' AND requested_by = 'person', requested_at, %d),
+            requested_by = IF(%s = 'person', 'person', requested_by)",
         (string) $urn,
-        time(),
+        $now,
+        $requested_by,
+        $requested_by,
+        $now,
+        $requested_by,
     ));
-    return $added > 0;
+    return $changed > 0;
+}
+
+/** Who asked for a post, or null when nobody did. */
+function pmir_request_source(mixed $urn): ?string
+{
+    global $wpdb;
+    $source = pmir_db_var($wpdb->prepare(
+        "SELECT requested_by FROM {$wpdb->prefix}pmir_requests WHERE urn = %s",
+        (string) $urn,
+    ));
+    return $source === null ? null : (string) $source;
 }
 
 function pmir_is_requested(mixed $urn): bool
 {
-    global $wpdb;
-    return (bool) pmir_db_var($wpdb->prepare(
-        "SELECT 1 FROM {$wpdb->prefix}pmir_requests WHERE urn = %s",
-        (string) $urn,
-    ));
+    return pmir_request_source($urn) !== null;
 }
 
 /**
@@ -78,7 +98,7 @@ function pmir_fetch_post(mixed $urn): array
     if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         return ['ok' => false, 'message' => __('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')];
     }
-    if (pmir_is_requested($urn)) {
+    if (pmir_request_source($urn) === 'person') {
         return ['ok' => true, 'message' => sprintf(
             /* translators: %s: LinkedIn post URN. */
             __('%s is already requested; nothing changed.', 'post-mirror'),
@@ -95,7 +115,7 @@ function pmir_fetch_post(mixed $urn): array
     pmir_request_post($urn);
     return ['ok' => true, 'message' => sprintf(
         /* translators: %s: LinkedIn post URN. */
-        __('Requested %s; the next fetch scenario run will collect it.', 'post-mirror'),
+        __('Requested %s; the next recovery run will collect it.', 'post-mirror'),
         $urn,
     )];
 }

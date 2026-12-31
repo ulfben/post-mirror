@@ -182,6 +182,36 @@ foreach ([$v5_pending, $v5_failed, $v5_imported] as $row) {
     pmir_check((int) $row->last_progress >= $upgrade_before && (int) $row->last_progress <= $upgrade_after, 'every version 5 job gets the upgrade time as its progress');
 }
 
+// Schema version 6 tables (the previous release): requests have no requested_by yet.
+pmir_schema_drop_tables($test_prefix);
+$wpdb->query("CREATE TABLE $jobs (
+    urn $urn_col, payload longtext, published_ms bigint NOT NULL,
+    state varchar(20) NOT NULL DEFAULT 'pending', wp_id bigint, error text,
+    attempts int NOT NULL DEFAULT 0, retry_at bigint NOT NULL DEFAULT 0,
+    links_ready tinyint NOT NULL DEFAULT 0, links_spent_ms bigint NOT NULL DEFAULT 0,
+    links_started_ms bigint NOT NULL DEFAULT 0, ready_at bigint NOT NULL DEFAULT 0,
+    last_progress bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (urn), KEY state (state, retry_at)
+) $charset");
+$wpdb->query("CREATE TABLE $requests (
+    urn $urn_col, requested_at bigint NOT NULL,
+    PRIMARY KEY (urn), KEY waiting (requested_at, urn)
+) $charset");
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:7005', 'payload' => '{"id":"urn:li:share:7005"}', 'published_ms' => 1600000000003, 'state' => 'pending', 'links_ready' => 1]);
+$wpdb->insert($requests, ['urn' => 'urn:li:share:7008', 'requested_at' => 1700000000]);
+$wpdb->insert($requests, ['urn' => 'urn:li:share:7009', 'requested_at' => 1700000001]);
+update_option('pmir_schema_version', 6, false);
+pmir_maybe_upgrade_schema();
+pmir_check_same((int) get_option('pmir_schema_version'), PMIR_SCHEMA_VERSION, 'the version 6 upgrade stores the current schema version');
+$columns_v6 = pmir_schema_columns($requests);
+pmir_check(in_array('requested_by', $columns_v6, true), 'the version 6 upgrade adds requested_by to requests');
+$v6_first = $wpdb->get_row("SELECT * FROM $requests WHERE urn = 'urn:li:share:7008'");
+$v6_second = $wpdb->get_row("SELECT * FROM $requests WHERE urn = 'urn:li:share:7009'");
+pmir_check($v6_first !== null && (int) $v6_first->requested_at === 1700000000, 'the version 6 upgrade keeps the first waiting request');
+pmir_check($v6_second !== null && (int) $v6_second->requested_at === 1700000001, 'the version 6 upgrade keeps the second waiting request');
+pmir_check_same((string) $v6_first->requested_by, 'person', 'an old waiting request belongs to a person');
+pmir_check_same((string) $v6_second->requested_by, 'person', 'every old waiting request belongs to a person');
+
 // A second run is harmless.
 pmir_maybe_upgrade_schema();
 pmir_check((bool) $wpdb->get_row("SELECT 1 FROM $jobs WHERE urn = 'urn:li:share:7005'"), 'a repeated upgrade is harmless');

@@ -198,6 +198,7 @@ def cleanup(numbers):
         + (select count(*) from wp_pmir_images where post_urn in ({in_urns}))
         + (select count(*) from wp_pmir_links where post_urn in ({in_urns}))
         + (select count(*) from wp_pmir_seen_posts where urn in ({in_urns}))
+        + (select count(*) from wp_pmir_requests where urn in ({in_urns}))
         + (select count(*) from wp_postmeta
             where meta_key in ('_linkedin_mirror_source', '_linkedin_mirror_post_source')
             and meta_value in ({in_urns}))
@@ -220,6 +221,7 @@ def cleanup(numbers):
                 $wpdb->delete($wpdb->prefix . 'pmir_images', ['post_urn' => $urn]);
                 $wpdb->delete($wpdb->prefix . 'pmir_links', ['post_urn' => $urn]);
                 $wpdb->delete($wpdb->prefix . 'pmir_seen_posts', ['urn' => $urn]);
+                $wpdb->delete($wpdb->prefix . 'pmir_requests', ['urn' => $urn]);
                 foreach (get_posts(['post_type' => 'any',
                     'post_status' => ['publish', 'pending', 'draft', 'future', 'private'],
                     'numberposts' => -1, 'meta_key' => '_linkedin_mirror_source',
@@ -393,6 +395,16 @@ def parity():
     got = call("prepare", body)[1]
     for r in (want, got):
         r["rejected"].sort(key=lambda x: x["id"])
+    # The plugin asks again for the post LinkedIn answered 500 to; the reference
+    # receiver only sends out requests that were already open.
+    assert want["post_batches"] == [], want
+    assert got["post_batches"] == [
+        {
+            "ids": ["urn:li:share:408"],
+            "ids_query": "List(" + urllib.parse.quote("urn:li:share:408", safe="") + ")",
+        }
+    ], got
+    want["post_batches"] = got["post_batches"]
     assert got == want, f"\nwant {want}\ngot  {got}"
     print(json.dumps(got)[:300])
     assert supply(got) == 3

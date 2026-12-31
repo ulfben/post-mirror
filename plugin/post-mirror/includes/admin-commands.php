@@ -384,7 +384,7 @@ function pmir_render_reconcile_page(): void
     <?php
 }
 
-/** Lists page: failed and blocked, skipped, and rejected posts, one list at a time. */
+/** Lists page: failed and blocked, skipped, rejected and requested posts, one list at a time. */
 function pmir_render_lists_page(): void
 {
     if (!current_user_can('manage_options')) {
@@ -396,6 +396,7 @@ function pmir_render_lists_page(): void
         'problems' => __('Posts that failed or are blocked', 'post-mirror'),
         'skipped' => __('Skipped posts', 'post-mirror'),
         'rejected' => __('Rejected posts', 'post-mirror'),
+        'requests' => __('Requested posts', 'post-mirror'),
     ];
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view; no action is taken.
     $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'problems';

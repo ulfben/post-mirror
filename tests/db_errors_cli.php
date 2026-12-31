@@ -26,7 +26,7 @@ function pmir_check_same($actual, $expected, $message)
 global $wpdb;
 $wpdb->suppress_errors(true);
 $test_urns = [
-    'urn:li:share:8101', 'urn:li:share:8102', 'urn:li:share:8103', 'urn:li:share:8105',
+    'urn:li:share:8101', 'urn:li:share:8102', 'urn:li:share:8103', 'urn:li:share:8104', 'urn:li:share:8105',
     'urn:li:share:8201', 'urn:li:share:8202', 'urn:li:share:8203', 'urn:li:share:8204', 'urn:li:share:8205',
     'urn:li:share:8301', 'urn:li:share:8302', 'urn:li:share:8303', 'urn:li:share:8304', 'urn:li:share:8305',
     'urn:li:share:8401', 'urn:li:share:8402', 'urn:li:share:8403', 'urn:li:share:8404',
@@ -149,7 +149,7 @@ function pmir_dbt_snapshot(array $urns): array
         'images' => $wpdb->get_results("SELECT post_urn, position, urn, url, expires, attachment_id, unavailable FROM " . pmir_table('images') . " WHERE post_urn IN ($in) ORDER BY post_urn, position", ARRAY_A),
         'links' => $wpdb->get_results("SELECT post_urn, position, url, destination, label, resolved FROM " . pmir_table('links') . " WHERE post_urn IN ($in) ORDER BY post_urn, position", ARRAY_A),
         'seen' => $wpdb->get_results("SELECT urn, outcome, reason, seen FROM " . pmir_table('seen_posts') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
-        'requests' => $wpdb->get_results("SELECT urn, requested_at FROM " . pmir_table('requests') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
+        'requests' => $wpdb->get_results("SELECT urn, requested_at, requested_by FROM " . pmir_table('requests') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
     ];
 }
 function pmir_dbt_prepare_route(array $payload): array
@@ -192,7 +192,7 @@ function pmir_dbt_prepare_payload(): array
 {
     $org = 'urn:li:organization:123456';
     return [
-        'requested_ids' => ['urn:li:share:8101', 'urn:li:share:8102', 'urn:li:share:8103'],
+        'requested_ids' => ['urn:li:share:8101', 'urn:li:share:8102', 'urn:li:share:8103', 'urn:li:share:8104'],
         'response' => [
             'results' => [
                 'urn:li:share:8101' => pmir_dbt_post(
@@ -205,11 +205,11 @@ function pmir_dbt_prepare_payload(): array
                 'urn:li:share:8103' => pmir_dbt_post('urn:li:share:8103', 'urn:li:organization:999', 'Skipped'),
             ],
             'statuses' => [],
-            'errors' => [],
+            'errors' => ['urn:li:share:8104' => ['status' => 503]],
         ],
     ];
 }
-$GLOBALS['pmir_prepare_urns'] = ['urn:li:share:8101', 'urn:li:share:8102', 'urn:li:share:8103'];
+$GLOBALS['pmir_prepare_urns'] = ['urn:li:share:8101', 'urn:li:share:8102', 'urn:li:share:8103', 'urn:li:share:8104'];
 function pmir_dbt_seed_prepare(): void
 {
     global $wpdb;
@@ -240,6 +240,10 @@ function pmir_dbt_check_prepare_final(string $label): void
     $seen = $wpdb->get_row("SELECT outcome, seen FROM " . pmir_table('seen_posts') . " WHERE urn = 'urn:li:share:8103'");
     pmir_check($seen !== null && $seen->outcome === 'skipped', "$label: skipped post is recorded once");
     pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('requests') . " WHERE urn IN ('urn:li:share:8102','urn:li:share:8103')"), 0, "$label: resolved requests are cleared");
+    $transient = $wpdb->get_row("SELECT requested_by, requested_at FROM " . pmir_table('requests') . " WHERE urn = 'urn:li:share:8104'");
+    pmir_check($transient !== null && $transient->requested_by === 'automatic' && (int) $transient->requested_at > 0, "$label: the transient post is an automatic request");
+    $transient_seen = $wpdb->get_row("SELECT outcome, reason FROM " . pmir_table('seen_posts') . " WHERE urn = 'urn:li:share:8104'");
+    pmir_check($transient_seen !== null && $transient_seen->outcome === 'rejected' && strpos($transient_seen->reason, '503') !== false, "$label: the transient post is recorded as rejected");
 }
 
 // Every write in one /prepare batch is checked: break it, and nothing of the batch survives.
@@ -255,8 +259,10 @@ $prepare_targets = [
     ['mark links ready B', "/^UPDATE `{$prefix}pmir_jobs` SET `links_ready` = '1' WHERE `urn` = 'urn:li:share:8102'/"],
     ['delete seen B', "/^DELETE FROM `{$prefix}pmir_seen_posts` WHERE `urn` = 'urn:li:share:8102'/"],
     ['delete request B', "/^DELETE FROM `{$prefix}pmir_requests` WHERE `urn` = 'urn:li:share:8102'/"],
+    ['insert seen D', "/^INSERT INTO {$prefix}pmir_seen_posts .*urn:li:share:8104/"],
     ['insert seen C', "/^INSERT INTO {$prefix}pmir_seen_posts .*urn:li:share:8103/"],
     ['delete request C', "/^DELETE FROM `{$prefix}pmir_requests` WHERE `urn` = 'urn:li:share:8103'/"],
+    ['insert request D', "/^INSERT INTO {$prefix}pmir_requests .*urn:li:share:8104/"],
     ['expire image urls', "/^UPDATE {$prefix}pmir_images SET url = NULL, expires = NULL WHERE expires <=/"],
     ['mark ready B', "/^UPDATE `{$prefix}pmir_jobs` SET `ready_at` = .*urn:li:share:8102/"],
     ['commit prepare', "/^COMMIT$/"],
@@ -283,7 +289,8 @@ foreach ($prepare_targets as [$name, $pattern]) {
 
 // Deciding reads in /prepare report errors instead of taking an empty result as truth.
 $prepare_reads = [
-    ['read operator requests', '/^SELECT urn FROM ' . $prefix . 'pmir_requests$/'],
+    ['read person requests', "/^SELECT urn FROM {$prefix}pmir_requests WHERE requested_by = 'person'$/"],
+    ['read all requests', "/^SELECT urn FROM {$prefix}pmir_requests$/"],
     ['read old state A', "/^SELECT state FROM {$prefix}pmir_jobs WHERE urn = 'urn:li:share:8101'/"],
     ['read missing images', "/^SELECT DISTINCT i\\.urn FROM {$prefix}pmir_images i JOIN {$prefix}pmir_jobs j/"],
     ['read request rows', "/^SELECT urn FROM {$prefix}pmir_requests ORDER BY requested_at, urn LIMIT 200$/"],
@@ -504,7 +511,7 @@ pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('jobs'
 pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('jobs') . " WHERE last_progress > " . (time() - 60) . " AND urn IN ('urn:li:share:8302','urn:li:share:8303')"), 2, 'retry all starts the wait again');
 
 pmir_dbt_clean(['urn:li:share:8304']);
-pmir_dbt_break_one('request insert', "/^INSERT IGNORE INTO {$prefix}pmir_requests/");
+pmir_dbt_break_one('request insert', "/^INSERT INTO {$prefix}pmir_requests/");
 $threw = false;
 try {
     pmir_request_post('urn:li:share:8304');
@@ -516,7 +523,7 @@ pmir_check($threw, 'requesting a post throws when the insert fails');
 pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('requests') . " WHERE urn = 'urn:li:share:8304'"), 0, 'a failed request insert adds no row');
 pmir_check(pmir_request_post('urn:li:share:8304'), 'requesting a post succeeds once the database recovers');
 pmir_check(!pmir_request_post('urn:li:share:8304'), 'a second request is ignored');
-pmir_dbt_break_one('request read', "/^SELECT 1 FROM {$prefix}pmir_requests WHERE urn = 'urn:li:share:8304'/", 'error');
+pmir_dbt_break_one('request read', "/^SELECT requested_by FROM {$prefix}pmir_requests WHERE urn = 'urn:li:share:8304'/", 'error');
 $threw = false;
 try {
     pmir_is_requested('urn:li:share:8304');
@@ -525,6 +532,17 @@ try {
 }
 pmir_dbt_hit('request read');
 pmir_check($threw, 'checking a request throws when the read fails');
+pmir_dbt_clean(['urn:li:share:8305']);
+pmir_dbt_break_one('fetch read request', "/^SELECT requested_by FROM {$prefix}pmir_requests WHERE urn = 'urn:li:share:8305'/", 'error');
+$threw = false;
+try {
+    pmir_fetch_post('urn:li:share:8305');
+} catch (Throwable $e) {
+    $threw = true;
+}
+pmir_dbt_hit('fetch read request');
+pmir_check($threw, 'fetching a post throws when the request read fails');
+pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('requests') . " WHERE urn = 'urn:li:share:8305'"), 0, 'a failed request read adds no request');
 pmir_dbt_clean(['urn:li:share:8305']);
 pmir_dbt_break_one('fetch read job', "/^SELECT urn, state, wp_id FROM {$prefix}pmir_jobs WHERE urn = 'urn:li:share:8305'/", 'error');
 $threw = false;

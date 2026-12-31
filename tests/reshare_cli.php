@@ -41,6 +41,7 @@ foreach ($urns as $urn) {
     $wpdb->delete(pmir_table('images'), ['post_urn' => $urn]);
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($seen, ['urn' => $urn]);
+    $wpdb->delete(pmir_table('requests'), ['urn' => $urn]);
     $existing = pmir_find_post($urn, pmir_post_slug($urn))['id'];
     if ($existing) {
         wp_delete_post($existing, true);
@@ -103,6 +104,11 @@ pmir_check_same($response['accepted'], 4, 'accepted long reshares and the ordina
 pmir_check_same($response['duplicates'], 0, 'no duplicates on first sight');
 pmir_check_same($response['skipped'], 5, 'skipped short reshares and ineligible posts');
 pmir_check_same($response['not_found'], ['urn:li:share:6211'], '404 is reported as not found');
+pmir_check_same($response['post_batches'], [
+    ['ids_query' => 'List(' . rawurlencode('urn:li:share:6212') . ')', 'ids' => ['urn:li:share:6212']],
+], 'a 500 post is asked for again in the same answer');
+pmir_check_same(pmir_request_source('urn:li:share:6212'), 'automatic', 'a 500 post becomes an automatic request');
+pmir_check(pmir_request_source('urn:li:share:6211') === null, 'a 404 post is not requested');
 $rejected_by_id = [];
 foreach ($response['rejected'] as $entry) {
     $rejected_by_id[$entry['id']] = $entry['reason'];
@@ -143,6 +149,7 @@ pmir_check_same($seen_rows['urn:li:share:6210']->outcome, 'rejected', 'malformed
 pmir_check_same($seen_rows['urn:li:share:6210']->reason, 'LinkedIn post is missing its publication date', 'malformed reason');
 pmir_check_same($seen_rows['urn:li:share:6212']->outcome, 'rejected', 'status 500 post is rejected');
 pmir_check_same($seen_rows['urn:li:share:6212']->reason, 'LinkedIn reported status 500', 'status 500 reason');
+pmir_check_same(pmir_request_source('urn:li:share:6212'), 'automatic', 'the rejected 500 post stays requested until it arrives');
 
 // Seeing the same short reshare again keeps the first date and increments the count.
 $wpdb->update($seen, ['first_seen' => 1000, 'last_seen' => 1000, 'seen' => 1], ['urn' => 'urn:li:share:6201']);
@@ -225,6 +232,7 @@ pmir_check(strpos($post->post_content, "<!-- wp:paragraph -->\n<p>Reshare: see <
 pmir_check(strpos($post->post_content, 'Originally posted on LinkedIn') !== false, 'attribution block');
 
 // Clean up.
+$wpdb->delete(pmir_table('requests'), ['urn' => 'urn:li:share:6212']);
 $wpdb->delete($seen, ['urn' => 'urn:li:share:6299']);
 update_option('pmir_test_no_loopback', 0, false);
 if ($previous_omit === false) {
