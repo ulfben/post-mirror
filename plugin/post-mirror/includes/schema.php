@@ -218,41 +218,43 @@ function pmir_install_schema(): void
     // state is pending, imported, failed or blocked. attempts and retry_at count
     // failed tries and set the next one; last_progress is the health time;
     // links_spent_ms and links_started_ms carry the link lookup budget.
+    // Integers have widths because dbDelta() before WordPress 7.2 otherwise
+    // always finds a difference on MariaDB.
     $queries = [
         "CREATE TABLE $jobs (
         urn $urn,
         payload longtext,
-        published_ms bigint NOT NULL,
+        published_ms bigint(20) NOT NULL,
         state varchar(20) NOT NULL DEFAULT 'pending',
-        wp_id bigint,
+        wp_id bigint(20),
         error text,
-        attempts int NOT NULL DEFAULT 0,
-        retry_at bigint NOT NULL DEFAULT 0,
-        last_progress bigint NOT NULL DEFAULT 0,
-        links_spent_ms bigint NOT NULL DEFAULT 0,
-        links_started_ms bigint NOT NULL DEFAULT 0,
+        attempts int(11) NOT NULL DEFAULT 0,
+        retry_at bigint(20) NOT NULL DEFAULT 0,
+        last_progress bigint(20) NOT NULL DEFAULT 0,
+        links_spent_ms bigint(20) NOT NULL DEFAULT 0,
+        links_started_ms bigint(20) NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY state (state, retry_at)
     ) $charset;",
         "CREATE TABLE $images (
         post_urn $urn,
-        position int NOT NULL,
+        position int(11) NOT NULL,
         urn $urn,
         url text,
-        expires bigint,
+        expires bigint(20),
         alt text,
-        attachment_id bigint,
-        unavailable int NOT NULL DEFAULT 0,
+        attachment_id bigint(20),
+        unavailable int(11) NOT NULL DEFAULT 0,
         PRIMARY KEY  (post_urn, position),
         KEY urn (urn)
     ) $charset;",
         "CREATE TABLE $links (
         post_urn $urn,
-        position int NOT NULL,
+        position int(11) NOT NULL,
         url text NOT NULL,
         destination text,
         label text,
-        resolved tinyint NOT NULL DEFAULT 0,
+        resolved tinyint(4) NOT NULL DEFAULT 0,
         PRIMARY KEY  (post_urn, position),
         KEY pending (post_urn, resolved)
     ) $charset;",
@@ -260,17 +262,17 @@ function pmir_install_schema(): void
         urn $urn,
         outcome varchar(20) NOT NULL,
         reason text NOT NULL,
-        first_seen bigint NOT NULL,
-        last_seen bigint NOT NULL,
-        seen int NOT NULL DEFAULT 1,
+        first_seen bigint(20) NOT NULL,
+        last_seen bigint(20) NOT NULL,
+        seen int(11) NOT NULL DEFAULT 1,
         PRIMARY KEY  (urn),
         KEY outcome (outcome)
     ) $charset;",
         "CREATE TABLE $requests (
         urn $urn,
-        requested_at bigint NOT NULL,
+        requested_at bigint(20) NOT NULL,
         requested_by varchar(20) NOT NULL DEFAULT 'person',
-        attempts int NOT NULL DEFAULT 0,
+        attempts int(11) NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY waiting (requested_at, urn)
     ) $charset;",
