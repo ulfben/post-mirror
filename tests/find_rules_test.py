@@ -8,7 +8,6 @@ import os
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import quote
 
 REPO = Path(__file__).resolve().parent.parent
 LAB = REPO / "lab"
@@ -131,17 +130,6 @@ def create_post(content, *, status="draft", title="Integration post", name="", m
         "echo json_encode((int) $id);"
     )
     return int(php(code))
-
-
-def attribution_block(urn, encoded=False):
-    url = f"https://www.linkedin.com/feed/update/{urn}/"
-    if encoded:
-        url = f"https://www.linkedin.com/feed/update/{quote(urn, safe='')}/"
-    return (
-        '<!-- wp:paragraph --><p><em><a href="'
-        + url
-        + '">Originally posted on LinkedIn</a></em></p><!-- /wp:paragraph -->'
-    )
 
 
 def paragraph(text):

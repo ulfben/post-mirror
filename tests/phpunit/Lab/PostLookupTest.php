@@ -3,6 +3,7 @@
 namespace PostMirror\Tests\Lab;
 
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PmirPermanentImportException;
 use RuntimeException;
 
@@ -11,7 +12,33 @@ final class PostLookupTest extends LabTestCase
     private const URL = 'https://www.linkedin.com/feed/update/';
     private const ORGANIZATION = 'urn:li:organization:123456';
 
-    private function attributionParagraph(string $urn): string
+    private mixed $previousAuthor;
+
+    private int $contributor = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->previousAuthor = get_option('pmir_author', false);
+        update_option('pmir_author', 1, false);
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+        if ($this->previousAuthor === false) {
+            delete_option('pmir_author');
+        } else {
+            update_option('pmir_author', $this->previousAuthor, false);
+        }
+        if ($this->contributor > 0) {
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($this->contributor, 1);
+            $this->contributor = 0;
+        }
+    }
+
+    private static function attributionParagraph(string $urn): string
     {
         return \pmir_paragraph_block(
             '<em><a href="' . self::URL . $urn . '/">Originally posted on LinkedIn</a></em>',
@@ -32,15 +59,8 @@ final class PostLookupTest extends LabTestCase
                 'Could not create contributor: ' . (is_wp_error($id) ? $id->get_error_message() : 'unknown error'),
             );
         }
+        $this->contributor = $id;
         return $id;
-    }
-
-    private function deleteUser(int $id): void
-    {
-        if (!function_exists('wp_delete_user')) {
-            require_once ABSPATH . 'wp-admin/includes/user.php';
-        }
-        wp_delete_user($id, 1);
     }
 
     private function assertImportMakesItsOwnPost(string $urn, int $existing): void
@@ -92,7 +112,7 @@ final class PostLookupTest extends LabTestCase
         $paragraphUrn = 'urn:li:share:990004';
         $this->createPost([
             'post_name' => 'older-import-without-meta',
-            'post_content' => $this->attributionParagraph($paragraphUrn),
+            'post_content' => self::attributionParagraph($paragraphUrn),
         ]);
         $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($paragraphUrn));
 
@@ -108,47 +128,36 @@ final class PostLookupTest extends LabTestCase
 
     public function testFindPostFindsAnInterruptedDraftByItsPlaceholderSlugAndAuthor(): void
     {
-        $previous = get_option('pmir_author', false);
         $contributor = $this->createContributor();
-        update_option('pmir_author', 1, false);
-        try {
-            $urn = 'urn:li:share:990011';
-            $pending = $this->createPost([
-                'post_status' => 'draft',
-                'post_author' => 1,
-                'post_name' => \pmir_pending_slug($urn),
-            ]);
-            $this->assertSame(['id' => $pending, 'complete' => false], \pmir_find_post($urn));
-            $this->assertSame(
-                $pending,
-                \pmir_save_post($urn, 'Finished post', 'Body.', '2021-02-03 04:05:06', 0, 1, 0, 0),
-            );
-            $this->assertSame('pending', get_post_status($pending));
-            $this->assertSame($urn, get_post_meta($pending, '_linkedin_mirror_source', true));
+        $urn = 'urn:li:share:990011';
+        $pending = $this->createPost([
+            'post_status' => 'draft',
+            'post_author' => 1,
+            'post_name' => \pmir_pending_slug($urn),
+        ]);
+        $this->assertSame(['id' => $pending, 'complete' => false], \pmir_find_post($urn));
+        $this->assertSame(
+            $pending,
+            \pmir_save_post($urn, 'Finished post', 'Body.', '2021-02-03 04:05:06', 0, 1, 0, 0),
+        );
+        $this->assertSame('pending', get_post_status($pending));
+        $this->assertSame($urn, get_post_meta($pending, '_linkedin_mirror_source', true));
 
-            $otherUrn = 'urn:li:share:990012';
-            $this->createPost([
-                'post_status' => 'draft',
-                'post_author' => $contributor,
-                'post_name' => \pmir_pending_slug($otherUrn),
-            ]);
-            $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($otherUrn));
+        $otherUrn = 'urn:li:share:990012';
+        $this->createPost([
+            'post_status' => 'draft',
+            'post_author' => $contributor,
+            'post_name' => \pmir_pending_slug($otherUrn),
+        ]);
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($otherUrn));
 
-            $publishedUrn = 'urn:li:share:990013';
-            $this->createPost([
-                'post_status' => 'publish',
-                'post_author' => 1,
-                'post_name' => \pmir_pending_slug($publishedUrn),
-            ]);
-            $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($publishedUrn));
-        } finally {
-            if ($previous === false) {
-                delete_option('pmir_author');
-            } else {
-                update_option('pmir_author', $previous, false);
-            }
-            $this->deleteUser($contributor);
-        }
+        $publishedUrn = 'urn:li:share:990013';
+        $this->createPost([
+            'post_status' => 'publish',
+            'post_author' => 1,
+            'post_name' => \pmir_pending_slug($publishedUrn),
+        ]);
+        $this->assertSame(['id' => null, 'complete' => false], \pmir_find_post($publishedUrn));
     }
 
     public function testFindPostIgnoresTrashedAndAutoDraftPosts(): void
@@ -177,119 +186,27 @@ final class PostLookupTest extends LabTestCase
         \pmir_find_post('not-a-urn');
     }
 
-    public function testImportIgnoresAContributorDraftWithTheAttributionParagraph(): void
+    /** @param array<string, string> $args */
+    #[DataProvider('postsByOtherUsersProvider')]
+    public function testImportLeavesPostsByOtherUsersAlone(string $urn, array $args): void
     {
-        $previous = get_option('pmir_author', false);
-        $contributor = $this->createContributor();
-        update_option('pmir_author', 1, false);
-        try {
-            $urn = 'urn:li:share:990021';
-            $draft = $this->createPost([
-                'post_status' => 'draft',
-                'post_author' => $contributor,
-                'post_content' => $this->attributionParagraph($urn),
-            ]);
-            $this->assertImportMakesItsOwnPost($urn, $draft);
-        } finally {
-            if ($previous === false) {
-                delete_option('pmir_author');
-            } else {
-                update_option('pmir_author', $previous, false);
-            }
-            $this->deleteUser($contributor);
-        }
+        $existing = $this->createPost(['post_author' => $this->createContributor()] + $args);
+        $this->assertImportMakesItsOwnPost($urn, $existing);
     }
 
-    public function testImportIgnoresAContributorDraftWithTheLegacySlug(): void
+    /** @return array<string, array{string, array<string, string>}> */
+    public static function postsByOtherUsersProvider(): array
     {
-        $previous = get_option('pmir_author', false);
-        $contributor = $this->createContributor();
-        update_option('pmir_author', 1, false);
-        try {
-            $urn = 'urn:li:share:990022';
-            $draft = $this->createPost([
-                'post_status' => 'draft',
-                'post_author' => $contributor,
-                'post_name' => 'linkedin-share-990022',
-            ]);
-            $this->assertImportMakesItsOwnPost($urn, $draft);
-        } finally {
-            if ($previous === false) {
-                delete_option('pmir_author');
-            } else {
-                update_option('pmir_author', $previous, false);
-            }
-            $this->deleteUser($contributor);
-        }
-    }
-
-    public function testImportIgnoresAPublishedPostWithTheAttributionParagraph(): void
-    {
-        $previous = get_option('pmir_author', false);
-        $contributor = $this->createContributor();
-        update_option('pmir_author', 1, false);
-        try {
-            $urn = 'urn:li:share:990023';
-            $post = $this->createPost([
-                'post_status' => 'publish',
-                'post_author' => $contributor,
-                'post_content' => $this->attributionParagraph($urn),
-            ]);
-            $this->assertImportMakesItsOwnPost($urn, $post);
-        } finally {
-            if ($previous === false) {
-                delete_option('pmir_author');
-            } else {
-                update_option('pmir_author', $previous, false);
-            }
-            $this->deleteUser($contributor);
-        }
-    }
-
-    public function testImportIgnoresAPublishedPostWithTheLegacySlug(): void
-    {
-        $previous = get_option('pmir_author', false);
-        $contributor = $this->createContributor();
-        update_option('pmir_author', 1, false);
-        try {
-            $urn = 'urn:li:share:990024';
-            $post = $this->createPost([
-                'post_status' => 'publish',
-                'post_author' => $contributor,
-                'post_name' => 'linkedin-share-990024',
-            ]);
-            $this->assertImportMakesItsOwnPost($urn, $post);
-        } finally {
-            if ($previous === false) {
-                delete_option('pmir_author');
-            } else {
-                update_option('pmir_author', $previous, false);
-            }
-            $this->deleteUser($contributor);
-        }
-    }
-
-    public function testImportIgnoresAContributorDraftWithThePlaceholderSlug(): void
-    {
-        $previous = get_option('pmir_author', false);
-        $contributor = $this->createContributor();
-        update_option('pmir_author', 1, false);
-        try {
-            $urn = 'urn:li:share:990025';
-            $draft = $this->createPost([
-                'post_status' => 'draft',
-                'post_author' => $contributor,
-                'post_name' => \pmir_pending_slug($urn),
-            ]);
-            $this->assertImportMakesItsOwnPost($urn, $draft);
-        } finally {
-            if ($previous === false) {
-                delete_option('pmir_author');
-            } else {
-                update_option('pmir_author', $previous, false);
-            }
-            $this->deleteUser($contributor);
-        }
+        $urn = 'urn:li:share:990021';
+        $paragraph = ['post_content' => self::attributionParagraph($urn)];
+        $slug = ['post_name' => 'linkedin-share-990021'];
+        return [
+            'draft with the attribution paragraph' => [$urn, ['post_status' => 'draft'] + $paragraph],
+            'draft with an import slug' => [$urn, ['post_status' => 'draft'] + $slug],
+            'draft with the placeholder slug' => [$urn, ['post_status' => 'draft', 'post_name' => \pmir_pending_slug($urn)]],
+            'published post with the attribution paragraph' => [$urn, ['post_status' => 'publish'] + $paragraph],
+            'published post with an import slug' => [$urn, ['post_status' => 'publish'] + $slug],
+        ];
     }
 
     public function testPostIsCompleteOnlyForFinishedOrUnownedDrafts(): void
