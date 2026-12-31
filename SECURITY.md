@@ -9,8 +9,11 @@ Don't open a public issue, and don't include tokens or private addresses.
 
 Make proves who it is with one token. The plugin stores only a one-way hash in
 the WordPress options table (`wp_fast_hash()`). Someone who has the token can
-add posts to the queue; imported posts wait under Pending Review, and the token
-cannot publish anything or log in to WordPress.
+add posts to the queue, and their images are saved in the Media Library before
+the post is reviewed. WordPress serves uploads to anyone who knows the address
+and through its REST API. Only images from LinkedIn's HTTPS image hosts are
+accepted. The post itself waits under Pending Review, and the token cannot
+publish it or log in to WordPress.
 
 Create a token in **Settings > Post Mirror** under **Make token**. The value
 is shown once. To replace it, press **Create a new token** there; the old

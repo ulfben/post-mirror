@@ -44,10 +44,10 @@ AI models write most of the code. That makes these rules matter more:
 - [x] **Complete posts wait for review.** Text, links, images, dates, featured
       images, alt text, YouTube embeds, reshares with 200 characters or more of
       their own text, and a LinkedIn attribution.
-- [x] **Existing posts are recognised.** Source metadata, the deterministic
-      import slug, and the "Originally posted on LinkedIn" paragraph all count;
-      ambiguity stops the import instead of guessing, and finished posts are
-      left alone.
+- [x] **Existing posts are recognised.** Source metadata identifies an import;
+      if no post has it, an interrupted draft is found by its placeholder slug,
+      draft status and the configured author. Ambiguity stops the import
+      instead of guessing, and finished posts are left alone.
 - [x] **Interrupted imports recover.** Work is saved in small steps, retries
       are bounded, a refused image download asks Make for a fresh address, and
       running an import again creates no duplicates or overwrites finished
