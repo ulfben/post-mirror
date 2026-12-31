@@ -126,7 +126,7 @@ def image_test():
             ];
             $wpdb->insert(pmir_table('jobs'), [
                 'urn' => $urn, 'payload' => wp_json_encode($payload), 'published_ms' => 1600000710100,
-                'state' => 'pending', 'links_ready' => 1, 'last_progress' => time() - 3600,
+                'state' => 'pending', 'last_progress' => time() - 3600,
             ]);
             $wpdb->insert(pmir_table('images'), [
                 'post_urn' => $urn, 'position' => 1, 'urn' => __IMAGE__,
@@ -331,7 +331,7 @@ def seed_lock_job(urn, image_urn, post_title, image_url, published_ms):
         $wpdb->query("UPDATE " . pmir_table('jobs') . " SET state = 'test_paused' WHERE state = 'pending'");
         $wpdb->insert(pmir_table('jobs'), [
             'urn' => $urn, 'payload' => wp_json_encode($payload), 'published_ms' => __PUBLISHED__,
-            'state' => 'pending', 'links_ready' => 1, 'last_progress' => time() - 3600,
+            'state' => 'pending', 'last_progress' => time() - 3600,
         ]);
         $wpdb->insert(pmir_table('images'), [
             'post_urn' => $urn, 'position' => 1, 'urn' => __IMAGE__,
@@ -542,7 +542,7 @@ def post_test():
             ];
             $wpdb->insert(pmir_table('jobs'), [
                 'urn' => $urn, 'payload' => wp_json_encode($payload), 'published_ms' => 1600000710200,
-                'state' => 'pending', 'links_ready' => 1, 'last_progress' => time() - 3600,
+                'state' => 'pending', 'last_progress' => time() - 3600,
             ]);
             echo 1;
             """.replace("__URN__", json.dumps(urn))

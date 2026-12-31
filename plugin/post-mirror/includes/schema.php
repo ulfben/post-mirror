@@ -215,6 +215,9 @@ function pmir_install_schema(): void
     // LinkedIn IDs are case-sensitive; WordPress's default collation is not.
     $urn = 'varchar(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL';
     $charset = $wpdb->get_charset_collate();
+    // state is pending, imported, failed or blocked. attempts and retry_at count
+    // failed tries and set the next one; last_progress is the health time;
+    // links_spent_ms and links_started_ms carry the link lookup budget.
     $queries = [
         "CREATE TABLE $jobs (
         urn $urn,
@@ -226,10 +229,8 @@ function pmir_install_schema(): void
         attempts int NOT NULL DEFAULT 0,
         retry_at bigint NOT NULL DEFAULT 0,
         last_progress bigint NOT NULL DEFAULT 0,
-        links_ready tinyint NOT NULL DEFAULT 0,
         links_spent_ms bigint NOT NULL DEFAULT 0,
         links_started_ms bigint NOT NULL DEFAULT 0,
-        ready_at bigint NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY state (state, retry_at)
     ) $charset;",

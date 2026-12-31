@@ -156,8 +156,11 @@ foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
     );
 }
 $job_columns = pmir_schema_columns($test_prefix . 'pmir_jobs');
-foreach (['urn', 'payload', 'published_ms', 'state', 'wp_id', 'error', 'attempts', 'retry_at', 'last_progress', 'links_ready', 'links_spent_ms', 'links_started_ms', 'ready_at'] as $column) {
+foreach (['urn', 'payload', 'published_ms', 'state', 'wp_id', 'error', 'attempts', 'retry_at', 'last_progress', 'links_spent_ms', 'links_started_ms'] as $column) {
     pmir_check(in_array($column, $job_columns, true), "the jobs table has the $column column");
+}
+foreach (['links_ready', 'ready_at'] as $column) {
+    pmir_check(!in_array($column, $job_columns, true), "the jobs table no longer has the $column column");
 }
 $request_columns = pmir_schema_columns($test_prefix . 'pmir_requests');
 foreach (['urn', 'requested_at', 'requested_by', 'attempts'] as $column) {

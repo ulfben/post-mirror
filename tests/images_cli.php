@@ -37,7 +37,7 @@ function pmir_images_seed($post_urn, $image_urn, $alt = '')
     $images = pmir_table('images');
     $wpdb->delete($images, ['post_urn' => $post_urn]);
     $wpdb->delete($jobs, ['urn' => $post_urn]);
-    $wpdb->insert($jobs, ['urn' => $post_urn, 'payload' => null, 'published_ms' => 1, 'state' => 'pending', 'links_ready' => 1]);
+    $wpdb->insert($jobs, ['urn' => $post_urn, 'payload' => null, 'published_ms' => 1, 'state' => 'pending']);
     $wpdb->insert($images, ['post_urn' => $post_urn, 'position' => 1, 'urn' => $image_urn, 'alt' => $alt]);
 }
 function pmir_images_row($post_urn)
@@ -68,7 +68,7 @@ $test_urns = [
     'urn:li:share:6810', 'urn:li:share:6811', 'urn:li:share:6812',
     'urn:li:share:6813', 'urn:li:share:6814', 'urn:li:share:6815',
     'urn:li:share:6816', 'urn:li:share:6817', 'urn:li:share:6818',
-    'urn:li:share:6819', 'urn:li:share:6820',
+    'urn:li:share:6819', 'urn:li:share:6820', 'urn:li:share:6821',
 ];
 register_shutdown_function(function () use ($test_urns) {
     global $wpdb;
@@ -100,7 +100,27 @@ foreach ($transient_cases as [$post_urn, $image_urn, $image, $label]) {
     pmir_check_same((int) $row->unavailable, 0, "$label never counts towards blocking");
     pmir_check(strpos((string) $job->error, 'temporarily unavailable') !== false, "$label tells the administrator it is temporary");
     pmir_check((int) $job->retry_at > time() + 30, "$label defers the next attempt");
+    pmir_check_same((int) $job->attempts, 0, "$label leaves attempts at zero for the deferred state");
 }
+
+// A pending job whose step failed has attempts > 0, so a transient image answer
+// leaves its own error alone and an available image does not clear it.
+$failed_post = 'urn:li:share:6821';
+$failed_image = 'urn:li:image:Z6821-1';
+pmir_images_seed($failed_post, $failed_image);
+$wpdb->update(pmir_table('jobs'), ['attempts' => 1, 'error' => 'HTTP 500 from the import'], ['urn' => $failed_post]);
+pmir_images_post(['results' => [$failed_image => ['id' => $failed_image, 'status' => 503]]]);
+$job = pmir_images_job($failed_post);
+pmir_check_same($job->error, 'HTTP 500 from the import', 'a transient image answer leaves a failed step error alone');
+pmir_check((int) $job->retry_at > time() + 30, 'a transient image answer still defers a failed job');
+pmir_images_post(['results' => [$failed_image => [
+    'id' => $failed_image, 'status' => 'AVAILABLE',
+    'downloadUrl' => 'https://fake.licdn.com/valid/failed',
+    'downloadUrlExpiresAt' => (time() + 3600) * 1000,
+]]]);
+$job = pmir_images_job($failed_post);
+pmir_check_same($job->error, 'HTTP 500 from the import', 'supplying the image leaves a failed step error alone');
+pmir_check((int) $job->retry_at > time() + 30, 'supplying the image leaves the failed job backoff alone');
 
 // An image answered only in LinkedIn's error map still counts and blocks.
 $image_6804 = 'urn:li:image:Z6804-1';

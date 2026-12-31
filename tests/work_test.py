@@ -273,7 +273,7 @@ def busy_cron():
             """
         global $wpdb;
         $wpdb->insert(pmir_table('jobs'), ['urn' => __URN__, 'payload' => base64_decode('__PAYLOAD__'),
-            'published_ms' => 1600000064900, 'state' => 'pending', 'links_ready' => 1, 'ready_at' => time()]);
+            'published_ms' => 1600000064900, 'state' => 'pending']);
         pmir_schedule_work();
         echo 1;
         """.replace("__URN__", json.dumps(urn)).replace(
@@ -462,8 +462,6 @@ foreach (__URNS__ as $index => $urn) {
         'payload' => wp_json_encode($payload),
         'published_ms' => 1600000064700 + $index,
         'state' => 'pending',
-        'links_ready' => 1,
-        'ready_at' => time(),
     ]);
     $wpdb->insert($images, [
         'post_urn' => $urn,
@@ -695,7 +693,6 @@ def existing_post():
             'payload' => wp_json_encode($payload),
             'published_ms' => 1600000064520,
             'state' => 'pending',
-            'links_ready' => 0,
         ]);
         foreach ([1, 2] as $position) {
             $wpdb->insert(pmir_table('images'), [

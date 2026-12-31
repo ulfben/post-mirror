@@ -70,7 +70,7 @@ def admin_flow():
     $wpdb->delete(pmir_table('jobs'), ['urn' => '{urn}']);
     $wpdb->delete(pmir_table('images'), ['post_urn' => '{urn}']);
     $wpdb->insert(pmir_table('jobs'), ['urn' => '{urn}', 'payload' => null, 'published_ms' => 1,
-        'state' => 'failed', 'attempts' => 5, 'error' => 'HTTP test failure', 'retry_at' => 60, 'links_ready' => 1]);
+        'state' => 'failed', 'attempts' => 5, 'error' => 'HTTP test failure', 'retry_at' => 60]);
     $wpdb->insert(pmir_table('images'), [
         'post_urn' => '{urn}', 'position' => 1, 'urn' => 'urn:li:image:X6701-1', 'unavailable' => 2,
     ]);

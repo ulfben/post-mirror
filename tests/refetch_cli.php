@@ -90,7 +90,6 @@ $wpdb->insert($tables['jobs'], [
     'published_ms' => 1600000000000,
     'state' => 'imported',
     'wp_id' => (int) $post_id,
-    'links_ready' => 1,
 ]);
 $wpdb->insert($tables['links'], [
     'post_urn' => $urn_a,

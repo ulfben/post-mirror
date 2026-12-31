@@ -119,14 +119,20 @@ foreach ($cases as $case) {
     $seen = [];
     $requests = [];
     foreach ($urns as $urn) {
-        $job = $wpdb->get_row($wpdb->prepare("SELECT urn, state, attempts, error, ready_at FROM {$tables['jobs']} WHERE urn = %s", $urn));
+        $job = $wpdb->get_row($wpdb->prepare("SELECT urn, state, attempts, error FROM {$tables['jobs']} WHERE urn = %s", $urn));
         if ($job) {
             $jobs[] = [
                 'urn' => (string) $job->urn,
                 'state' => (string) $job->state,
                 'attempts' => (int) $job->attempts,
                 'error' => $job->error,
-                'ready' => (int) $job->ready_at > 0,
+                'ready' => (int) $wpdb->get_var($wpdb->prepare(
+                    "SELECT COUNT(*) FROM {$tables['images']} WHERE post_urn = %s AND attachment_id IS NULL",
+                    $urn,
+                )) === 0 && (int) $wpdb->get_var($wpdb->prepare(
+                    "SELECT COUNT(*) FROM {$tables['links']} WHERE post_urn = %s AND resolved = 0",
+                    $urn,
+                )) === 0,
             ];
         }
         foreach ($wpdb->get_results($wpdb->prepare(

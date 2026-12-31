@@ -68,7 +68,6 @@ function pmir_test_insert_job($urn, $state, $fields = [])
         'error' => null,
         'attempts' => 0,
         'retry_at' => 0,
-        'links_ready' => 1,
         'last_progress' => time(),
     ], $fields);
     $wpdb->insert(pmir_table('jobs'), $row);

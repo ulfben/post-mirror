@@ -86,21 +86,6 @@ function pmir_record_seen(string $outcome, array $entries, int $now): void
     }
 }
 
-/** Record when a pending job first has all images, links and text in place. */
-function pmir_mark_ready_if_done(mixed $urn): void
-{
-    global $wpdb;
-    $job = pmir_db_row("SELECT links_ready, ready_at FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s AND state = 'pending'", [$urn]);
-    if ($job === null || (int) $job->links_ready === 0 || (int) $job->ready_at > 0) {
-        return;
-    }
-    $waiting = (int) pmir_db_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s AND attachment_id IS NULL", [$urn]);
-    if ($waiting > 0) {
-        return;
-    }
-    pmir_db_update(pmir_table('jobs'), ['ready_at' => time()], ['urn' => $urn, 'state' => 'pending', 'ready_at' => 0]);
-}
-
 function pmir_replace_operator_import(string $urn): void
 {
     pmir_db_delete(pmir_table('images'), ['post_urn' => $urn]);
@@ -119,29 +104,22 @@ function pmir_insert_post_images(string $urn, array $images): void
     }
 }
 
-function pmir_insert_post_links(string $urn, PmirParsedPost $parsed, bool $omit_trailing_people): int
+function pmir_insert_post_links(string $urn, PmirParsedPost $parsed, bool $omit_trailing_people): void
 {
     $links = pmir_table('links');
-    $pending = 0;
     foreach (pmir_extract_links($parsed->commentary, $omit_trailing_people) as $i => $url) {
         $short = pmir_is_shortened_link($url);
-        if ($short) {
-            $pending++;
-        }
         pmir_db_insert($links, [
             'post_urn' => $urn, 'position' => $i + 1, 'url' => $url,
             'destination' => $short ? null : pmir_clean_url($url), 'label' => $short ? null : $url, 'resolved' => $short ? 0 : 1,
         ]);
     }
-    return $pending;
 }
 
 function pmir_insert_post_children(string $urn, PmirParsedPost $parsed, bool $omit_trailing_people): void
 {
     pmir_insert_post_images($urn, $parsed->images);
-    if (pmir_insert_post_links($urn, $parsed, $omit_trailing_people) === 0) {
-        pmir_db_update(pmir_table('jobs'), ['links_ready' => 1], ['urn' => $urn]);
-    }
+    pmir_insert_post_links($urn, $parsed, $omit_trailing_people);
 }
 
 /**
@@ -161,7 +139,7 @@ function pmir_store_prepared_post(string $urn, array $entry, array $person_reque
         pmir_replace_operator_import($urn);
     }
     $inserted_now = pmir_db_write(
-        "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, links_ready, last_progress) VALUES (%s, %s, %d, 0, %d)",
+        "INSERT IGNORE INTO {$wpdb->prefix}pmir_jobs (urn, payload, published_ms, last_progress) VALUES (%s, %s, %d, %d)",
         [$urn, wp_json_encode($raw), (int) $parsed->published_ms, time()],
     );
     if ($inserted_now !== 0) {
@@ -283,9 +261,6 @@ function pmir_save_prepare_batch(array $state): array
         }
         pmir_end_failing_requests();
         pmir_expire_image_urls($state['now']);
-        foreach ($state['posts'] as $entry) {
-            pmir_mark_ready_if_done((string) $entry['urn']);
-        }
         $missing = pmir_db_col(
             "SELECT DISTINCT i.urn FROM {$wpdb->prefix}pmir_images i JOIN {$wpdb->prefix}pmir_jobs j ON j.urn = i.post_urn
              WHERE j.state = 'pending' AND i.attachment_id IS NULL AND i.url IS NULL
@@ -333,17 +308,21 @@ function pmir_count_unavailable_image(mixed $urn, mixed $status): void
 function pmir_defer_transient_image(mixed $urn, mixed $status, int $now): void
 {
     global $wpdb;
-    $reason = 'image: ' . $urn . ' is temporarily unavailable (LinkedIn status '
-        . pmir_image_status_text($status) . ')';
+    $reason = sprintf(
+        /* translators: 1: LinkedIn image URN, 2: LinkedIn status or error text. */
+        __('image: %1$s is temporarily unavailable (LinkedIn status %2$s)', 'post-mirror'),
+        (string) $urn,
+        pmir_image_status_text($status),
+    );
     pmir_db_write(
         "UPDATE {$wpdb->prefix}pmir_jobs SET
-            error = CASE WHEN error IS NULL OR error LIKE %s THEN %s ELSE error END,
+            error = CASE WHEN error IS NULL OR attempts = 0 THEN %s ELSE error END,
             retry_at = GREATEST(retry_at, %d)
          WHERE state = 'pending' AND urn IN (
             SELECT post_urn FROM {$wpdb->prefix}pmir_images
             WHERE urn = %s AND attachment_id IS NULL AND url IS NULL
          )",
-        ['image: % is temporarily unavailable (LinkedIn status %', $reason, (int) $now + 60, (string) $urn],
+        [$reason, (int) $now + 60, (string) $urn],
     );
 }
 
@@ -352,11 +331,10 @@ function pmir_clear_transient_job_errors(): void
     global $wpdb;
     pmir_db_write(
         "UPDATE {$wpdb->prefix}pmir_jobs SET error = NULL, retry_at = 0
-         WHERE state = 'pending' AND error LIKE %s AND NOT EXISTS (
+         WHERE state = 'pending' AND attempts = 0 AND error IS NOT NULL AND NOT EXISTS (
             SELECT 1 FROM {$wpdb->prefix}pmir_images i
             WHERE i.post_urn = {$wpdb->prefix}pmir_jobs.urn AND i.attachment_id IS NULL AND i.url IS NULL
          )",
-        ['image: % is temporarily unavailable (LinkedIn status %'],
     );
 }
 
@@ -468,6 +446,16 @@ function pmir_reset_image_urls(string $post_urn): void
     pmir_db_write("UPDATE {$wpdb->prefix}pmir_images SET url = NULL, expires = NULL WHERE post_urn = %s AND attachment_id IS NULL", [$post_urn]);
 }
 
+/** How many of a post's links still wait for a lookup. */
+function pmir_pending_link_count(string $urn): int
+{
+    global $wpdb;
+    return (int) pmir_db_var(
+        "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s AND resolved = 0",
+        [$urn],
+    );
+}
+
 function pmir_store_link_spent(string $urn, int $spent_ms): void
 {
     pmir_db_update(pmir_table('jobs'), ['links_spent_ms' => $spent_ms, 'links_started_ms' => 0], ['urn' => $urn]);
@@ -478,17 +466,12 @@ function pmir_store_link_started(string $urn, int $started_ms): void
     pmir_db_update(pmir_table('jobs'), ['links_started_ms' => $started_ms], ['urn' => $urn]);
 }
 
-function pmir_mark_links_ready(string $urn, bool $reset_started = false): void
-{
-    pmir_db_update(pmir_table('jobs'), $reset_started ? ['links_ready' => 1, 'links_started_ms' => 0] : ['links_ready' => 1], ['urn' => $urn]);
-}
-
 /** Finish every remaining link as its own address when the link budget is spent. */
 function pmir_settle_remaining_links(string $urn): void
 {
     global $wpdb;
     pmir_db_write("UPDATE {$wpdb->prefix}pmir_links SET destination = url, label = url, resolved = 1 WHERE post_urn = %s AND resolved = 0", [$urn]);
-    pmir_mark_links_ready($urn, true);
+    pmir_db_update(pmir_table('jobs'), ['links_started_ms' => 0], ['urn' => $urn]);
 }
 
 function pmir_store_link_resolution(string $urn, mixed $position, string $destination, string $label, int $spent_ms): void

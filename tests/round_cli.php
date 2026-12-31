@@ -27,7 +27,7 @@ global $wpdb;
 $jobs = pmir_table('jobs');
 $images = pmir_table('images');
 $links = pmir_table('links');
-$urns = ['urn:li:share:6301', 'urn:li:share:6302', 'urn:li:share:6303', 'urn:li:share:6304'];
+$urns = ['urn:li:share:6301', 'urn:li:share:6302', 'urn:li:share:6303', 'urn:li:share:6304', 'urn:li:share:6399'];
 $saved_options = [
     'pmir_test_http' => get_option('pmir_test_http', null),
     'pmir_test_http_log' => get_option('pmir_test_http_log', null),
@@ -72,7 +72,7 @@ add_filter('http_request_args', function ($args, $url) use (&$timeouts) {
     return $args;
 }, 10, 2);
 
-function pmir_round_job($urn, $published_ms, $links_ready)
+function pmir_round_job($urn, $published_ms)
 {
     global $wpdb;
     $wpdb->insert(pmir_table('jobs'), [
@@ -80,7 +80,6 @@ function pmir_round_job($urn, $published_ms, $links_ready)
         'payload' => null,
         'published_ms' => $published_ms,
         'state' => 'pending',
-        'links_ready' => $links_ready,
         'attempts' => 0,
         'retry_at' => 0,
     ]);
@@ -105,7 +104,7 @@ update_option('pmir_test_http_log', [], false);
 
 // A download cut short by the round limit keeps its URL and counts one attempt.
 $image_url = 'https://fake.licdn.com/photo/round1?sig=secret';
-pmir_round_job('urn:li:share:6301', 100, 1);
+pmir_round_job('urn:li:share:6301', 100);
 pmir_round_image('urn:li:share:6301', 1, $image_url);
 update_option('pmir_test_http', [
     $image_url => ['error' => 'cURL error 28: Operation timed out after 1000 milliseconds with 0 bytes received'],
@@ -138,7 +137,7 @@ pmir_check((int) $job->last_progress > 0, 'a successful step records when the jo
 
 // An ordinary failed download still asks Make for a fresh address.
 $failed_url = 'https://fake.licdn.com/photo/round2?sig=secret';
-pmir_round_job('urn:li:share:6302', 200, 1);
+pmir_round_job('urn:li:share:6302', 200);
 pmir_round_image('urn:li:share:6302', 1, $failed_url);
 update_option('pmir_test_http', [$failed_url => ['error' => 'offline']], false);
 $job = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:6302'");
@@ -149,10 +148,10 @@ pmir_check_same($image->expires, null, 'a failed download drops its expiry');
 
 // A long step leaves too little time for an image step, so the round stops.
 $slow_url = 'https://media.licdn.com/photo/round3?sig=secret';
-pmir_round_job('urn:li:share:6303', 300, 1);
+pmir_round_job('urn:li:share:6303', 300);
 pmir_round_image('urn:li:share:6303', 1, $slow_url);
 $waiting_url = 'https://fake.licdn.com/photo/round4?sig=secret';
-pmir_round_job('urn:li:share:6304', 400, 1);
+pmir_round_job('urn:li:share:6304', 400);
 pmir_round_image('urn:li:share:6304', 1, $waiting_url);
 update_option('pmir_test_http', [], false);
 update_option('pmir_test_http_log', [], false);
@@ -180,10 +179,14 @@ $wpdb->update($jobs, ['state' => 'pending'], ['state' => 'test_paused']);
 
 // The longest-wait helper matches the step a job will take.
 $probe = static fn(array $fields): stdClass => (object) ($fields + ['urn' => 'urn:li:share:6399']);
-pmir_check_same(pmir_step_longest_wait($probe(['links_ready' => 1])), 0.0, 'a post-creation step waits for nothing');
-pmir_check_same(pmir_step_longest_wait($probe(['links_ready' => 0, 'links_spent_ms' => 0])), 5.0, 'a link step waits at most the link timeout');
-pmir_check_same(pmir_step_longest_wait($probe(['links_ready' => 0, 'links_spent_ms' => 28000])), 2.0, 'a link step waits only what the post budget has left');
-pmir_check_same(pmir_step_longest_wait($probe(['links_ready' => 0, 'links_spent_ms' => 30000])), 0.0, 'a spent post budget makes a link step wait for nothing');
+pmir_check_same(pmir_step_longest_wait($probe([])), 0.0, 'a post-creation step waits for nothing');
+$wpdb->insert($links, [
+    'post_urn' => 'urn:li:share:6399', 'position' => 1,
+    'url' => 'https://lnkd.in/probe', 'resolved' => 0,
+]);
+pmir_check_same(pmir_step_longest_wait($probe(['links_spent_ms' => 0])), 5.0, 'a link step waits at most the link timeout');
+pmir_check_same(pmir_step_longest_wait($probe(['links_spent_ms' => 28000])), 2.0, 'a link step waits only what the post budget has left');
+pmir_check_same(pmir_step_longest_wait($probe(['links_spent_ms' => 30000])), 0.0, 'a spent post budget makes a link step wait for nothing');
 $job = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:6304'");
 pmir_check_same(pmir_step_longest_wait($job), PMIR_IMAGE_TIMEOUT, 'an image step waits for the image timeout');
 pmir_check_same(PMIR_ROUND_BUDGET, 25.0, 'one worker round is budgeted for 25 seconds');
