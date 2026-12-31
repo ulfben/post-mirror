@@ -3,7 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cache=${1:-.wp-cache}
+# The tests use this copy instead, so there is nothing to download.
+if [ -n "${PMIR_WORDPRESS_DIR:-}" ]; then
+    exit 0
+fi
+
+cache=.wp-cache
 url=${PMIR_WORDPRESS_URL:-https://wordpress.org/latest.tar.gz}
 root="$cache/wordpress"
 
