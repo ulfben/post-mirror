@@ -101,10 +101,10 @@ if (!class_exists('Pmir_List_Table')) {
         /**
          * @return array<string, string>
          */
-        protected function lists_views(string $current): array
+        protected function not_imported_views(string $current): array
         {
             $counts = pmir_list_view_counts();
-            return $this->view_links('lists', [
+            return $this->view_links('not-imported', [
                 'problems' => [__('Failed and blocked', 'post-mirror'), $counts['problems']],
                 'skipped' => [__('Skipped', 'post-mirror'), $counts['skipped']],
                 'rejected' => [__('Rejected', 'post-mirror'), $counts['rejected']],
@@ -166,7 +166,7 @@ class Pmir_Problems_Table extends Pmir_List_Table
 
     protected function get_views(): array
     {
-        return $this->lists_views('problems');
+        return $this->not_imported_views('problems');
     }
 
     public function prepare_items(): void
@@ -286,7 +286,7 @@ class Pmir_Seen_Table extends Pmir_List_Table
         if ($this->reasons !== null) {
             return $this->report_views('skipped_reshares');
         }
-        return $this->lists_views($this->outcome);
+        return $this->not_imported_views($this->outcome);
     }
 
     public function prepare_items(): void
@@ -416,7 +416,7 @@ class Pmir_Requests_Table extends Pmir_List_Table
 
     protected function get_views(): array
     {
-        return $this->lists_views('requests');
+        return $this->not_imported_views('requests');
     }
 
     public function prepare_items(): void

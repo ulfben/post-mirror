@@ -59,14 +59,14 @@ function pmir_health(): array
     if ($failed > 0) {
         $messages[] = sprintf(
             /* translators: %d: number of posts. */
-            __('%d post(s) failed to import. Open Settings > Post Mirror to see the reason and retry.', 'post-mirror'),
+            __('%d post(s) failed to import. Open Settings > Post Mirror > Not imported to see the reason and retry.', 'post-mirror'),
             $failed,
         );
     }
     if ($blocked > 0) {
         $messages[] = sprintf(
             /* translators: %d: number of posts. */
-            __('%d post(s) are blocked because LinkedIn keeps reporting an image as unavailable. Open Settings > Post Mirror to retry.', 'post-mirror'),
+            __('%d post(s) are blocked because LinkedIn keeps reporting an image as unavailable. Open Settings > Post Mirror > Not imported to retry.', 'post-mirror'),
             $blocked,
         );
     }

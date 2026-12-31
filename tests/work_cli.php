@@ -82,7 +82,7 @@ $text = implode(' ', $health['messages']);
 pmir_check(strpos($text, 'failed to import') !== false, 'message explains failed posts');
 pmir_check(strpos($text, 'blocked') !== false, 'message explains blocked posts');
 pmir_check(strpos($text, 'more than 15 minutes') !== false, 'message explains stalled ready posts');
-pmir_check(strpos($text, 'Settings > Post Mirror') !== false, 'message says where to go for failed and blocked posts');
+pmir_check(strpos($text, 'Settings > Post Mirror > Not imported') !== false, 'message says where to go for failed and blocked posts');
 pmir_check(strpos($text, 'Site Health') !== false, 'stalled message points to Site Health');
 
 $status = pmir_route_status();

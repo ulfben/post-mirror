@@ -235,7 +235,7 @@ $wpdb->update($jobs, ['state' => 'blocked', 'attempts' => 1, 'error' => 'again']
 update_option('pmir_test_no_loopback', 1, false);
 $saved_last_run = get_option('pmir_last_run', null);
 update_option('pmir_last_run', ['sentinel' => 1], false);
-$list_referer = admin_url('options-general.php?page=post-mirror&tab=lists&view=problems');
+$list_referer = admin_url('options-general.php?page=post-mirror&tab=not-imported&view=problems');
 $_SERVER['REQUEST_URI'] = '/wp-admin/admin-post.php';
 $_POST = [
     'urn' => 'urn:li:share:6502',
@@ -403,7 +403,7 @@ remove_filter('query', $term_query_filter);
 update_option('pmir_category', (int) $import_category['term_id']);
 update_option('pmir_tag', (int) $import_tag['term_id']);
 
-// The status page carries nonces on every form and links to the lists.
+// The status page carries nonces on every form and links to the Not imported tab.
 pmir_register_settings();
 $registered = get_registered_settings();
 foreach (['pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_omit_trailing_people'] as $name) {
@@ -419,7 +419,7 @@ pmir_check(strpos($page, "name='option_page' value='post-mirror'") !== false, 't
 pmir_check(strpos($page, 'name="_wpnonce"') !== false, 'the settings form has a nonce');
 pmir_check(strpos($page, 'name="pmir_organization"') !== false && strpos($page, 'name="pmir_omit_trailing_people"') !== false, 'the settings form renders its fields');
 pmir_check(strpos($page, 'pmir_new_token_nonce') !== false, 'the token form has a nonce');
-pmir_check(strpos($page, 'tab=lists') !== false, 'the page links to the lists tab');
+pmir_check(strpos($page, 'tab=not-imported') !== false, 'the page links to the Not imported tab');
 pmir_check(strpos($page, '/post-mirror/v1/prepare') !== false, 'the page shows the Make prepare address');
 pmir_check(strpos($page, '/post-mirror/v1/images') !== false, 'the page shows the Make images address');
 pmir_check(pmir_site_needs_https(), 'the lab site over HTTP needs the HTTPS warning');
@@ -439,8 +439,8 @@ try {
     update_option('home', $saved_home, false);
 }
 
-// The lists page escapes output, carries nonces on row links and links to LinkedIn.
-$_GET = ['tab' => 'lists', 'view' => 'problems'];
+// The Not imported page escapes output, carries nonces on row links and links to LinkedIn.
+$_GET = ['tab' => 'not-imported', 'view' => 'problems'];
 $_REQUEST = $_GET;
 ob_start();
 pmir_render_admin_page();
@@ -448,13 +448,13 @@ $problems_page = ob_get_clean();
 pmir_check(strpos($problems_page, '<script>alert(1)</script>') === false, 'the problems list escapes a malicious reason');
 pmir_check(strpos($problems_page, '&lt;script&gt;') !== false, 'the escaped malicious reason is shown');
 pmir_check(strpos($problems_page, 'action=pmir_retry') !== false && strpos($problems_page, '_wpnonce') !== false, 'the retry link has a nonce');
-$_GET = ['tab' => 'lists', 'view' => 'skipped'];
+$_GET = ['tab' => 'not-imported', 'view' => 'skipped'];
 $_REQUEST = $_GET;
 ob_start();
 pmir_render_admin_page();
 $skipped_page = ob_get_clean();
 pmir_check(strpos($skipped_page, 'https://www.linkedin.com/feed/update/urn:li:share:6598/') !== false, 'a skipped reshare links to its LinkedIn post');
-$_GET = ['tab' => 'lists', 'view' => 'rejected'];
+$_GET = ['tab' => 'not-imported', 'view' => 'rejected'];
 $_REQUEST = $_GET;
 ob_start();
 pmir_render_admin_page();

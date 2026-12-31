@@ -56,7 +56,7 @@ function pmir_admin_tabs(): array
 {
     return [
         'settings' => __('Settings', 'post-mirror'),
-        'lists' => __('Lists', 'post-mirror'),
+        'not-imported' => __('Not imported', 'post-mirror'),
         'reconcile' => __('Reconcile', 'post-mirror'),
         'report' => __('Report', 'post-mirror'),
     ];
@@ -359,8 +359,8 @@ function pmir_render_admin_page(): void
         </nav>
         <?php pmir_render_fetch_result(); ?>
         <?php
-        if ($tab === 'lists') {
-            pmir_render_lists_tab();
+        if ($tab === 'not-imported') {
+            pmir_render_not_imported_tab();
         } elseif ($tab === 'reconcile') {
             pmir_render_reconcile_tab();
         } elseif ($tab === 'report') {

@@ -311,8 +311,8 @@ function pmir_render_reconcile_tab(): void
     <?php
 }
 
-/** Lists tab: failed and blocked, skipped, rejected and requested posts, one list at a time. */
-function pmir_render_lists_tab(): void
+/** Not imported tab: failed and blocked, skipped, rejected and requested posts, one list at a time. */
+function pmir_render_not_imported_tab(): void
 {
     $titles = [
         'problems' => __('Posts that failed or are blocked', 'post-mirror'),
@@ -333,11 +333,11 @@ function pmir_render_lists_tab(): void
     ?>
         <h2><?php echo esc_html($titles[$view]); ?></h2>
         <?php $table->views(); ?>
-        <?php pmir_render_search_form('lists', $view, $table); ?>
+        <?php pmir_render_search_form('not-imported', $view, $table); ?>
         <?php if ($view === 'problems') : ?>
             <?php pmir_retry_all_form(); ?>
         <?php endif; ?>
-        <form method="post" action="<?php echo esc_url(pmir_admin_url('lists', ['view' => $view])); ?>">
+        <form method="post" action="<?php echo esc_url(pmir_admin_url('not-imported', ['view' => $view])); ?>">
             <input type="hidden" name="pmir_table" value="<?php echo esc_attr($view); ?>" />
             <?php $table->display(); ?>
         </form>

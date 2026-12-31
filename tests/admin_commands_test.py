@@ -394,7 +394,7 @@ echo json_encode(['ok' => true]);
 
         opener = login("tester", ENV["ADMIN_PASSWORD"])
         settings_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror"
-        lists_url = settings_url + "&tab=lists"
+        not_imported_url = settings_url + "&tab=not-imported"
         reconcile_url = settings_url + "&tab=reconcile"
         report_url = settings_url + "&tab=report"
         poster = f"{BASE}/wp-admin/admin-post.php"
@@ -403,7 +403,7 @@ echo json_encode(['ok' => true]);
         assert_no_nested_forms(page, "settings page")
         assert "Fetch post" in page and 'name="pmir_fetch"' in page
         assert "pmir_fetch_input_nonce" in page
-        assert "tab=lists" in page and "tab=reconcile" in page and "tab=report" in page
+        assert "tab=not-imported" in page and "tab=reconcile" in page and "tab=report" in page
         status_section = page.split("<h2>Status</h2>", 1)[1]
         assert "Site Health checks the settings" in status_section
         assert 'site-health.php">Open Site Health</a>' in status_section
@@ -422,7 +422,7 @@ echo json_encode(['ok' => true]);
         assert entries[0]["text"].strip() == "Post Mirror", entries
         for tab, url, expected in (
             ("settings", settings_url, "tab="),
-            ("lists", lists_url, "tab=lists"),
+            ("not-imported", not_imported_url, "tab=not-imported"),
             ("reconcile", reconcile_url, "tab=reconcile"),
             ("report", report_url, "tab=report"),
         ):
@@ -441,9 +441,9 @@ echo json_encode(['ok' => true]);
         _, active = tabs(unknown)
         assert 'href="' + html_lib.escape(settings_url) + '"' in active, active
 
-        # The lists page shows one list at a time, picked by WP_List_Table's views.
-        lists_page = opener.open(lists_url + "&view=problems", timeout=20).read().decode()
-        assert_no_nested_forms(lists_page, "lists page")
+        # The Not imported page shows one list at a time, picked by WP_List_Table's views.
+        lists_page = opener.open(not_imported_url + "&view=problems", timeout=20).read().decode()
+        assert_no_nested_forms(lists_page, "Not imported page")
         assert lists_page.count('class="wp-list-table') == 1, "one list table per page"
         assert 'Failed and blocked <span class="count">(2)</span>' in lists_page
         assert 'Skipped <span class="count">(3)</span>' in lists_page
@@ -456,21 +456,21 @@ echo json_encode(['ok' => true]);
         assert link_for(lists_page, "pmir_retry", urn(1))
         assert bulk_nonce_for(lists_page, "problems")
 
-        skipped_page = opener.open(lists_url + "&view=skipped", timeout=20).read().decode()
+        skipped_page = opener.open(not_imported_url + "&view=skipped", timeout=20).read().decode()
         assert_no_nested_forms(skipped_page, "skipped list")
         assert skipped_page.count('class="wp-list-table') == 1
         assert urn(3) in skipped_page and urn(13) in skipped_page
         assert urn(5) in skipped_page
         assert link_for(skipped_page, "pmir_fetch_urn", urn(3))
 
-        rejected_page = opener.open(lists_url + "&view=rejected", timeout=20).read().decode()
+        rejected_page = opener.open(not_imported_url + "&view=rejected", timeout=20).read().decode()
         assert_no_nested_forms(rejected_page, "rejected list")
         assert rejected_page.count('class="wp-list-table') == 1
         assert urn(6) in rejected_page and urn(7) in rejected_page
         assert link_for(rejected_page, "pmir_fetch_urn", urn(7))
         assert bulk_nonce_for(rejected_page, "rejected")
 
-        requests_page = opener.open(lists_url + "&view=requests", timeout=20).read().decode()
+        requests_page = opener.open(not_imported_url + "&view=requests", timeout=20).read().decode()
         assert_no_nested_forms(requests_page, "requests list")
         assert requests_page.count('class="wp-list-table') == 1
         assert urn(14) in requests_page and urn(15) in requests_page
@@ -483,14 +483,14 @@ echo json_encode(['ok' => true]);
         assert f"Requested {urn(15)}" in response
         assert php("global $wpdb; echo json_encode(pmir_request_source(" + json.dumps(urn(15)) + "));") == "person"
 
-        # Search, sorting and paging controls stay on the Lists tab and view.
-        lists_links = assert_no_nested_forms(lists_page, "lists page")
+        # Search, sorting and paging controls stay on the Not imported tab and view.
+        lists_links = assert_no_nested_forms(lists_page, "Not imported page")
         sort_link = next(link for link in lists_links if "orderby=attempts" in link)
         sort_query = urllib.parse.parse_qs(urllib.parse.urlparse(sort_link).query)
-        assert sort_query.get("tab") == ["lists"] and sort_query.get("view") == ["problems"], sort_link
+        assert sort_query.get("tab") == ["not-imported"] and sort_query.get("view") == ["problems"], sort_link
         searched = (
             opener.open(
-                lists_url + "&view=problems&s=Special+failure&orderby=attempts&order=desc&paged=1",
+                not_imported_url + "&view=problems&s=Special+failure&orderby=attempts&order=desc&paged=1",
                 timeout=20,
             )
             .read()
@@ -499,11 +499,11 @@ echo json_encode(['ok' => true]);
         assert "Special failure for search" in searched and "blocked on an image" not in searched
         assert "Retry selected" in searched
         assert 'name="page" value="post-mirror"' in searched
-        assert 'name="tab" value="lists"' in searched
+        assert 'name="tab" value="not-imported"' in searched
         assert 'name="view" value="problems"' in searched
-        assert "tab=lists" in searched and "view=problems" in searched and "orderby=attempts" in searched
+        assert "tab=not-imported" in searched and "view=problems" in searched and "orderby=attempts" in searched
         _, active = tabs(searched)
-        assert "tab=lists" in active
+        assert "tab=not-imported" in active
 
         fetch_nonce = field(page, "pmir_fetch_input_nonce")
 
@@ -676,10 +676,10 @@ echo json_encode(['ok' => true]);
         assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(13)) + "));") is True
 
         # Retry all resets failed and blocked jobs and their unavailable images.
-        lists_for_retry = opener.open(lists_url, timeout=20).read().decode()
+        lists_for_retry = opener.open(not_imported_url, timeout=20).read().decode()
         retry_all_nonce = field(lists_for_retry, "pmir_retry_all_nonce")
         retry_all_referer = html_lib.unescape(field(lists_for_retry, "_wp_http_referer"))
-        assert urllib.parse.urljoin(BASE, retry_all_referer).startswith(lists_url), retry_all_referer
+        assert urllib.parse.urljoin(BASE, retry_all_referer).startswith(not_imported_url), retry_all_referer
         php("update_option('pmir_last_run', ['sentinel' => 1], false); echo json_encode(1);")
         response = post(
             opener,
@@ -691,7 +691,7 @@ echo json_encode(['ok' => true]);
             },
         )
         page = response.read().decode()
-        assert response.geturl().startswith(lists_url), response.geturl()
+        assert response.geturl().startswith(not_imported_url), response.geturl()
         assert "2 posts were queued for retry." in page
         assert php("echo json_encode(get_option('pmir_last_run'));") == {"sentinel": 1}
         rows = php(
@@ -725,7 +725,7 @@ foreach ([
 echo json_encode(['ok' => true]);
 """
         )
-        problems_url = lists_url + "&view=problems"
+        problems_url = not_imported_url + "&view=problems"
         problems_list = opener.open(problems_url, timeout=20).read().decode()
         problems_nonce = bulk_nonce_for(problems_list, "problems")
         php("update_option('pmir_last_run', ['sentinel' => 1], false); echo json_encode(1);")
@@ -751,7 +751,7 @@ echo json_encode(['ok' => true]);
         assert states == ["pending"], states
 
         # Bulk fetch from the rejected list.
-        rejected_url = lists_url + "&view=rejected"
+        rejected_url = not_imported_url + "&view=rejected"
         rejected_list = opener.open(rejected_url, timeout=20).read().decode()
         rejected_nonce = bulk_nonce_for(rejected_list, "rejected")
         response = post(
@@ -769,7 +769,7 @@ echo json_encode(['ok' => true]);
         assert response.geturl() == rejected_url, response.geturl()
         assert f"Requested {urn(7)}" in page
         _, active = tabs(page)
-        assert "tab=lists" in active
+        assert "tab=not-imported" in active
         assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(7)) + "));") is True
 
         # Bulk actions without a selection or without an action explain what to do.
@@ -813,11 +813,11 @@ $wpdb->insert(pmir_table('jobs'), [
 echo json_encode(['ok' => true]);
 """
         )
-        rejected_page_2 = opener.open(lists_url + "&view=rejected&paged=2", timeout=20).read().decode()
+        rejected_page_2 = opener.open(not_imported_url + "&view=rejected&paged=2", timeout=20).read().decode()
         assert rejected_page_2.count('class="wp-list-table') == 1
         assert "many rejected" in rejected_page_2
         assert urn(65) not in rejected_page_2
-        problems_after = opener.open(lists_url + "&view=problems", timeout=20).read().decode()
+        problems_after = opener.open(not_imported_url + "&view=problems", timeout=20).read().decode()
         assert urn(65) in problems_after and "lone failure" in problems_after
 
         # Every action refuses a missing nonce with 403.
@@ -826,7 +826,7 @@ echo json_encode(['ok' => true]);
             (poster, {"action": "pmir_fetch_urn", "urn": urn(30)}),
             (poster, {"action": "pmir_retry_all"}),
             (poster, {"action": "pmir_retry", "urn": urn(30)}),
-            (lists_url, {"pmir_table": "problems", "action": "retry", "urn[]": [urn(30)]}),
+            (not_imported_url, {"pmir_table": "problems", "action": "retry", "urn[]": [urn(30)]}),
             (report_url + "&view=skipped_reshares", {"pmir_table": "skipped", "action": "fetch", "urn[]": [urn(30)]}),
         ]
         for url, values in refusals:
@@ -836,7 +836,7 @@ echo json_encode(['ok' => true]);
 
         # A subscriber cannot view or use the command pages.
         subscriber = login(subscriber_login, subscriber_password)
-        for url in (settings_url, lists_url, reconcile_url, report_url):
+        for url in (settings_url, not_imported_url, reconcile_url, report_url):
             code, body = get_status(subscriber, url)
             assert code == 403, (url, code, body[:200])
         nonce = web_php(
@@ -851,7 +851,7 @@ echo json_encode(['ok' => true]);
         assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(31)) + "));") is False
         code, body = post_status(
             subscriber,
-            lists_url,
+            not_imported_url,
             {"pmir_table": "problems", "_wpnonce": "irrelevant", "action": "retry", "urn[]": [urn(31)]},
         )
         assert code == 403, (code, body[:200])

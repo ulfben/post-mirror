@@ -108,7 +108,7 @@ function pmir_fetch_job_result(stdClass $job, string $urn): array
             'ok' => false,
             'message' => sprintf(
                 /* translators: 1: LinkedIn post URN, 2: queue state. */
-                __('Cannot fetch %1$s: its job is %2$s; retry it first from Settings > Post Mirror.', 'post-mirror'),
+                __('Cannot fetch %1$s: its job is %2$s; retry it first from Settings > Post Mirror > Not imported.', 'post-mirror'),
                 $urn,
                 $state,
             ),
