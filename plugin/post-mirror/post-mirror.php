@@ -8,7 +8,7 @@
  * Requires at least: 6.9
  * Requires PHP: 8.1
  * Author: Ulf Benjaminsson
- * Author URI: https://github.com/ulfben
+ * Author URI: https://ulfbenjaminsson.com/
  * License: MIT
  * License URI: https://opensource.org/licenses/MIT
  * Text Domain: post-mirror
