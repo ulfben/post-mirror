@@ -158,7 +158,12 @@ on again in the Actions tab.
   - `includes/media.php`: image download and Media Library import.
   - `includes/post.php`: creating the WordPress post.
   - `includes/queue.php`: saved steps, the worker and health reporting.
-  - `includes/rest.php`: REST endpoints and authentication.
+  - `includes/rest.php`: REST registration, authentication, shared response
+    rules and status.
+  - `includes/rest-posts.php`: the `/prepare` route, post batches,
+    classification and storage.
+  - `includes/rest-images.php`: the `/images` route, image answers, validation
+    and storage.
   - `includes/admin.php`: settings, status page and administrative actions.
   - `includes/commands.php`: fetch requests, reconciliation and reporting.
   - `includes/admin-commands.php`: fetch, reconcile, report and retry-all

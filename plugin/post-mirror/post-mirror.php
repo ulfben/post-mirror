@@ -42,6 +42,8 @@ require_once __DIR__ . '/includes/store.php';
 require_once __DIR__ . '/includes/queue.php';
 require_once __DIR__ . '/includes/commands.php';
 require_once __DIR__ . '/includes/rest.php';
+require_once __DIR__ . '/includes/rest-posts.php';
+require_once __DIR__ . '/includes/rest-images.php';
 require_once __DIR__ . '/includes/doctor.php';
 require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/admin-commands.php';
