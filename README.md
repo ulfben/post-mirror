@@ -28,9 +28,8 @@ small saved steps: download one image, resolve one link, or create the post.
    The settings page and the administrator notice show the same message.
 3. In **Make token**, press **Create a new token** and copy the value shown.
    It is displayed once, uncached, in the response to that button press. Only
-   a one-way hash of the token is stored (WordPress's `wp_fast_hash()`, or
-   SHA-256 for a token created by an earlier version), and reloading the page
-   does not create another token. Creating a new token stops the old token
+   a one-way hash of the token is stored (`wp_fast_hash()`), and reloading the
+   page does not create another token. Creating a new token stops the old token
    from working immediately.
 4. Copy the **Prepare** and **Images** addresses into Make. Send the token as
    `Authorization: Bearer <token>`. Some hosts drop the `Authorization` header

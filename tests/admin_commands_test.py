@@ -200,7 +200,6 @@ $wpdb->insert($images, ['post_urn' => 'urn:li:share:772000002', 'position' => 1,
     'urn' => 'urn:li:image:7722', 'unavailable' => 3]);
 foreach ([
     ['urn:li:share:772000003', 'skipped', PMIR_SHORT_RESHARE_REASON],
-    ['urn:li:share:772000004', 'skipped', PMIR_LEGACY_RESHARE_REASON],
     ['urn:li:share:772000013', 'skipped', PMIR_SHORT_RESHARE_REASON],
     ['urn:li:share:772000005', 'skipped', 'other skipped reason'],
     ['urn:li:share:772000006', 'rejected', 'not an organisation post'],
@@ -348,7 +347,7 @@ echo json_encode(['ok' => true]);
         assert_no_nested_forms(lists_page, "lists page")
         assert lists_page.count('class="wp-list-table') == 1, "one list table per page"
         assert 'Failed and blocked <span class="count">(2)</span>' in lists_page
-        assert 'Skipped <span class="count">(4)</span>' in lists_page
+        assert 'Skipped <span class="count">(3)</span>' in lists_page
         assert 'Rejected <span class="count">(2)</span>' in lists_page
         assert 'Requested <span class="count">(2)</span>' in lists_page
         assert 'type="search"' in lists_page and 'name="s"' in lists_page
@@ -361,7 +360,7 @@ echo json_encode(['ok' => true]);
         skipped_page = opener.open(lists_url + "&view=skipped", timeout=20).read().decode()
         assert_no_nested_forms(skipped_page, "skipped list")
         assert skipped_page.count('class="wp-list-table') == 1
-        assert urn(3) in skipped_page and urn(4) in skipped_page and urn(13) in skipped_page
+        assert urn(3) in skipped_page and urn(13) in skipped_page
         assert urn(5) in skipped_page
         assert link_for(skipped_page, "pmir_fetch_urn", urn(3))
 
@@ -548,7 +547,7 @@ echo json_encode(['ok' => true]);
         reshares_page = opener.open(report_url + "&view=skipped_reshares", timeout=20).read().decode()
         assert_no_nested_forms(reshares_page, "report skipped reshares")
         assert reshares_page.count('class="wp-list-table') == 1
-        assert urn(3) in reshares_page and urn(4) in reshares_page and urn(13) in reshares_page
+        assert urn(3) in reshares_page and urn(13) in reshares_page
         report_nonce = bulk_nonce_for(reshares_page, "skipped")
         response = (
             post(

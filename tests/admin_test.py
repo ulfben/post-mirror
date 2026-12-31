@@ -204,11 +204,6 @@ def admin_flow():
             web_php("echo json_encode(wp_verify_fast_hash(" + json.dumps(token) + ", get_option('pmir_token_hash')));")
             is True
         )
-        legacy = "legacy-token-value"
-        web_php("update_option('pmir_token_hash', hash('sha256', 'legacy-token-value'), false); echo 1;")
-        assert status_code(legacy) == 200
-        assert status_code(token) == 401
-        web_php("update_option('pmir_token_hash', '" + stored_hash + "', false); echo 1;")
         leaked = web_php(
             """
         global $wpdb;

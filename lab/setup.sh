@@ -117,5 +117,5 @@ wp plugin activate post-mirror
 wp option update blog_public 0
 wp option update pmir_author 1
 wp option update pmir_organization "${ORGANIZATION_URN:-urn:li:organization:123456}"
-wp option update pmir_token_hash "$(printf %s "$MIRROR_TOKEN" | sha256sum | cut -d' ' -f1)" >/dev/null
+wp eval 'update_option("pmir_token_hash", wp_fast_hash("'"$MIRROR_TOKEN"'"), false);' >/dev/null
 echo "Site: http://$SITE_HOST:$LAB_PORT  (login: tester, password in lab/.env)"

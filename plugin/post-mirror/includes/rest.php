@@ -44,14 +44,7 @@ function pmir_authorized(mixed $request): bool|WP_Error
     }
     $sent = (string) $auth;
     $token = (string) preg_replace('/^Bearer\s+/i', '', $sent);
-    $valid = false;
-    if ($stored !== '' && $token !== '') {
-        if (strpos($stored, '$generic$') === 0) {
-            $valid = wp_verify_fast_hash($token, $stored);
-        } elseif (preg_match('/^[0-9a-f]{64}$/D', $stored) === 1) {
-            $valid = hash_equals($stored, hash('sha256', $token));
-        }
-    }
+    $valid = $stored !== '' && $token !== '' && wp_verify_fast_hash($token, $stored);
     if (!$valid) {
         return new WP_Error('pmir_unauthorized', __('Unauthorized', 'post-mirror'), ['status' => 401]);
     }
@@ -291,11 +284,10 @@ function pmir_route_status(): array
     $skipped_reshares = [];
     foreach ($wpdb->get_results($wpdb->prepare(
         "SELECT urn, reason, first_seen, last_seen FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE outcome = 'skipped' AND reason IN (%s, %s)
+         WHERE outcome = 'skipped' AND reason = %s
            AND urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs)
          ORDER BY last_seen DESC, urn",
         PMIR_SHORT_RESHARE_REASON,
-        PMIR_LEGACY_RESHARE_REASON,
     )) as $row) {
         $skipped_reshares[] = [
             'urn' => $row->urn,

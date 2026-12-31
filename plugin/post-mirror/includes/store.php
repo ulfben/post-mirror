@@ -310,7 +310,7 @@ function pmir_count_unavailable_image(mixed $urn, mixed $status): void
     pmir_db_write(
         "UPDATE {$wpdb->prefix}pmir_images SET unavailable = unavailable + 1
          WHERE urn = %s AND attachment_id IS NULL
-           AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('pending', 'ready'))",
+           AND post_urn IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state = 'pending')",
         [(string) $urn],
     );
     $posts = pmir_db_col("SELECT DISTINCT post_urn FROM {$wpdb->prefix}pmir_images WHERE urn = %s AND unavailable >= 3", [(string) $urn]);
@@ -323,7 +323,7 @@ function pmir_count_unavailable_image(mixed $urn, mixed $status): void
     foreach ($posts as $post_urn) {
         pmir_db_write(
             "UPDATE {$wpdb->prefix}pmir_jobs SET state = 'blocked', error = %s, retry_at = 0
-             WHERE urn = %s AND state IN ('pending', 'ready')",
+             WHERE urn = %s AND state = 'pending'",
             [$reason, (string) $post_urn],
         );
     }
@@ -379,7 +379,7 @@ function pmir_apply_image_updates(array $updates, array $unavailable, array $tra
                  WHERE i.urn = %s AND i.attachment_id IS NULL
                    AND EXISTS (
                        SELECT 1 FROM {$wpdb->prefix}pmir_jobs j
-                       WHERE j.urn = i.post_urn AND j.state IN ('pending', 'ready')
+                       WHERE j.urn = i.post_urn AND j.state = 'pending'
                    )",
                 [$update['url'], (int) $update['expires'], $update['alt'] === null ? '' : $update['alt'], $update['urn']],
             );
@@ -387,7 +387,7 @@ function pmir_apply_image_updates(array $updates, array $unavailable, array $tra
                 pmir_db_write(
                     "UPDATE {$wpdb->prefix}pmir_jobs j JOIN {$wpdb->prefix}pmir_images i ON i.post_urn = j.urn
                      SET j.last_progress = %d
-                     WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state IN ('pending', 'ready')",
+                     WHERE i.urn = %s AND i.attachment_id IS NULL AND j.state = 'pending'",
                     [$now, $update['urn']],
                 );
             }

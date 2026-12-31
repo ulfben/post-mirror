@@ -425,7 +425,6 @@ function pmir_render_report_page(): void
         'failed' => __('Failed', 'post-mirror'),
         'blocked' => __('Blocked', 'post-mirror'),
         'pending' => __('Pending', 'post-mirror'),
-        'processing' => __('Processing', 'post-mirror'),
         'rejected' => __('Rejected', 'post-mirror'),
         'skipped' => __('Skipped', 'post-mirror'),
     ];
@@ -444,7 +443,7 @@ function pmir_render_report_page(): void
     } elseif ($view === 'reasons_skipped') {
         $table = new Pmir_Reasons_Table('skipped');
     } else {
-        $table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON, PMIR_LEGACY_RESHARE_REASON]);
+        $table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
     }
     $table->prepare_items();
     ?>

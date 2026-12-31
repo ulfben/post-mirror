@@ -152,15 +152,6 @@ pmir_check(pmir_authorized($request) === true, 'the new token authorizes Make re
 $request_x = new WP_REST_Request('GET', '/post-mirror/v1/status');
 $request_x->set_header('X-Post-Mirror-Token', $token_a);
 pmir_check(pmir_authorized($request_x) === true, 'the new token works in the fallback header');
-$legacy = 'legacy-token-value';
-update_option('pmir_token_hash', hash('sha256', $legacy), false);
-$legacy_request = new WP_REST_Request('GET', '/post-mirror/v1/status');
-$legacy_request->set_header('Authorization', 'Bearer ' . $legacy);
-pmir_check(pmir_authorized($legacy_request) === true, 'an existing sha256 token keeps working');
-$new_against_legacy = new WP_REST_Request('GET', '/post-mirror/v1/status');
-$new_against_legacy->set_header('Authorization', 'Bearer ' . $token_a);
-$wrong = pmir_authorized($new_against_legacy);
-pmir_check(is_wp_error($wrong) && ($wrong->get_error_data()['status'] ?? 0) === 401, 'a fast-hashed token does not match a legacy hash');
 $token_b = pmir_generate_token();
 $request_a = new WP_REST_Request('GET', '/post-mirror/v1/status');
 $request_a->set_header('Authorization', 'Bearer ' . $token_a);

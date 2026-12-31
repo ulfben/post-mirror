@@ -8,10 +8,9 @@ Don't open a public issue, and don't include tokens or private addresses.
 ## The Make token
 
 Make proves who it is with one token. The plugin stores only a one-way hash in
-the WordPress options table (`wp_fast_hash()`, or the older SHA-256 hash for a
-token created before an upgrade). Someone who has the token can add posts to
-the queue; imported posts wait under Pending Review, and the token cannot
-publish anything or log in to WordPress.
+the WordPress options table (`wp_fast_hash()`). Someone who has the token can
+add posts to the queue; imported posts wait under Pending Review, and the token
+cannot publish anything or log in to WordPress.
 
 Create a token in **Settings > Post Mirror** under **Make token**. The value
 is shown once. To replace it, press **Create a new token** there; the old

@@ -808,10 +808,9 @@ function pmir_report_view_counts(): array
         'reasons_skipped' => $reason_count('skipped'),
         'skipped_reshares' => (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts s
-             WHERE s.outcome = 'skipped' AND s.reason IN (%s, %s)
+             WHERE s.outcome = 'skipped' AND s.reason = %s
              AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)",
             PMIR_SHORT_RESHARE_REASON,
-            PMIR_LEGACY_RESHARE_REASON,
         )),
     ];
 }

@@ -272,14 +272,7 @@ function pmir_install_schema(): void
         PRIMARY KEY  (urn),
         KEY waiting (requested_at, urn)
     ) $charset;");
-    // The version is saved last, so an upgrade that failed is tried again.
-    $filled = $wpdb->query($wpdb->prepare(
-        "UPDATE {$wpdb->prefix}pmir_jobs SET last_progress = %d WHERE last_progress = 0",
-        time(),
-    ));
-    if ($filled !== false) {
-        update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
-    }
+    update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
 }
 
 function pmir_maybe_upgrade_schema(): void
