@@ -250,13 +250,11 @@ and a post that fails again moves behind the rest. The
 Before creating a post, the plugin looks for an existing copy by source
 metadata. If no post has that metadata, it looks for an interrupted draft of
 this import: a draft by the configured author with the reserved placeholder
-slug. A draft or published post without the source metadata is not treated as
-an import, even if it carries the LinkedIn attribution paragraph or a slug
-like `linkedin-share-…`. If more than one post matches, the import stops with
-a clear error instead of picking one. Only a draft the importer can prove it
-started is changed; everything else is left alone. A finished post is
-recognised before any image or link is fetched, so importing it again creates
-no new attachments. A configured category or tag that no longer exists is
+slug. No other post counts as an import, whatever its text or slug says. If
+more than one post matches, the import stops with a clear error instead of
+picking one. Only a draft the importer can prove it started is changed;
+everything else is left alone. A finished post is recognised before any image
+or link is fetched, so importing it again creates no new attachments. A configured category or tag that no longer exists is
 reported as an error with a reason. An image upload or draft left half-saved by
 a killed request is recognised on retry by its unique attachment title or
 placeholder slug; missing metadata and image sizes are filled in and the
