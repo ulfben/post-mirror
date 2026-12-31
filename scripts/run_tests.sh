@@ -27,12 +27,12 @@ run_phpunit_lab() {
 }
 
 run_unit() {
-    echo "=== phpunit lab"
-    run_phpunit_lab
     for test in parity_test links_test images_test link_steps_test link_budget_test reshare_test find_rules_test prepare_test refetch_test commands_test schema_test uninstall_test db_errors_test round_test interrupted_test; do
         echo "=== $test"
         python3 "tests/$test.py"
     done
+    echo "=== phpunit lab"
+    run_phpunit_lab
     echo "=== test_blueprints"
     python3 tests/test_blueprints.py
 }

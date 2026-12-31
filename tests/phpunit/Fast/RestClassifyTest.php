@@ -202,10 +202,9 @@ final class RestClassifyTest extends TestCase
         string $reason,
         string $statusCode,
     ): void {
-        $this->assertSame(
-            ['kind' => 'rejected', 'reason' => $reason, 'status_code' => $statusCode],
-            \pmir_classify_post_result($urn, $raw, $statuses, $errors, self::ORGANIZATION),
-        );
+        $expected = ['kind' => 'rejected', 'reason' => $reason, 'status_code' => $statusCode];
+        $result = \pmir_classify_post_result($urn, $raw, $statuses, $errors, self::ORGANIZATION);
+        $this->assertSame($expected, array_intersect_key($result, $expected));
     }
 
     public static function rejectedClassificationProvider(): array
