@@ -182,7 +182,7 @@ function pmir_find_media(mixed $post_urn, mixed $image_urn, ?int $position = nul
     $id = (int) $ids[0];
     pmir_repair_media($id, $post_urn, $image_urn, $alt);
     $file = get_attached_file($id);
-    if (!is_string($file) || $file === '' || $file === '0' || !is_readable($file) || !wp_attachment_is_image($id)) {
+    if (!is_string($file) || !is_readable($file) || !wp_attachment_is_image($id)) {
         throw new InvalidArgumentException(__('Existing LinkedIn attachment does not have a readable local image', 'post-mirror'));
     }
     return ['id' => $id, 'url' => (string) wp_get_attachment_url($id)];

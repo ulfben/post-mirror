@@ -122,60 +122,15 @@ function pmir_optional_json_map(stdClass $object, string $name): array
     return $value instanceof stdClass || is_array($value) ? pmir_json_values($value) : [];
 }
 
-function pmir_invalid_param_message(WP_Error $response, mixed $data): string
-{
-    $params = is_array($data) && isset($data['params']) && is_array($data['params']) ? $data['params'] : [];
-    foreach ($params as $param_message) {
-        if (is_string($param_message) && $param_message !== '') {
-            return $param_message;
-        }
-    }
-    return $response->get_error_message();
-}
-
-function pmir_rest_validation_message(WP_Error $response, bool $posts, mixed $data): ?string
-{
-    $code = $response->get_error_code();
-    if ($code === 'rest_invalid_json') {
-        return __('Invalid JSON payload', 'post-mirror');
-    }
-    if ($code === 'rest_missing_callback_param') {
-        return $posts
-            ? __('Expected a LinkedIn batch posts response with results', 'post-mirror')
-            : __('Expected a LinkedIn batch images response with results', 'post-mirror');
-    }
-    if ($code === 'pmir_bad_request') {
-        return $response->get_error_message();
-    }
-    if ($code === 'rest_invalid_param') {
-        return pmir_invalid_param_message($response, $data);
-    }
-    return null;
-}
-
-/** Turn WordPress's schema errors on Make's routes back into Make's error envelope. */
+/** Answer Make's malformed JSON in its own error envelope; WordPress refuses it before the route runs. */
 function pmir_rest_validation_response(mixed $response, mixed $handler, mixed $request): mixed
 {
-    if (!($response instanceof WP_Error)) {
+    if (!$response instanceof WP_Error || $response->get_error_code() !== 'rest_invalid_json'
+        || !$request instanceof WP_REST_Request
+        || !in_array($request->get_route(), ['/post-mirror/v1/prepare', '/post-mirror/v1/images'], true)) {
         return $response;
     }
-    if (!$request instanceof WP_REST_Request) {
-        return $response;
-    }
-    $route = (string) $request->get_route();
-    $posts = $route === '/post-mirror/v1/prepare';
-    $images = $route === '/post-mirror/v1/images';
-    if (!$posts && !$images) {
-        return $response;
-    }
-    $data = $response->get_error_data();
-    $message = pmir_rest_validation_message($response, $posts, $data);
-    if ($message === null) {
-        return $response;
-    }
-    $status = is_array($data) && isset($data['status']) ? (int) $data['status'] : 400;
-    $status = $status >= 100 && $status <= 599 ? $status : 400;
-    return new WP_REST_Response(['error' => $message], $status);
+    return new WP_REST_Response(['error' => __('Invalid JSON payload', 'post-mirror')], 400);
 }
 
 function pmir_status_text(mixed $value): string

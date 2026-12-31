@@ -45,9 +45,8 @@ function pmir_clean_url(mixed $value): string
     $parts = wp_parse_url($candidate);
     $scheme = is_array($parts) ? ($parts['scheme'] ?? null) : null;
     $host = is_array($parts) ? ($parts['host'] ?? null) : null;
-    if (!is_string($scheme) || $scheme === '' || $scheme === '0'
-        || !is_string($host) || $host === '' || $host === '0'
-        || !in_array(strtolower($scheme), ['http', 'https'], true)) {
+    if (!is_string($scheme) || !in_array(strtolower($scheme), ['http', 'https'], true)
+        || !is_string($host) || in_array($host, ['', '0'], true)) {
         return $value;
     }
     $params = [];
@@ -312,16 +311,12 @@ function pmir_valid_fetch_url(mixed $url): bool
     $parts = wp_parse_url((string) $url);
     $scheme = is_array($parts) ? ($parts['scheme'] ?? null) : null;
     $host = is_array($parts) ? ($parts['host'] ?? null) : null;
-    if (!is_string($scheme) || $scheme === '' || $scheme === '0'
-        || !is_string($host) || $host === '' || $host === '0'
+    if (!is_string($scheme) || !in_array(strtolower($scheme), ['http', 'https'], true)
+        || !is_string($host) || in_array($host, ['', '0'], true)
         || isset($parts['user']) || isset($parts['pass'])) {
         return false;
     }
-    $scheme = strtolower($scheme);
-    if (!in_array($scheme, ['http', 'https'], true)) {
-        return false;
-    }
-    $default = $scheme === 'https' ? 443 : 80;
+    $default = strtolower($scheme) === 'https' ? 443 : 80;
     return !isset($parts['port']) || (int) $parts['port'] === $default;
 }
 
@@ -454,9 +449,8 @@ function pmir_link_url_parts(string $url): ?array
     $parts = wp_parse_url($url);
     $scheme = is_array($parts) ? ($parts['scheme'] ?? null) : null;
     $host = is_array($parts) ? ($parts['host'] ?? null) : null;
-    if (!is_string($scheme) || $scheme === '' || $scheme === '0'
-        || !is_string($host) || $host === '' || $host === '0'
-        || !in_array(strtolower($scheme), ['http', 'https'], true)
+    if (!is_string($scheme) || !in_array(strtolower($scheme), ['http', 'https'], true)
+        || !is_string($host) || in_array($host, ['', '0'], true)
         || isset($parts['user']) || isset($parts['pass'])) {
         return null;
     }

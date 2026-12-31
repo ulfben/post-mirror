@@ -420,7 +420,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
         <p>
             <?php
     $last_asked = $status['last_asked'];
-    echo $last_asked !== null && $last_asked !== '' && $last_asked !== '0'
+    echo $last_asked !== null
         ? esc_html(sprintf(
             /* translators: %s: date and time. */
             __('Work last asked for: %s.', 'post-mirror'),

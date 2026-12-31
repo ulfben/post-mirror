@@ -193,6 +193,8 @@ $optional = [
     'html-api/class-wp-html-unsupported-exception.php',
     'html-api/class-wp-html-token.php',
     'html-api/class-wp-html-processor.php',
+    'rest-api/class-wp-rest-request.php',
+    'rest-api/class-wp-rest-response.php',
 ];
 foreach (array_merge($required, $optional) as $file) {
     if ($file === 'class-wp-http-requests-response.php' || $file === 'class-wp-http-requests-hooks.php') {

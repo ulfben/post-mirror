@@ -352,7 +352,7 @@ function pmir_job_images(string $urn, PmirParsedPost $post): array
     $attachments = [];
     foreach ($rows as $index => $row) {
         $url = wp_get_attachment_url((int) $row->attachment_id);
-        if (!is_string($url) || $url === '' || $url === '0') {
+        if (!is_string($url) || $url === '') {
             throw new RuntimeException(sprintf(
                 /* translators: %d: attachment ID. */
                 __('Attachment %d is missing', 'post-mirror'),

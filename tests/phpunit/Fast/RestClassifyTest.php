@@ -7,6 +7,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
 
 final class RestClassifyTest extends TestCase
 {
@@ -741,47 +743,28 @@ final class RestClassifyTest extends TestCase
         $this->assertSame([['ids_query' => 'List(urn%3Ali%3Aimage%3AA,urn%3Ali%3Aimage%3AB)']], $image);
     }
 
-    #[DataProvider('validationMessageProvider')]
-    public function testTurnsWordPressValidationErrorsIntoMessages(
-        WP_Error $error,
-        bool $posts,
-        mixed $data,
-        ?string $expected,
-    ): void {
-        $this->assertSame($expected, \pmir_rest_validation_message($error, $posts, $data));
+    #[DataProvider('validationResponseProvider')]
+    public function testAnswersOnlyMalformedJsonOnMakesRoutes(mixed $response, string $route, bool $answered): void
+    {
+        $result = \pmir_rest_validation_response($response, [], new WP_REST_Request('POST', $route));
+        if (!$answered) {
+            $this->assertSame($response, $result);
+            return;
+        }
+        $this->assertInstanceOf(WP_REST_Response::class, $result);
+        $this->assertSame(400, $result->get_status());
+        $this->assertSame(['error' => 'Invalid JSON payload'], $result->get_data());
     }
 
-    public static function validationMessageProvider(): array
+    public static function validationResponseProvider(): array
     {
+        $malformed = new WP_Error('rest_invalid_json', 'Invalid JSON', ['status' => 400]);
         return [
-            'invalid json' => [new WP_Error('rest_invalid_json', 'Invalid JSON'), true, null, 'Invalid JSON payload'],
-            'missing posts param' => [
-                new WP_Error('rest_missing_callback_param', 'Missing'),
-                true,
-                null,
-                'Expected a LinkedIn batch posts response with results',
-            ],
-            'missing images param' => [
-                new WP_Error('rest_missing_callback_param', 'Missing'),
-                false,
-                null,
-                'Expected a LinkedIn batch images response with results',
-            ],
-            'bad request' => [new WP_Error('pmir_bad_request', 'Bad body'), true, null, 'Bad body'],
-            'invalid param first message' => [
-                new WP_Error('rest_invalid_param', 'Generic'),
-                true,
-                ['params' => ['a' => '', 'b' => 'First real message', 'c' => 'Later']],
-                'First real message',
-            ],
-            'invalid param fallback' => [
-                new WP_Error('rest_invalid_param', 'Generic'),
-                true,
-                ['params' => ['a' => '', 'b' => ['not-string']]],
-                'Generic',
-            ],
-            'invalid param no data' => [new WP_Error('rest_invalid_param', 'Generic'), true, null, 'Generic'],
-            'other error' => [new WP_Error('other', 'Other'), true, null, null],
+            'prepare' => [$malformed, '/post-mirror/v1/prepare', true],
+            'images' => [$malformed, '/post-mirror/v1/images', true],
+            'another route' => [$malformed, '/wp/v2/posts', false],
+            'another error' => [new WP_Error('other', 'Other'), '/post-mirror/v1/prepare', false],
+            'not an error' => [['accepted' => 1], '/post-mirror/v1/prepare', false],
         ];
     }
 }

@@ -93,7 +93,7 @@ function pmir_redirect_back(): void
 {
     $target = wp_get_referer();
     $admin_path = (string) wp_parse_url(admin_url(), PHP_URL_PATH);
-    if (!is_string($target) || $target === '' || $target === '0'
+    if (!is_string($target)
         || (strpos($target, admin_url()) !== 0 && ($admin_path === '' || strpos($target, $admin_path) !== 0))) {
         $target = pmir_admin_url();
     }

@@ -425,10 +425,7 @@ function pmir_finish_existing_import(string $urn, int $wp_id): void
 {
     pmir_db_delete(pmir_table('images'), ['post_urn' => $urn]);
     pmir_db_delete(pmir_table('links'), ['post_urn' => $urn]);
-    pmir_db_update(pmir_table('jobs'), [
-        'state' => 'imported', 'wp_id' => $wp_id, 'payload' => null, 'attempts' => 0,
-        'retry_at' => 0, 'error' => null, 'last_progress' => time(),
-    ], ['urn' => $urn]);
+    pmir_store_imported_job($urn, $wp_id, time());
 }
 
 function pmir_store_image_attachment(string $post_urn, mixed $position, int $attachment_id): void

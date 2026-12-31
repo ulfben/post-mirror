@@ -264,9 +264,9 @@ function pmir_site_health_token(): array
 function pmir_uploads_directory(): ?string
 {
     $uploads = wp_get_upload_dir();
-    $basedir = (string) $uploads['basedir'];
-    $error = $uploads['error'];
-    if (($error !== false && $error !== '0') || $basedir === '0') {
+    // Other plugins can filter both values, so an empty string is possible.
+    $basedir = trim((string) $uploads['basedir']);
+    if ((string) $uploads['error'] !== '' || $basedir === '') {
         return null;
     }
     return $basedir;
