@@ -21,11 +21,6 @@ function pmir_request_source(mixed $urn): ?string
     return $source === null ? null : (string) $source;
 }
 
-function pmir_is_requested(mixed $urn): bool
-{
-    return pmir_request_source($urn) !== null;
-}
-
 /**
  * Turn what a person typed into a post URN, or explain why it can't be used.
  * Returns ['urn' => string|null, 'error' => string].

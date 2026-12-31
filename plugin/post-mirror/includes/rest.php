@@ -541,26 +541,24 @@ function pmir_classify_results(
     ];
 }
 
-/** @return array<string, true> */
-function pmir_person_requested_urns(): array
+/**
+ * @return array{person: array<string, true>, all: array<string, true>}
+ */
+function pmir_requested_urns(): array
 {
-    $requested = [];
+    $person = [];
+    $all = [];
     global $wpdb;
-    foreach (pmir_db_col("SELECT urn FROM {$wpdb->prefix}pmir_requests WHERE requested_by = 'person'") as $urn) {
-        $requested[(string) $urn] = true;
+    foreach (pmir_db_results(
+        "SELECT urn, requested_by = 'person' AS is_person FROM {$wpdb->prefix}pmir_requests",
+    ) as $row) {
+        $urn = (string) $row->urn;
+        $all[$urn] = true;
+        if ((int) $row->is_person === 1) {
+            $person[$urn] = true;
+        }
     }
-    return $requested;
-}
-
-/** @return array<string, true> */
-function pmir_all_requested_urns(): array
-{
-    $requested = [];
-    global $wpdb;
-    foreach (pmir_db_col("SELECT urn FROM {$wpdb->prefix}pmir_requests") as $urn) {
-        $requested[(string) $urn] = true;
-    }
-    return $requested;
+    return ['person' => $person, 'all' => $all];
 }
 
 /** @param array<string, true> $person_requested */
@@ -602,14 +600,15 @@ function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array|
         $input['requested'],
         $organization,
     );
+    $requested = pmir_requested_urns();
     $outcome = pmir_save_prepare_batch([
         'posts' => $classified['posts'],
         'rejected' => $classified['rejected'],
         'skipped' => $classified['skipped'],
         'not_found' => $classified['not_found'],
         'transient' => $classified['transient'],
-        'person_requested' => pmir_person_requested_urns(),
-        'requested' => pmir_all_requested_urns(),
+        'person_requested' => $requested['person'],
+        'requested' => $requested['all'],
         'omit_trailing_people' => $omit_trailing_people,
         'now' => $now,
     ]);

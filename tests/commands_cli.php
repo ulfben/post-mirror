@@ -9,6 +9,7 @@ $_SERVER['HTTP_HOST'] = 'localhost';
 $_SERVER['REQUEST_URI'] = '/wp-admin/options-general.php?page=post-mirror';
 
 $GLOBALS['pmir_checks'] = 0;
+require_once __DIR__ . '/pmir_test_helper.php';
 $GLOBALS['pmir_test_posts'] = [];
 $GLOBALS['pmir_test_urns'] = [];
 
@@ -173,7 +174,7 @@ $unknown = pmir_test_urn(10);
 $result = pmir_fetch_post($unknown);
 pmir_check($result['ok'], 'an unknown post is requested');
 pmir_check(strpos($result['message'], 'Requested ' . $unknown) !== false, 'the request message names the URN');
-pmir_check(pmir_is_requested($unknown), 'the request row is stored');
+pmir_check(pmir_test_is_requested($unknown), 'the request row is stored');
 $again = pmir_fetch_post($unknown);
 pmir_check($again['ok'] && strpos($again['message'], 'already requested') !== false, 'a repeated request changes nothing');
 $invalid = pmir_fetch_post('urn:li:activity:1');
@@ -215,7 +216,7 @@ foreach (['pending', 'ready', 'processing'] as $state) {
     $result = pmir_fetch_post($urn);
     pmir_check(!$result['ok'], "fetch refuses a $state job");
     pmir_check(strpos($result['message'], 'already queued') !== false && strpos($result['message'], $state) !== false, "the $state refusal names the state");
-    pmir_check(!pmir_is_requested($urn), "a $state refusal does not request the post");
+    pmir_check(!pmir_test_is_requested($urn), "a $state refusal does not request the post");
 }
 foreach (['failed', 'blocked'] as $state) {
     $urn = pmir_test_urn(20 + array_search($state, ['failed', 'blocked'], true));
@@ -223,7 +224,7 @@ foreach (['failed', 'blocked'] as $state) {
     $result = pmir_fetch_post($urn);
     pmir_check(!$result['ok'], "fetch refuses a $state job");
     pmir_check(strpos($result['message'], $state) !== false && strpos($result['message'], 'retry it first') !== false, "the $state refusal says to retry first");
-    pmir_check(!pmir_is_requested($urn), "a $state refusal does not request the post");
+    pmir_check(!pmir_test_is_requested($urn), "a $state refusal does not request the post");
 }
 
 $active_urn = pmir_test_urn(31);
@@ -232,25 +233,25 @@ pmir_test_insert_job($active_urn, 'imported', ['wp_id' => $active_id]);
 $result = pmir_fetch_post($active_urn);
 pmir_check(!$result['ok'], 'fetch refuses an imported post that still exists');
 pmir_check(strpos($result['message'], (string) $active_id) !== false && strpos($result['message'], 'publish') !== false, 'the imported refusal names the post and status');
-pmir_check(!pmir_is_requested($active_urn), 'an imported refusal does not request the post');
+pmir_check(!pmir_test_is_requested($active_urn), 'an imported refusal does not request the post');
 
 $gone_urn = pmir_test_urn(32);
 pmir_test_insert_job($gone_urn, 'imported', ['wp_id' => 99999999]);
 $result = pmir_fetch_post($gone_urn);
-pmir_check($result['ok'] && strpos($result['message'], 'gone') !== false && pmir_is_requested($gone_urn), 'a deleted imported post is requested again');
+pmir_check($result['ok'] && strpos($result['message'], 'gone') !== false && pmir_test_is_requested($gone_urn), 'a deleted imported post is requested again');
 
 $trash_urn = pmir_test_urn(33);
 $trash_id = pmir_test_post($trash_urn, 'trash');
 pmir_test_insert_job($trash_urn, 'imported', ['wp_id' => $trash_id]);
 $result = pmir_fetch_post($trash_urn);
-pmir_check($result['ok'] && strpos($result['message'], 'trash') !== false && pmir_is_requested($trash_urn), 'a trashed imported post is requested again');
+pmir_check($result['ok'] && strpos($result['message'], 'trash') !== false && pmir_test_is_requested($trash_urn), 'a trashed imported post is requested again');
 
 $reassigned_urn = pmir_test_urn(34);
 $other_source = pmir_test_urn(35);
 $reassigned_id = pmir_test_post($reassigned_urn, 'publish', ['_linkedin_mirror_source' => $other_source]);
 pmir_test_insert_job($reassigned_urn, 'imported', ['wp_id' => $reassigned_id]);
 $result = pmir_fetch_post($reassigned_urn);
-pmir_check($result['ok'] && strpos($result['message'], 'another LinkedIn post') !== false && pmir_is_requested($reassigned_urn), 'a reassigned imported post is requested again');
+pmir_check($result['ok'] && strpos($result['message'], 'another LinkedIn post') !== false && pmir_test_is_requested($reassigned_urn), 'a reassigned imported post is requested again');
 
 // A damaged queue row without a WordPress ID falls back to source metadata.
 $no_id_urn = pmir_test_urn(36);
@@ -258,19 +259,19 @@ $no_id_post = pmir_test_post($no_id_urn);
 pmir_test_insert_job($no_id_urn, 'imported', ['wp_id' => null]);
 $result = pmir_fetch_post($no_id_urn);
 pmir_check(!$result['ok'] && strpos($result['message'], (string) $no_id_post) !== false, 'a job without a WordPress ID finds its post by source metadata');
-pmir_check(!pmir_is_requested($no_id_urn), 'the metadata match is not requested');
+pmir_check(!pmir_test_is_requested($no_id_urn), 'the metadata match is not requested');
 
 $no_id_trash_urn = pmir_test_urn(37);
 $no_id_trash_id = pmir_test_post($no_id_trash_urn, 'trash');
 pmir_test_insert_job($no_id_trash_urn, 'imported', ['wp_id' => null]);
 $result = pmir_fetch_post($no_id_trash_urn);
-pmir_check($result['ok'] && strpos($result['message'], 'trash') !== false && pmir_is_requested($no_id_trash_urn), 'a job without an ID and only a trashed match is requested again');
+pmir_check($result['ok'] && strpos($result['message'], 'trash') !== false && pmir_test_is_requested($no_id_trash_urn), 'a job without an ID and only a trashed match is requested again');
 pmir_check($no_id_trash_id > 0, 'trashed match exists');
 
 $no_id_gone_urn = pmir_test_urn(38);
 pmir_test_insert_job($no_id_gone_urn, 'imported', ['wp_id' => null]);
 $result = pmir_fetch_post($no_id_gone_urn);
-pmir_check($result['ok'] && strpos($result['message'], 'gone') !== false && pmir_is_requested($no_id_gone_urn), 'a job without an ID and no match is requested again');
+pmir_check($result['ok'] && strpos($result['message'], 'gone') !== false && pmir_test_is_requested($no_id_gone_urn), 'a job without an ID and no match is requested again');
 
 $weird_urn = pmir_test_urn(39);
 pmir_test_insert_job($weird_urn, 'nonsense');
