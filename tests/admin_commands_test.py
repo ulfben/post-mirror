@@ -91,6 +91,73 @@ def assert_no_nested_forms(page, where):
     return parser.hrefs
 
 
+VOID_TAGS = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+}
+
+
+class AdminMenuParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.menu_depth = None
+        self.current = None
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if self.menu_depth is None and attributes.get("id") == "adminmenu":
+            self.menu_depth = len(self.stack)
+        if tag not in VOID_TAGS:
+            self.stack.append(tag)
+        if tag == "a" and self.menu_depth is not None:
+            self.current = {"href": attributes.get("href", ""), "text": ""}
+
+    def handle_startendtag(self, tag, attrs):
+        pass
+
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current["text"] += data
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.current is not None:
+            self.links.append(self.current)
+            self.current = None
+        if tag in VOID_TAGS:
+            return
+        if tag in self.stack:
+            index = len(self.stack) - 1 - self.stack[::-1].index(tag)
+            del self.stack[index:]
+        if self.menu_depth is not None and len(self.stack) <= self.menu_depth:
+            self.menu_depth = None
+
+
+def tabs(page):
+    match = re.search(r'<nav class="nav-tab-wrapper" aria-label="[^"]+">(.*?)</nav>', page, re.S)
+    assert match, "missing tab navigation"
+    nav = match.group(1)
+    links = re.findall(r"<a\b[^>]*>.*?</a>", nav, re.S)
+    assert len(links) == 4, links
+    active = [link for link in links if "nav-tab-active" in link and 'aria-current="page"' in link]
+    assert len(active) == 1, links
+    assert nav.count('aria-current="page"') == 1, "more than one current tab"
+    return links, active[0]
+
+
 def link_for(html, action, post_urn=None):
     parser = FormAndLinkParser()
     parser.feed(html)
@@ -327,24 +394,53 @@ echo json_encode(['ok' => true]);
 
         opener = login("tester", ENV["ADMIN_PASSWORD"])
         settings_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror"
-        lists_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror-lists"
-        reconcile_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror-reconcile"
-        report_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror-report"
+        lists_url = settings_url + "&tab=lists"
+        reconcile_url = settings_url + "&tab=reconcile"
+        report_url = settings_url + "&tab=report"
         poster = f"{BASE}/wp-admin/admin-post.php"
 
         page = opener.open(settings_url, timeout=20).read().decode()
         assert_no_nested_forms(page, "settings page")
         assert "Fetch post" in page and 'name="pmir_fetch"' in page
         assert "pmir_fetch_input_nonce" in page
-        assert "page=post-mirror-lists" in page
-        assert "page=post-mirror-reconcile" in page and "page=post-mirror-report" in page
+        assert "tab=lists" in page and "tab=reconcile" in page and "tab=report" in page
         assert "site-health.php" in page
         assert "Failed" in page and "Blocked" in page and "Skipped" in page and "Rejected" in page
         assert "Requested" in page
-        assert "Open the failed, skipped, rejected and requested lists" in page
+
+        # The Settings menu holds one Post Mirror entry and each tab marks itself current.
+        menu = AdminMenuParser()
+        menu.feed(page)
+        entries = [
+            link
+            for link in menu.links
+            if urllib.parse.parse_qs(urllib.parse.urlparse(link["href"]).query).get("page") == ["post-mirror"]
+        ]
+        assert len(entries) == 1, entries
+        assert entries[0]["text"].strip() == "Post Mirror", entries
+        for tab, url, expected in (
+            ("settings", settings_url, "tab="),
+            ("lists", lists_url, "tab=lists"),
+            ("reconcile", reconcile_url, "tab=reconcile"),
+            ("report", report_url, "tab=report"),
+        ):
+            tab_page = page if tab == "settings" else opener.open(url, timeout=20).read().decode()
+            links, active = tabs(tab_page)
+            match = re.search(r'href="([^"]+)"', active)
+            assert match, active
+            href = html_lib.unescape(match.group(1))
+            if tab == "settings":
+                assert expected not in href, href
+            else:
+                assert expected in href, href
+            others = [link for link in links if link != active]
+            assert all("nav-tab-active" not in link and "aria-current" not in link for link in others), others
+        unknown = opener.open(settings_url + "&tab=unknown", timeout=20).read().decode()
+        _, active = tabs(unknown)
+        assert 'href="' + html_lib.escape(settings_url) + '"' in active, active
 
         # The lists page shows one list at a time, picked by WP_List_Table's views.
-        lists_page = opener.open(lists_url, timeout=20).read().decode()
+        lists_page = opener.open(lists_url + "&view=problems", timeout=20).read().decode()
         assert_no_nested_forms(lists_page, "lists page")
         assert lists_page.count('class="wp-list-table') == 1, "one list table per page"
         assert 'Failed and blocked <span class="count">(2)</span>' in lists_page
@@ -385,7 +481,11 @@ echo json_encode(['ok' => true]);
         assert f"Requested {urn(15)}" in response
         assert php("global $wpdb; echo json_encode(pmir_request_source(" + json.dumps(urn(15)) + "));") == "person"
 
-        # Search, sorting and paging controls stay in the selected view.
+        # Search, sorting and paging controls stay on the Lists tab and view.
+        lists_links = assert_no_nested_forms(lists_page, "lists page")
+        sort_link = next(link for link in lists_links if "orderby=attempts" in link)
+        sort_query = urllib.parse.parse_qs(urllib.parse.urlparse(sort_link).query)
+        assert sort_query.get("tab") == ["lists"] and sort_query.get("view") == ["problems"], sort_link
         searched = (
             opener.open(
                 lists_url + "&view=problems&s=Special+failure&orderby=attempts&order=desc&paged=1",
@@ -396,8 +496,12 @@ echo json_encode(['ok' => true]);
         )
         assert "Special failure for search" in searched and "blocked on an image" not in searched
         assert "Retry selected" in searched
+        assert 'name="page" value="post-mirror"' in searched
+        assert 'name="tab" value="lists"' in searched
         assert 'name="view" value="problems"' in searched
-        assert "view=problems" in searched and "orderby=attempts" in searched
+        assert "tab=lists" in searched and "view=problems" in searched and "orderby=attempts" in searched
+        _, active = tabs(searched)
+        assert "tab=lists" in active
 
         fetch_nonce = field(page, "pmir_fetch_input_nonce")
 
@@ -550,16 +654,23 @@ echo json_encode(['ok' => true]);
         assert reshares_page.count('class="wp-list-table') == 1
         assert urn(3) in reshares_page and urn(13) in reshares_page
         report_nonce = bulk_nonce_for(reshares_page, "skipped")
-        response = (
-            post(
-                opener,
-                report_url + "&view=skipped_reshares",
-                {"pmir_table": "skipped", "_wpnonce": report_nonce, "action": "fetch", "urn[]": [urn(13)]},
-            )
-            .read()
-            .decode()
+        reshares_url = report_url + "&view=skipped_reshares"
+        response = post(
+            opener,
+            reshares_url,
+            {
+                "pmir_table": "skipped",
+                "_wpnonce": report_nonce,
+                "_wp_http_referer": reshares_url,
+                "action": "fetch",
+                "urn[]": [urn(13)],
+            },
         )
-        assert f"Requested {urn(13)}" in response
+        page = response.read().decode()
+        assert response.geturl() == reshares_url, response.geturl()
+        assert f"Requested {urn(13)}" in page
+        _, active = tabs(page)
+        assert "tab=report" in active
         assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(13)) + "));") is True
 
         # Retry all resets failed and blocked jobs and their unavailable images.
@@ -612,24 +723,24 @@ foreach ([
 echo json_encode(['ok' => true]);
 """
         )
-        problems_list = opener.open(lists_url, timeout=20).read().decode()
+        problems_url = lists_url + "&view=problems"
+        problems_list = opener.open(problems_url, timeout=20).read().decode()
         problems_nonce = bulk_nonce_for(problems_list, "problems")
         php("update_option('pmir_last_run', ['sentinel' => 1], false); echo json_encode(1);")
-        response = (
-            post(
-                opener,
-                lists_url,
-                {
-                    "pmir_table": "problems",
-                    "_wpnonce": problems_nonce,
-                    "action": "retry",
-                    "urn[]": [urn(20), urn(21)],
-                },
-            )
-            .read()
-            .decode()
+        response = post(
+            opener,
+            problems_url,
+            {
+                "pmir_table": "problems",
+                "_wpnonce": problems_nonce,
+                "_wp_http_referer": problems_url,
+                "action": "retry",
+                "urn[]": [urn(20), urn(21)],
+            },
         )
-        assert "2 posts were queued for retry." in response
+        page = response.read().decode()
+        assert response.geturl() == problems_url, response.geturl()
+        assert "2 posts were queued for retry." in page
         assert php("echo json_encode(get_option('pmir_last_run'));") == {"sentinel": 1}
         states = php(
             "global $wpdb; echo json_encode($wpdb->get_col('SELECT DISTINCT state FROM ' . pmir_table('jobs') . "
@@ -638,42 +749,50 @@ echo json_encode(['ok' => true]);
         assert states == ["pending"], states
 
         # Bulk fetch from the rejected list.
-        rejected_list = opener.open(lists_url + "&view=rejected", timeout=20).read().decode()
+        rejected_url = lists_url + "&view=rejected"
+        rejected_list = opener.open(rejected_url, timeout=20).read().decode()
         rejected_nonce = bulk_nonce_for(rejected_list, "rejected")
-        response = (
-            post(
-                opener,
-                lists_url + "&view=rejected",
-                {
-                    "pmir_table": "rejected",
-                    "_wpnonce": rejected_nonce,
-                    "action": "fetch",
-                    "urn[]": [urn(7)],
-                },
-            )
-            .read()
-            .decode()
+        response = post(
+            opener,
+            rejected_url,
+            {
+                "pmir_table": "rejected",
+                "_wpnonce": rejected_nonce,
+                "_wp_http_referer": rejected_url,
+                "action": "fetch",
+                "urn[]": [urn(7)],
+            },
         )
-        assert f"Requested {urn(7)}" in response
+        page = response.read().decode()
+        assert response.geturl() == rejected_url, response.geturl()
+        assert f"Requested {urn(7)}" in page
+        _, active = tabs(page)
+        assert "tab=lists" in active
         assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(7)) + "));") is True
 
         # Bulk actions without a selection or without an action explain what to do.
-        response = (
-            post(opener, lists_url, {"pmir_table": "problems", "_wpnonce": problems_nonce, "action": "retry"})
-            .read()
-            .decode()
+        response = post(
+            opener,
+            problems_url,
+            {"pmir_table": "problems", "_wpnonce": problems_nonce, "_wp_http_referer": problems_url, "action": "retry"},
         )
-        assert "Select at least one post." in response
-        response = (
-            post(
-                opener,
-                lists_url + "&view=rejected",
-                {"pmir_table": "rejected", "_wpnonce": rejected_nonce, "action": "", "urn[]": [urn(6)]},
-            )
-            .read()
-            .decode()
+        page = response.read().decode()
+        assert response.geturl() == problems_url, response.geturl()
+        assert "Select at least one post." in page
+        response = post(
+            opener,
+            rejected_url,
+            {
+                "pmir_table": "rejected",
+                "_wpnonce": rejected_nonce,
+                "_wp_http_referer": rejected_url,
+                "action": "",
+                "urn[]": [urn(6)],
+            },
         )
-        assert "Choose a bulk action first." in response
+        page = response.read().decode()
+        assert response.geturl() == rejected_url, response.geturl()
+        assert "Choose a bulk action first." in page
 
         # 25 rejected posts must not hide the only failed post on page 2.
         php(

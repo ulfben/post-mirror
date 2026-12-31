@@ -161,25 +161,16 @@ $empty_request = new WP_REST_Request('GET', '/post-mirror/v1/status');
 $empty = pmir_authorized($empty_request);
 pmir_check(is_wp_error($empty) && ($empty->get_error_data()['status'] ?? 0) === 401, 'an empty token is refused');
 ob_start();
-pmir_render_settings_page();
+pmir_render_admin_page();
 $page1 = ob_get_clean();
 pmir_check(strpos($page1, $token_b) === false, 'a normal settings page load does not show the new token');
-ob_start();
-pmir_render_settings_page($token_b);
-$page_shown = ob_get_clean();
-pmir_check(strpos($page_shown, $token_b) !== false, 'the new-token response shows the token');
-pmir_check(strpos($page_shown, (string) get_option('pmir_token_hash')) === false, 'the new-token response shows the token, not its hash');
-ob_start();
-pmir_render_settings_page();
-$page2 = ob_get_clean();
-pmir_check(strpos($page2, $token_b) === false, 'a later settings page load does not show the token again');
 
 // Every form handler requires a capability and a nonce.
 add_filter('wp_die_handler', 'pmir_test_wp_die_handler');
 add_filter('wp_redirect', 'pmir_test_throw_redirect', 1);
 $hash_before = get_option('pmir_token_hash');
-$_POST = [];
-$_REQUEST = [];
+$_POST = ['action' => 'pmir_new_token'];
+$_REQUEST = $_POST;
 $died = false;
 try {
     pmir_handle_new_token();
@@ -190,7 +181,7 @@ pmir_check($died, 'new-token handler refuses a request without a nonce');
 pmir_check_same(get_option('pmir_token_hash'), $hash_before, 'a nonce failure does not change the token');
 
 wp_set_current_user(0);
-$_POST = ['pmir_new_token_nonce' => wp_create_nonce('pmir_new_token')];
+$_POST = ['action' => 'pmir_new_token', 'pmir_new_token_nonce' => wp_create_nonce('pmir_new_token')];
 $_REQUEST = $_POST;
 $died = false;
 try {
@@ -200,6 +191,26 @@ try {
 }
 pmir_check($died, 'a handler refuses a user without manage_options');
 wp_set_current_user($user_id);
+
+// A posted form creates a token and shows it once through admin_notices.
+$_POST = ['action' => 'pmir_new_token', 'pmir_new_token_nonce' => wp_create_nonce('pmir_new_token')];
+$_REQUEST = $_POST;
+pmir_handle_new_token();
+ob_start();
+do_action('admin_notices');
+$notice = ob_get_clean();
+pmir_check(strpos($notice, 'New Make token') !== false, 'the new-token notice is shown through admin_notices');
+preg_match('/name="pmir_new_token"[^>]*value="([^"]+)"/', $notice, $matches);
+$generated = $matches[1] ?? '';
+pmir_check(strlen($generated) === 48, 'the new-token notice shows a 48-character token');
+pmir_check(wp_verify_fast_hash($generated, (string) get_option('pmir_token_hash')), 'the notice token verifies against the stored hash');
+pmir_check(strpos($notice, (string) get_option('pmir_token_hash')) === false, 'the notice shows the token, not its hash');
+ob_start();
+pmir_render_admin_page();
+$page2 = ob_get_clean();
+pmir_check(strpos($page2, $generated) === false, 'a later page load does not show the token again');
+$_POST = [];
+$_REQUEST = [];
 
 // Retry resets a failed or blocked job, not an imported one.
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:6501', 'payload' => null, 'published_ms' => 1, 'state' => 'failed', 'attempts' => 5, 'error' => 'boom', 'retry_at' => 123]);
@@ -224,7 +235,7 @@ $wpdb->update($jobs, ['state' => 'blocked', 'attempts' => 1, 'error' => 'again']
 update_option('pmir_test_no_loopback', 1, false);
 $saved_last_run = get_option('pmir_last_run', null);
 update_option('pmir_last_run', ['sentinel' => 1], false);
-$list_referer = admin_url('options-general.php?page=post-mirror-lists&view=problems');
+$list_referer = admin_url('options-general.php?page=post-mirror&tab=lists&view=problems');
 $_SERVER['REQUEST_URI'] = '/wp-admin/admin-post.php';
 $_POST = [
     'urn' => 'urn:li:share:6502',
@@ -402,13 +413,13 @@ $wpdb->insert($jobs, ['urn' => 'urn:li:share:6505', 'payload' => null, 'publishe
 $wpdb->insert($seen, ['urn' => 'urn:li:share:6598', 'outcome' => 'skipped', 'reason' => PMIR_SHORT_RESHARE_REASON, 'first_seen' => 1700000000, 'last_seen' => 1700003600, 'seen' => 2]);
 $wpdb->insert($seen, ['urn' => 'urn:li:share:6599', 'outcome' => 'rejected', 'reason' => '<script>alert(1)</script>', 'first_seen' => 1700000000, 'last_seen' => 1700003600, 'seen' => 2]);
 ob_start();
-pmir_render_settings_page();
+pmir_render_admin_page();
 $page = ob_get_clean();
 pmir_check(strpos($page, "name='option_page' value='post-mirror'") !== false, 'the settings form uses the Settings API');
 pmir_check(strpos($page, 'name="_wpnonce"') !== false, 'the settings form has a nonce');
 pmir_check(strpos($page, 'name="pmir_organization"') !== false && strpos($page, 'name="pmir_omit_trailing_people"') !== false, 'the settings form renders its fields');
 pmir_check(strpos($page, 'pmir_new_token_nonce') !== false, 'the token form has a nonce');
-pmir_check(strpos($page, 'page=post-mirror-lists') !== false, 'the status page links to the lists');
+pmir_check(strpos($page, 'tab=lists') !== false, 'the page links to the lists tab');
 pmir_check(strpos($page, '/post-mirror/v1/prepare') !== false, 'the page shows the Make prepare address');
 pmir_check(strpos($page, '/post-mirror/v1/images') !== false, 'the page shows the Make images address');
 pmir_check(pmir_site_needs_https(), 'the lab site over HTTP needs the HTTPS warning');
@@ -421,7 +432,7 @@ $saved_home = get_option('home');
 try {
     update_option('home', 'https://example.test', false);
     ob_start();
-    pmir_render_settings_page();
+    pmir_render_admin_page();
     $https_page = ob_get_clean();
     pmir_check(strpos($https_page, 'Make token can be read on the way') === false, 'the settings page hides the HTTPS warning on an HTTPS site');
 } finally {
@@ -429,24 +440,24 @@ try {
 }
 
 // The lists page escapes output, carries nonces on row links and links to LinkedIn.
-$_GET = ['view' => 'problems'];
+$_GET = ['tab' => 'lists', 'view' => 'problems'];
 $_REQUEST = $_GET;
 ob_start();
-pmir_render_lists_page();
+pmir_render_admin_page();
 $problems_page = ob_get_clean();
 pmir_check(strpos($problems_page, '<script>alert(1)</script>') === false, 'the problems list escapes a malicious reason');
 pmir_check(strpos($problems_page, '&lt;script&gt;') !== false, 'the escaped malicious reason is shown');
 pmir_check(strpos($problems_page, 'action=pmir_retry') !== false && strpos($problems_page, '_wpnonce') !== false, 'the retry link has a nonce');
-$_GET = ['view' => 'skipped'];
+$_GET = ['tab' => 'lists', 'view' => 'skipped'];
 $_REQUEST = $_GET;
 ob_start();
-pmir_render_lists_page();
+pmir_render_admin_page();
 $skipped_page = ob_get_clean();
 pmir_check(strpos($skipped_page, 'https://www.linkedin.com/feed/update/urn:li:share:6598/') !== false, 'a skipped reshare links to its LinkedIn post');
-$_GET = ['view' => 'rejected'];
+$_GET = ['tab' => 'lists', 'view' => 'rejected'];
 $_REQUEST = $_GET;
 ob_start();
-pmir_render_lists_page();
+pmir_render_admin_page();
 $rejected_page = ob_get_clean();
 pmir_check(strpos($rejected_page, '<script>alert(1)</script>') === false, 'the rejected list escapes a malicious reason');
 pmir_check(strpos($rejected_page, '&lt;script&gt;') !== false, 'the escaped rejected reason is shown');
@@ -457,11 +468,11 @@ $_REQUEST = [];
 wp_set_current_user(0);
 $died = false;
 try {
-    pmir_render_settings_page();
+    pmir_render_admin_page();
 } catch (RuntimeException $e) {
     $died = strpos($e->getMessage(), 'not allowed') !== false;
 }
-pmir_check($died, 'the settings page refuses a user without manage_options');
+pmir_check($died, 'the page refuses a user without manage_options');
 wp_set_current_user($user_id);
 
 // Clean up and restore the lab.

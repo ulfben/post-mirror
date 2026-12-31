@@ -240,7 +240,7 @@ function pmir_record_arrays(array $records): array
 }
 
 /**
- * Counts, last run and health shared by the settings page and /status.
+ * Counts, last run and health shared by the Post Mirror page and /status.
  *
  * @return array{counts: stdClass, images_waiting: int, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}}
  */

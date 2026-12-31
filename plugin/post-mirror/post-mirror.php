@@ -8,7 +8,7 @@
  * Requires at least: 6.9
  * Requires PHP: 8.1
  * Author: Ulf Benjaminsson
- * Author URI: https://github.com/ulfben
+ * Author URI: https://ulfbenjaminsson.com/
  * License: MIT
  * License URI: https://opensource.org/licenses/MIT
  * Text Domain: post-mirror
@@ -87,11 +87,9 @@ add_filter('site_status_tests', 'pmir_site_status_tests');
 add_filter('debug_information', 'pmir_debug_information');
 
 add_action('admin_menu', 'pmir_admin_menu');
-add_action('admin_menu', 'pmir_register_command_pages');
 add_action('admin_init', 'pmir_register_settings');
 add_action('admin_init', 'pmir_handle_list_bulk');
 add_action('admin_notices', 'pmir_admin_notice');
-add_action('admin_post_pmir_new_token', 'pmir_handle_new_token');
 add_action('admin_post_pmir_retry', 'pmir_handle_retry');
 add_action('admin_post_pmir_retry_all', 'pmir_handle_retry_all');
 add_action('admin_post_pmir_fetch_input', 'pmir_handle_fetch_input');

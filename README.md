@@ -25,7 +25,7 @@ small saved steps: download one image, resolve one link, or create the post.
 
    Until a valid organisation and an existing author are saved, **Prepare**
    answers HTTP 503 with an error naming what is missing and saves nothing.
-   The settings page and the administrator notice show the same message.
+   The **Settings** tab and the administrator notice show the same message.
 3. In **Make token**, press **Create a new token** and copy the value shown.
    It is displayed once, uncached, in the response to that button press. Only
    a one-way hash of the token is stored (`wp_fast_hash()`), and reloading the
@@ -86,9 +86,10 @@ time out after at most 20 seconds, never later than the round's end. Every step
 is committed before the next one starts, so a request killed at any point costs
 one step and creates no duplicate.
 
-## Status page
+## Post Mirror page
 
-**Settings > Post Mirror** is available to administrators with
+**Settings > Post Mirror** is one page with four tabs: **Settings**, **Lists**,
+**Reconcile** and **Report**. It is available to administrators with
 `manage_options`. Every form has a nonce and all output is escaped.
 
 - **Settings** saves the organisation, author, optional category and tag, and
@@ -97,15 +98,16 @@ one step and creates no duplicate.
 - **Addresses for Make** shows the Prepare, Images and Status addresses using
   the site's configured scheme.
 - **Status** shows queue counts, the last worker run and the last time work was
-  asked for, with a link to the lists.
+  asked for.
 - **Fetch post** takes a post's URN (`urn:li:share:...` or
   `urn:li:ugcPost:...`) or its LinkedIn address and asks Make to collect it on
   its next recovery run. An `activity` number is refused with a note saying where
   to find the post URN. A **Fetch** link sits beside each skipped, rejected
   and missing post, and in the requested list.
-- **Post Mirror Lists** shows one list at a time, chosen with `WP_List_Table`
-  views that carry counts: **Failed and blocked**, **Skipped**, **Rejected**
-  and **Requested**. Each is a paged, sortable, searchable table. The first
+- The **Lists** tab under **Settings > Post Mirror** shows one list at a time,
+  chosen with `WP_List_Table` views that carry counts: **Failed and blocked**,
+  **Skipped**, **Rejected** and **Requested**. Each is a paged, sortable,
+  searchable table. The first
   three show the reason and the first and last sightings. Failed and blocked posts have a
   **Retry** link, a **Retry selected** bulk action and a **Retry all failed and
   blocked posts** button; retrying resets attempts, errors and image
@@ -114,24 +116,24 @@ one step and creates no duplicate.
   shows the post, whether a **Person** or an **Automatic** retry asked, and
   when, with a **Fetch** link and **Fetch selected** bulk action. Lists show
   20 rows per page and page in SQL, so 2,000 posts do not slow the page down.
-- **Reconcile with WordPress** shows one of the four differences at a time,
-  chosen with views that carry counts, without changing anything: posts
-  missing from WordPress, in the trash, whose WordPress ID now belongs to
-  another source, and finished imports the queue does not know.
-- **Report** counts every post seen and shows one of three views at a time,
-  also chosen with views and counts: rejected reasons, skipped reasons and
-  skipped reshares.
+- The **Reconcile** tab under **Settings > Post Mirror** shows one of the four
+  differences at a time, chosen with views that carry counts, without changing
+  anything: posts missing from WordPress, in the trash, whose WordPress ID now
+  belongs to another source, and finished imports the queue does not know.
+- The **Report** tab under **Settings > Post Mirror** counts every post seen
+  and shows one of three views at a time, also chosen with views and counts:
+  rejected reasons, skipped reasons and skipped reshares.
 - **Site Health** (`Tools > Site Health`) adds eleven Post Mirror tests:
   organisation, author, category, tag, Make token, uploads directory, queue
   tables, link lookups, HTTPS, WP-Cron and the last contact from Make.
   WordPress's own loopback test covers reaching the site. Site Health's debug
   information section shows the same Post Mirror facts without the token or
   its hash. If the site address uses HTTP outside local development, Site
-  Health and the settings page warn that the Make token can be read on the way
+  Health and the **Settings** tab warn that the Make token can be read on the way
   and to switch to HTTPS; requests are still accepted because reverse proxies
   often terminate HTTPS in front of an HTTP WordPress address.
 
-All pages and actions require `manage_options`, and every form and bulk action
+All tabs and actions require `manage_options`, and every form and bulk action
 uses a nonce.
 
 ## What gets imported
@@ -210,7 +212,8 @@ Images answered only in LinkedIn's error map are handled like other unavailable
 results and listed in the response. If LinkedIn keeps reporting an image as
 unavailable three times, the post is marked blocked. Signed query strings are
 redacted from stored error messages. Administrators can see the reason and
-retry a failed or blocked post from the **Post Mirror Lists** page.
+retry a failed or blocked post from the **Lists** tab under **Settings > Post
+Mirror**.
 
 ### Get one post again
 

@@ -16,8 +16,8 @@ There are two scenarios, each a file in [`make/`](../make):
 | Recovery | `recovery.blueprint.json` | Collects requested and temporarily failed posts, then gets new download addresses for missing images | Every night, an hour later |
 
 Post Mirror does the work inside WordPress, so there is no separate server to
-install or keep running. The settings page shows the exact **Prepare**,
-**Images** and **Status** addresses to use.
+install or keep running. The **Settings** tab under **Settings > Post Mirror**
+shows the exact **Prepare**, **Images** and **Status** addresses to use.
 
 ## 1. Create the acquisition scenario
 
@@ -31,7 +31,7 @@ install or keep running. The settings page shows the exact **Prepare**,
 4. In **Queue posts and find missing images** and **Supply image download
    URLs**, replace `https://example.invalid/wp-json/post-mirror/v1` with your
    site's address. Keep the end of it, `/prepare` or `/images`. The Post Mirror
-   settings page shows the full addresses.
+   **Settings** tab under **Settings > Post Mirror** shows the full addresses.
 5. In the first of those two, add a connection for Post Mirror. Then choose it
    in the second one too.
    - **API key:** `Bearer`, a space, and the Make token from **Settings >

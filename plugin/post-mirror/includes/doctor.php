@@ -91,7 +91,7 @@ function pmir_site_health_result(string $label, string $status, string $descript
     ];
 }
 
-/** A link back to the Post Mirror settings page, for Site Health actions. */
+/** A link to the Post Mirror page, for Site Health actions. */
 function pmir_site_health_settings_action(): string
 {
     return sprintf(
@@ -108,7 +108,7 @@ function pmir_site_needs_https(): bool
     return stripos($home, 'http://') === 0 && wp_get_environment_type() !== 'local';
 }
 
-/** The HTTPS warning shared by Site Health and the settings page. */
+/** The HTTPS warning shared by Site Health and the Post Mirror page. */
 function pmir_https_warning(): string
 {
     return __('The site address uses HTTP, so the Make token can be read on the way. Switch the site to HTTPS.', 'post-mirror');
@@ -456,7 +456,7 @@ function pmir_site_health_last_contact(): array
         return pmir_site_health_result(
             __('Make has not contacted the site yet', 'post-mirror'),
             'recommended',
-            __('Connect Make to the Prepare address on the Post Mirror settings page and run a scenario once.', 'post-mirror'),
+            __('Connect Make to the Prepare address on the Post Mirror page and run a scenario once.', 'post-mirror'),
             [pmir_site_health_settings_action()],
             'pmir_last_contact',
         );
