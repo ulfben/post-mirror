@@ -123,9 +123,12 @@ again and reconnect your LinkedIn account and Post Mirror connection.
 
 ## Make operations
 
-Make counts each module start as one operation; a router, filter or error
-handler that does not run costs none. A recovery night with nothing to do
-costs 1 operation, for its first Prepare module. One requested post with two
-images, fetched and recovered in the same run, costs 11 operations: the first
-Prepare, the five modules that fetch and queue the post, and the five modules
-that ask Prepare again and supply its two images in one batch.
+Make counts a run of a module as one operation and splitting an array in an
+iterator as one; routers, filters and error handlers cost none. A recovery
+night with nothing to do stops at both route filters and costs 1 operation, for
+its first Prepare module. One requested post with two images, fetched and
+recovered in the same run, costs 11 operations: the first Prepare (1), the
+post route's iterator and its four modules (5), and the image route's second
+Prepare, its iterator over the single two-image batch and its three modules
+(5). Each further batch of up to 20 posts or images adds four or three
+operations, respectively.
