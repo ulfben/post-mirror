@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- These helpers run the plugin's own queue writes and deciding reads.
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain database error text, never printed as HTML.
 
-const PMIR_SCHEMA_VERSION = 7;
+const PMIR_SCHEMA_VERSION = 8;
 
 /** A queue write or a deciding read failed at the database. */
 class PmirDatabaseException extends RuntimeException {}
@@ -215,7 +215,8 @@ function pmir_install_schema(): void
     // LinkedIn IDs are case-sensitive; WordPress's default collation is not.
     $urn = 'varchar(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL';
     $charset = $wpdb->get_charset_collate();
-    dbDelta("CREATE TABLE $jobs (
+    $queries = [
+        "CREATE TABLE $jobs (
         urn $urn,
         payload longtext,
         published_ms bigint NOT NULL,
@@ -231,8 +232,8 @@ function pmir_install_schema(): void
         ready_at bigint NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY state (state, retry_at)
-    ) $charset;");
-    dbDelta("CREATE TABLE $images (
+    ) $charset;",
+        "CREATE TABLE $images (
         post_urn $urn,
         position int NOT NULL,
         urn $urn,
@@ -243,8 +244,8 @@ function pmir_install_schema(): void
         unavailable int NOT NULL DEFAULT 0,
         PRIMARY KEY  (post_urn, position),
         KEY urn (urn)
-    ) $charset;");
-    dbDelta("CREATE TABLE $links (
+    ) $charset;",
+        "CREATE TABLE $links (
         post_urn $urn,
         position int NOT NULL,
         url text NOT NULL,
@@ -253,8 +254,8 @@ function pmir_install_schema(): void
         resolved tinyint NOT NULL DEFAULT 0,
         PRIMARY KEY  (post_urn, position),
         KEY pending (post_urn, resolved)
-    ) $charset;");
-    dbDelta("CREATE TABLE $seen (
+    ) $charset;",
+        "CREATE TABLE $seen (
         urn $urn,
         outcome varchar(20) NOT NULL,
         reason text NOT NULL,
@@ -263,16 +264,20 @@ function pmir_install_schema(): void
         seen int NOT NULL DEFAULT 1,
         PRIMARY KEY  (urn),
         KEY outcome (outcome)
-    ) $charset;");
-    dbDelta("CREATE TABLE $requests (
+    ) $charset;",
+        "CREATE TABLE $requests (
         urn $urn,
         requested_at bigint NOT NULL,
         requested_by varchar(20) NOT NULL DEFAULT 'person',
         attempts int NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY waiting (requested_at, urn)
-    ) $charset;");
-    update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
+    ) $charset;",
+    ];
+    dbDelta($queries);
+    if (dbDelta($queries, false) === []) {
+        update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
+    }
 }
 
 function pmir_maybe_upgrade_schema(): void
