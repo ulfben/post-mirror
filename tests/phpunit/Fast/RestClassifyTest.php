@@ -743,6 +743,21 @@ final class RestClassifyTest extends TestCase
         $this->assertSame([['ids_query' => 'List(urn%3Ali%3Aimage%3AA,urn%3Ali%3Aimage%3AB)']], $image);
     }
 
+    public function testSortsTemporaryFailuresFromMissingPosts(): void
+    {
+        $urn = static fn(int $number): string => 'urn:li:share:' . $number;
+        $classified = \pmir_classify_results(
+            [$urn(1) => null, $urn(2) => null],
+            [$urn(1) => 503, $urn(2) => 404, $urn(3) => 429, $urn(4) => 404],
+            [$urn(5) => ['status' => 500], $urn(6) => ['status' => 404]],
+            [$urn(1), $urn(2), $urn(3), $urn(4)],
+            self::ORGANIZATION,
+        );
+        $this->assertSame([$urn(1), $urn(3), $urn(5)], $classified['transient']);
+        $this->assertSame([$urn(2), $urn(4), $urn(6)], $classified['not_found']);
+        $this->assertCount(6, $classified['rejected']);
+    }
+
     #[DataProvider('validationResponseProvider')]
     public function testAnswersOnlyMalformedJsonOnMakesRoutes(mixed $response, string $route, bool $answered): void
     {
