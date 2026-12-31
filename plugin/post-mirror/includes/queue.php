@@ -470,9 +470,6 @@ function pmir_step(stdClass $job, ?float $deadline = null): void
             pmir_resolve_next_link($job, $deadline);
             pmir_store_step_complete((string) $job->urn, $done_at);
         } else {
-            if (!pmir_worker_lock()) {
-                throw new PmirWorkerLockLostException(__('Another worker took over the import round', 'post-mirror'));
-            }
             pmir_store_imported_job((string) $job->urn, pmir_create_post($job, $found['id'] ?? 0), $done_at);
         }
     } catch (PmirWorkerLockLostException $e) {

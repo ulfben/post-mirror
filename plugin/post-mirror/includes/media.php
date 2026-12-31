@@ -245,6 +245,14 @@ function pmir_import_image(stdClass $image, ?float $deadline = null): int
             'timeout' => $timeout, 'redirection' => 0, 'stream' => true, 'filename' => $path,
             'limit_response_size' => PMIR_IMAGE_LIMIT + 1,
         ]);
+        // The connection may have been lost while downloading, and the lock with it.
+        if (!pmir_worker_lock()) {
+            throw new PmirWorkerLockLostException(__('Another worker took over the import round', 'post-mirror'));
+        }
+        $existing_id = pmir_existing_image_id($image);
+        if ($existing_id !== null) {
+            return $existing_id;
+        }
         if (is_wp_error($response)) {
             if ($limited && pmir_is_timeout_error($response)) {
                 throw new PmirImageTimeLimitException(__('Image download ran out of time for this round', 'post-mirror'));
@@ -270,13 +278,6 @@ function pmir_import_image(stdClass $image, ?float $deadline = null): int
         $extension = $extensions[(string) wp_get_image_mime($path)] ?? null;
         if ($extension === null) {
             throw new RuntimeException(__('Unsupported image format', 'post-mirror'));
-        }
-        if (!pmir_worker_lock()) {
-            throw new PmirWorkerLockLostException(__('Another worker took over the import round', 'post-mirror'));
-        }
-        $existing_id = pmir_existing_image_id($image);
-        if ($existing_id !== null) {
-            return $existing_id;
         }
         $title = pmir_media_title((string) $image->post_urn, (string) $image->urn, (int) $image->position);
         $id = media_handle_sideload(['name' => "$title.$extension", 'tmp_name' => $path], 0, null, [
