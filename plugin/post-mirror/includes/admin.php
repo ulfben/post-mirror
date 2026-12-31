@@ -181,64 +181,53 @@ function pmir_render_organization_field(): void
 function pmir_render_author_field(): void
 {
     $author = (int) get_option('pmir_author', 0);
-    $users = get_users(['capability' => 'edit_posts', 'orderby' => 'display_name']);
+    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_dropdown_users() builds escaped markup.
+    echo wp_dropdown_users([
+        'capability' => 'edit_posts',
+        'name' => 'pmir_author',
+        'id' => 'pmir_author',
+        'selected' => $author,
+        'show_option_none' => esc_html__('Select an author', 'post-mirror'),
+        'option_none_value' => 0,
+        'echo' => false,
+    ]);
     ?>
-    <select id="pmir_author" name="pmir_author">
-        <option value="0"><?php echo esc_html__('Select an author', 'post-mirror'); ?></option>
-        <?php foreach ($users as $user_row) : ?>
-            <option value="<?php echo esc_attr((string) $user_row->ID); ?>"<?php
-            if ($author === (int) $user_row->ID) {
-                echo ' selected="selected"';
-            }
-            ?>><?php echo esc_html($user_row->display_name); ?></option>
-        <?php endforeach; ?>
-    </select>
     <p class="description"><?php echo esc_html__('Imported posts are saved as drafts and then left Pending Review under this author.', 'post-mirror'); ?></p>
     <?php
 }
 
 function pmir_render_category_field(): void
 {
-    $category = (int) get_option('pmir_category', 0);
-    $categories = taxonomy_exists('category') ? get_terms(['taxonomy' => 'category', 'hide_empty' => false]) : [];
-    if (is_wp_error($categories)) {
-        $categories = [];
-    }
+    pmir_render_taxonomy_field('category', 'pmir_category');
     ?>
-    <select id="pmir_category" name="pmir_category">
-        <option value="0"><?php echo esc_html__('None', 'post-mirror'); ?></option>
-        <?php foreach ($categories as $term) : ?>
-            <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
-            if ($category === (int) $term->term_id) {
-                echo ' selected="selected"';
-            }
-            ?>><?php echo esc_html($term->name); ?></option>
-        <?php endforeach; ?>
-    </select>
     <p class="description"><?php echo esc_html__('Optional. Applied to every imported post.', 'post-mirror'); ?></p>
     <?php
 }
 
 function pmir_render_tag_field(): void
 {
-    $tag = (int) get_option('pmir_tag', 0);
-    $tags = taxonomy_exists('post_tag') ? get_terms(['taxonomy' => 'post_tag', 'hide_empty' => false]) : [];
-    if (is_wp_error($tags)) {
-        $tags = [];
-    }
+    pmir_render_taxonomy_field('post_tag', 'pmir_tag');
     ?>
-    <select id="pmir_tag" name="pmir_tag">
-        <option value="0"><?php echo esc_html__('None', 'post-mirror'); ?></option>
-        <?php foreach ($tags as $term) : ?>
-            <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
-            if ($tag === (int) $term->term_id) {
-                echo ' selected="selected"';
-            }
-            ?>><?php echo esc_html($term->name); ?></option>
-        <?php endforeach; ?>
-    </select>
     <p class="description"><?php echo esc_html__('Optional. Applied to every imported post.', 'post-mirror'); ?></p>
     <?php
+}
+
+function pmir_render_taxonomy_field(string $taxonomy, string $name): void
+{
+    if (!taxonomy_exists($taxonomy)) {
+        return;
+    }
+    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_dropdown_categories() builds escaped markup.
+    wp_dropdown_categories([
+        'taxonomy' => $taxonomy,
+        'name' => $name,
+        'id' => $name,
+        'selected' => (int) get_option($name, 0),
+        'show_option_none' => esc_html__('None', 'post-mirror'),
+        'option_none_value' => '0',
+        'hide_empty' => 0,
+        'orderby' => 'name',
+    ]);
 }
 
 function pmir_render_omit_trailing_people_field(): void
@@ -247,11 +236,7 @@ function pmir_render_omit_trailing_people_field(): void
     ?>
     <input type="hidden" name="pmir_omit_trailing_people" value="1" />
     <label for="pmir_keep_trailing_people">
-        <input type="checkbox" id="pmir_keep_trailing_people" name="pmir_omit_trailing_people" value="0"<?php
-        if (!$omit_trailing_people) {
-            echo ' checked="checked"';
-        }
-    ?> />
+        <input type="checkbox" id="pmir_keep_trailing_people" name="pmir_omit_trailing_people" value="0"<?php checked(!$omit_trailing_people); ?> />
         <?php echo esc_html__('Keep trailing paragraphs that only tag people', 'post-mirror'); ?>
     </label>
     <p class="description"><?php echo esc_html__('When unchecked (the default), a trailing paragraph that only tags people is left out of imported posts.', 'post-mirror'); ?></p>

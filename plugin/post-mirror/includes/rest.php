@@ -92,27 +92,10 @@ function pmir_requested_ids_valid(mixed $requested): bool
     return true;
 }
 
-/** Convert a decoded JSON value to the associative arrays the rest of the plugin uses. */
-function pmir_json_values(mixed $value): mixed
-{
-    if ($value instanceof stdClass) {
-        $values = [];
-        foreach (get_object_vars($value) as $key => $item) {
-            $values[$key] = pmir_json_values($item);
-        }
-        return $values;
-    }
-    if (is_array($value)) {
-        return array_map(static fn(mixed $item): mixed => pmir_json_values($item), $value);
-    }
-    return $value;
-}
-
 /** @return array<mixed> */
-function pmir_optional_json_map(stdClass $object, string $name): array
+function pmir_json_map(mixed $value): array
 {
-    $value = property_exists($object, $name) ? $object->$name : null;
-    return $value instanceof stdClass || is_array($value) ? pmir_json_values($value) : [];
+    return is_array($value) ? $value : [];
 }
 
 /** Answer Make's malformed JSON in its own error envelope; WordPress refuses it before the route runs. */

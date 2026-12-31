@@ -28,6 +28,14 @@ final class RestClassifyTest extends TestCase
         ], $extra);
     }
 
+    private static function jsonRequest(string $body): WP_REST_Request
+    {
+        $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
+        $request->set_header('content-type', 'application/json');
+        $request->set_body($body);
+        return $request;
+    }
+
     #[DataProvider('statusTextProvider')]
     public function testPrintsAStatusValue(mixed $value, string $expected): void
     {
@@ -65,29 +73,6 @@ final class RestClassifyTest extends TestCase
             'object' => [(object) ['status' => 404], null],
             'string' => ['404', null],
             'null' => [null, null],
-        ];
-    }
-
-    #[DataProvider('optionalJsonMapProvider')]
-    public function testReadsAnOptionalJsonMap(stdClass $object, string $name, array $expected): void
-    {
-        $this->assertSame($expected, \pmir_optional_json_map($object, $name));
-    }
-
-    public static function optionalJsonMapProvider(): array
-    {
-        return [
-            'map' => [(object) ['errors' => (object) ['a' => 1]], 'errors', ['a' => 1]],
-            'missing' => [(object) ['results' => (object) []], 'errors', []],
-            'null' => [(object) ['errors' => null], 'errors', []],
-            'false' => [(object) ['errors' => false], 'errors', []],
-            'zero' => [(object) ['errors' => 0], 'errors', []],
-            'zero float' => [(object) ['errors' => 0.0], 'errors', []],
-            'empty string' => [(object) ['errors' => ''], 'errors', []],
-            'empty array' => [(object) ['errors' => []], 'errors', []],
-            'non-empty string' => [(object) ['errors' => 'not-a-map'], 'errors', []],
-            'integer' => [(object) ['errors' => 5], 'errors', []],
-            'list' => [(object) ['errors' => [1]], 'errors', [1]],
         ];
     }
 
@@ -604,13 +589,13 @@ final class RestClassifyTest extends TestCase
     {
         $this->assertSame(
             ['errors' => [], 'results' => ['urn:li:image:A' => ['id' => 'urn:li:image:A']]],
-            \pmir_images_input('{"results":{"urn:li:image:A":{"id":"urn:li:image:A"}}}'),
+            \pmir_images_input(self::jsonRequest('{"results":{"urn:li:image:A":{"id":"urn:li:image:A"}}}')),
         );
         $this->assertSame(
             ['errors' => ['urn:li:image:A' => ['status' => 500]], 'results' => []],
-            \pmir_images_input('{"results":{},"errors":{"urn:li:image:A":{"status":500}}}'),
+            \pmir_images_input(self::jsonRequest('{"results":{},"errors":{"urn:li:image:A":{"status":500}}}')),
         );
-        $bad = \pmir_images_input('{"results":{},"errors":"bad"}');
+        $bad = \pmir_images_input(self::jsonRequest('{"results":{},"errors":"bad"}'));
         $this->assertTrue($bad instanceof WP_Error);
         $this->assertSame('Expected a LinkedIn image error map', $bad->get_error_message());
     }
@@ -618,7 +603,7 @@ final class RestClassifyTest extends TestCase
     #[DataProvider('invalidImagesInputProvider')]
     public function testRejectsInvalidImageBatchInput(mixed $params): void
     {
-        $result = \pmir_images_input($params);
+        $result = \pmir_images_input(self::jsonRequest($params));
         $this->assertTrue($result instanceof WP_Error);
         $this->assertSame('Expected a LinkedIn batch images response with results', $result->get_error_message());
     }
@@ -639,7 +624,7 @@ final class RestClassifyTest extends TestCase
     {
         $this->assertSame(
             ['requested' => null, 'statuses' => [], 'errors' => [], 'results' => ['a' => []]],
-            \pmir_prepare_input('{"results":{"a":[]}}'),
+            \pmir_prepare_input(self::jsonRequest('{"results":{"a":[]}}')),
         );
         $this->assertSame(
             [
@@ -648,18 +633,18 @@ final class RestClassifyTest extends TestCase
                 'errors' => ['urn:li:share:2' => ['status' => 404]],
                 'results' => ['urn:li:share:1' => []],
             ],
-            \pmir_prepare_input('{"requested_ids":["urn:li:share:1"],"response":{"results":{"urn:li:share:1":[]},"statuses":{"urn:li:share:1":200},"errors":{"urn:li:share:2":{"status":404}}}}'),
+            \pmir_prepare_input(self::jsonRequest('{"requested_ids":["urn:li:share:1"],"response":{"results":{"urn:li:share:1":[]},"statuses":{"urn:li:share:1":200},"errors":{"urn:li:share:2":{"status":404}}}}')),
         );
         $this->assertSame(
             ['requested' => ['urn:li:share:1'], 'statuses' => [], 'errors' => [], 'results' => []],
-            \pmir_prepare_input('{"requested_ids":["urn:li:share:1"],"response":{"results":{}}}'),
+            \pmir_prepare_input(self::jsonRequest('{"requested_ids":["urn:li:share:1"],"response":{"results":{}}}')),
         );
     }
 
     #[DataProvider('invalidPrepareInputProvider')]
     public function testRejectsInvalidPrepareBatchInput(mixed $params, string $message): void
     {
-        $result = \pmir_prepare_input($params);
+        $result = \pmir_prepare_input(self::jsonRequest($params));
         $this->assertTrue($result instanceof WP_Error);
         $this->assertSame($message, $result->get_error_message());
     }

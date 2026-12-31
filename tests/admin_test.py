@@ -230,7 +230,7 @@ def admin_flow():
         ]
         links = [link for link in links if urn in urllib.parse.unquote(link)]
         assert links, "retry link for the failed post"
-        response = opener.open(links[0], timeout=20)
+        response = opener.open(urllib.request.Request(links[0], headers={"Referer": lists_url}), timeout=20)
         page = response.read().decode()
         assert response.geturl().startswith(lists_url), response.geturl()
         assert "queued for retry" in page

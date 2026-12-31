@@ -218,7 +218,7 @@ function pmir_repair_media_file(int $id): void
     }
     $relative = ltrim(substr($guid, strlen($baseurl)), '/');
     if ($relative !== '' && is_readable($basedir . '/' . $relative)) {
-        update_post_meta($id, '_wp_attached_file', wp_slash($relative));
+        update_attached_file($id, $basedir . '/' . $relative);
     }
 }
 

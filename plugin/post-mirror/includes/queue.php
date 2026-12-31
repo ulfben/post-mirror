@@ -224,26 +224,19 @@ function pmir_cron_on_shutdown(): void
     if ($next === false || $next === 0 || $next > $gmt_time) {
         return;
     }
-    $lock = (float) (wp_using_ext_object_cache()
-        ? wp_cache_get('doing_cron', 'transient', true) : get_transient('doing_cron'));
-    if ($lock + (int) constant('WP_CRON_LOCK_TIMEOUT') > $gmt_time) {
-        return; // Another run is going, and does this when it ends.
-    }
-    $doing_wp_cron = sprintf('%.22F', $gmt_time);
-    set_transient('doing_cron', $doing_wp_cron);
-    $cron_url = add_query_arg('doing_wp_cron', $doing_wp_cron, site_url('wp-cron.php'));
+    $cron_url = site_url('wp-cron.php');
     /** @var array{url: string, args: array<string, mixed>} $cron_request */
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
     $cron_request = apply_filters('cron_request', [
         'url' => $cron_url,
-        'key' => $doing_wp_cron,
+        'key' => '',
         'args' => [
             'timeout' => 0.01,
             'blocking' => false,
             // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
             'sslverify' => apply_filters('https_local_ssl_verify', false, $cron_url),
         ],
-    ], $doing_wp_cron);
+    ], '');
     wp_remote_post($cron_request['url'], $cron_request['args']);
 }
 

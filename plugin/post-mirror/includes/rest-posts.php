@@ -28,15 +28,17 @@ function pmir_route_prepare(WP_REST_Request $request): WP_REST_Response|array
 /**
  * @return array{requested: list<string>|null, statuses: array<mixed>, errors: array<mixed>, results: array<mixed>}|WP_Error
  */
-function pmir_prepare_input(mixed $body): array|WP_Error
+function pmir_prepare_input(WP_REST_Request $request): array|WP_Error
 {
-    $object = pmir_decode_json_body($body, __('Expected a LinkedIn batch posts response with results', 'post-mirror'));
+    $message = __('Expected a LinkedIn batch posts response with results', 'post-mirror');
+    $object = pmir_decode_json_body($request->get_body(), $message);
     if (is_wp_error($object)) {
         return $object;
     }
     $requested = null;
     $inner = $object;
-    if (property_exists($object, 'response')) {
+    $wrapped = property_exists($object, 'response');
+    if ($wrapped) {
         $raw_requested = property_exists($object, 'requested_ids') ? $object->requested_ids : null;
         if (!pmir_requested_ids_valid($raw_requested)) {
             return pmir_bad_request(__('Missing requested LinkedIn post IDs', 'post-mirror'));
@@ -45,16 +47,21 @@ function pmir_prepare_input(mixed $body): array|WP_Error
         $inner = $object->response;
     }
     if (!$inner instanceof stdClass || !property_exists($inner, 'results') || !($inner->results instanceof stdClass)) {
-        return pmir_bad_request(__('Expected a LinkedIn batch posts response with results', 'post-mirror'));
+        return pmir_bad_request($message);
     }
     if (!pmir_valid_optional_json_map($inner, 'statuses') || !pmir_valid_optional_json_map($inner, 'errors')) {
         return pmir_bad_request(__('Expected LinkedIn status and error maps', 'post-mirror'));
     }
+    $params = $request->get_json_params();
+    if (!is_array($params)) {
+        return pmir_bad_request($message);
+    }
+    $inner_params = $wrapped ? pmir_json_map($params['response'] ?? null) : $params;
     return [
         'requested' => $requested,
-        'statuses' => pmir_optional_json_map($inner, 'statuses'),
-        'errors' => pmir_optional_json_map($inner, 'errors'),
-        'results' => pmir_json_values($inner->results),
+        'statuses' => pmir_json_map($inner_params['statuses'] ?? null),
+        'errors' => pmir_json_map($inner_params['errors'] ?? null),
+        'results' => pmir_json_map($inner_params['results'] ?? null),
     ];
 }
 
@@ -286,7 +293,7 @@ function pmir_prepare_request(WP_REST_Request $request): WP_REST_Response|array|
     if ($setup !== '') {
         return new WP_REST_Response(['error' => $setup], 503);
     }
-    $input = pmir_prepare_input($request->get_body());
+    $input = pmir_prepare_input($request);
     if (is_wp_error($input)) {
         return $input;
     }

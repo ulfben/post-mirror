@@ -77,17 +77,6 @@ function pmir_results_kind(array $results): string
     return 'success';
 }
 
-/** The current admin page address, or an empty string outside a request. */
-function pmir_referer_url(): string
-{
-    // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Presence check; sanitize_url(wp_unslash()) runs below.
-    $uri = $_SERVER['REQUEST_URI'] ?? null;
-    if (!is_string($uri) || $uri === '' || $uri === '0') {
-        return '';
-    }
-    return remove_query_arg('_wp_http_referer', home_url(sanitize_url(wp_unslash($uri))));
-}
-
 /** Redirect back to the page that made the request, within wp-admin. */
 function pmir_redirect_back(): void
 {
@@ -159,10 +148,6 @@ function pmir_fetch_link(mixed $urn): string
 function pmir_retry_link(mixed $urn): string
 {
     $url = admin_url('admin-post.php?action=pmir_retry&urn=' . rawurlencode((string) $urn));
-    $referer = pmir_referer_url();
-    if ($referer !== '') {
-        $url = add_query_arg('_wp_http_referer', $referer, $url);
-    }
     return wp_nonce_url($url, 'pmir_retry_' . $urn);
 }
 

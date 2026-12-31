@@ -93,10 +93,12 @@ function pmir_content_has_attribution(string $content, string $url, string $urn)
             continue;
         }
         if ($block_name === 'core/paragraph'
-            && trim(wp_strip_all_tags($inner)) === 'Originally posted on LinkedIn'
-            && preg_match('/href=["\']([^"\']+)["\']/', $inner, $match) === 1
-            && rawurldecode(html_entity_decode($match[1])) === $url . $urn . '/') {
-            return true;
+            && trim(wp_strip_all_tags($inner)) === 'Originally posted on LinkedIn') {
+            $tags = new WP_HTML_Tag_Processor($inner);
+            if ($tags->next_tag('A')) {
+                $href = $tags->get_attribute('href');
+                return is_string($href) && rawurldecode($href) === $url . $urn . '/';
+            }
         }
         return false;
     }
