@@ -123,26 +123,6 @@ final class MediaTest extends TestCase
         ];
     }
 
-    #[DataProvider('postSlugProvider')]
-    public function testBuildsTheDeterministicPostSlug(mixed $urn, string $expected): void
-    {
-        $this->assertSame($expected, \pmir_post_slug($urn));
-    }
-
-    public static function postSlugProvider(): array
-    {
-        return [
-            'share' => ['urn:li:share:123', 'linkedin-share-123'],
-            'ugc post' => ['urn:li:ugcPost:123', 'linkedin-ugcpost-123'],
-            'uppercase' => ['urn:li:share:ABC_123', 'linkedin-share-abc_123'],
-            'activity' => ['urn:li:activity:456', 'linkedin-activity-456'],
-            'extra colon' => ['urn:li:share:1:2', 'linkedin-share-1-2'],
-            'no prefix' => ['Other:Thing', 'other-thing'],
-            'empty' => ['', ''],
-            'integer' => [123, '123'],
-        ];
-    }
-
     #[DataProvider('pendingSlugProvider')]
     public function testBuildsThePlaceholderSlugForUnfinishedDrafts(mixed $urn, string $expected): void
     {

@@ -38,7 +38,7 @@ $organization = (string) get_option('pmir_organization');
 foreach ([$urn, $urn_budget] as $clean) {
     $wpdb->delete($links, ['post_urn' => $clean]);
     $wpdb->delete($jobs, ['urn' => $clean]);
-    $existing = pmir_find_post($clean, pmir_post_slug($clean))['id'];
+    $existing = pmir_find_post($clean)['id'];
     if ($existing) {
         wp_delete_post($existing, true);
     }

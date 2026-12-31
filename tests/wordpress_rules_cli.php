@@ -9,7 +9,7 @@ $input = json_decode(stream_get_contents(STDIN), true);
 try {
     $action = $input['action'] ?? '';
     if ($action === 'find_post') {
-        $result = pmir_find_post((string) $input['urn'], (string) $input['slug']);
+        $result = pmir_find_post((string) $input['urn']);
     } elseif ($action === 'find_image') {
         $result = pmir_find_media((string) $input['post_urn'], (string) $input['image_urn']);
     } elseif ($action === 'create_draft') {

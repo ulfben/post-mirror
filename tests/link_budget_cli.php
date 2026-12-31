@@ -39,7 +39,7 @@ function pmir_budget_cleanup($urns)
     foreach ($urns as $urn) {
         $wpdb->delete(pmir_table('links'), ['post_urn' => $urn]);
         $wpdb->delete(pmir_table('jobs'), ['urn' => $urn]);
-        $existing = pmir_find_post($urn, pmir_post_slug($urn))['id'];
+        $existing = pmir_find_post($urn)['id'];
         if ($existing) {
             wp_delete_post($existing, true);
         }

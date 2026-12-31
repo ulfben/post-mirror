@@ -263,30 +263,6 @@ def main():
         )
         compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
 
-        # A legacy import found only by its deterministic slug is finished.
-        urn = urn_for(3)
-        CREATED_POSTS.append(create_post(paragraph("Old import."), status="draft", name=slug(urn)))
-        compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
-
-        # A legacy import found by the attribution paragraph at the end.
-        urn = urn_for(4)
-        content = paragraph("Post text.") + "\n\n" + attribution_block(urn)
-        CREATED_POSTS.append(create_post(content, status="publish", title="Attribution import"))
-        compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
-
-        # Older imports placed the attribution before their media.
-        urn = urn_for(5)
-        content = (
-            paragraph("Post text.")
-            + "\n\n"
-            + attribution_block(urn, encoded=True)
-            + "\n\n"
-            + '<!-- wp:image {"id":1} --><figure class="wp-block-image">'
-            + '<img src="https://example.org/a.jpg" alt=""/></figure><!-- /wp:image -->'
-        )
-        CREATED_POSTS.append(create_post(content, status="draft"))
-        compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
-
         # A link to the post elsewhere in an article is not an import marker.
         urn = urn_for(6)
         content = (
@@ -316,14 +292,9 @@ def main():
         )
         compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
 
-        # A draft found only by attribution has no proof and stays finished.
-        urn = urn_for(9)
-        CREATED_POSTS.append(create_post(attribution_block(urn), status="draft"))
-        compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
-
         # Trash and auto-draft are ignored.
         urn = urn_for(10)
-        CREATED_POSTS.append(create_post(paragraph("Trashed."), status="trash", name=slug(urn)))
+        CREATED_POSTS.append(create_post(paragraph("Trashed."), status="trash", meta={"_linkedin_mirror_source": urn}))
         compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
 
         # Two matches stop both versions with the same clear error.

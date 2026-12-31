@@ -97,14 +97,6 @@ function pmir_transient_post_status(mixed $status): bool
     return pmir_transient_status($status, false);
 }
 
-/** The deterministic slug older imports used for a LinkedIn post. */
-function pmir_post_slug(string $urn): string
-{
-    $lower = strtolower($urn);
-    $slug = preg_replace('/urn:li:/', 'linkedin-', $lower, 1);
-    return str_replace(':', '-', (string) $slug);
-}
-
 /** The reserved placeholder slug for an unfinished draft. */
 function pmir_pending_slug(string $urn): string
 {

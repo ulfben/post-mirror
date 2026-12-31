@@ -339,7 +339,7 @@ try {
     $author_error = $e->getMessage();
 }
 pmir_check(strpos($author_error, 'post author') !== false && strpos($author_error, 'Settings > Post Mirror') !== false, 'missing author refuses post creation with setup guidance');
-pmir_check_same(pmir_find_post('urn:li:share:6506', pmir_post_slug('urn:li:share:6506'))['id'], null, 'missing author creates no post');
+pmir_check_same(pmir_find_post('urn:li:share:6506')['id'], null, 'missing author creates no post');
 update_option('pmir_author', 1);
 $post_author_id = pmir_create_post($job_author);
 pmir_check($post_author_id > 0 && (int) get_post_field('post_author', $post_author_id) === 1, 'a retry with a valid author creates the post');
@@ -385,7 +385,7 @@ foreach ([
         $taxonomy_object->sort = $saved_sort;
     }
     pmir_check(strpos($term_error, $error_text) !== false, "$taxonomy failure throws a retryable error");
-    $term_post = pmir_find_post($term_urn, pmir_post_slug($term_urn))['id'];
+    $term_post = pmir_find_post($term_urn)['id'];
     pmir_check($term_post > 0, "$taxonomy failure leaves a draft for retry");
     pmir_check_same(get_post_status($term_post), 'draft', "$taxonomy failure leaves the post as a draft");
     pmir_check_same(get_post_meta($term_post, '_linkedin_mirror_complete', true), '', "$taxonomy failure does not mark the post complete");

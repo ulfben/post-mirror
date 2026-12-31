@@ -41,7 +41,7 @@ foreach ($urns as $urn) {
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($seen, ['urn' => $urn]);
     $wpdb->delete(pmir_table('requests'), ['urn' => $urn]);
-    $existing = pmir_find_post($urn, pmir_post_slug($urn))['id'];
+    $existing = pmir_find_post($urn)['id'];
     if ($existing) {
         wp_delete_post($existing, true);
     }
