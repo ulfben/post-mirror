@@ -356,6 +356,30 @@ echo json_encode($out);
     )
 
 
+def admin_post(source, status="publish", complete=False):
+    return php(
+        """
+$meta = ['_linkedin_mirror_source' => __SOURCE__];
+if (__COMPLETE__) {
+    $meta['_linkedin_mirror_complete'] = '1';
+}
+$id = wp_insert_post(wp_slash([
+    'post_type' => 'post',
+    'post_status' => __STATUS__,
+    'post_title' => 'Post Mirror admin command test ' . uniqid(),
+    'post_content' => 'Synthetic content.',
+    'meta_input' => $meta,
+]), true);
+if (is_wp_error($id)) {
+    throw new RuntimeException($id->get_error_message());
+}
+echo json_encode((int) $id);
+""".replace("__SOURCE__", json.dumps(source))
+        .replace("__STATUS__", json.dumps(status))
+        .replace("__COMPLETE__", "true" if complete else "false")
+    )
+
+
 def main():
     saved_tables = dump_tables()
     saved_options = php(
@@ -597,25 +621,31 @@ echo json_encode(['ok' => true]);
         assert f"Requested {urn(3)}" in response
         assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(3)) + "));") is True
 
-        # Reconcile shows one of the four differences at a time, with counts.
+        # Reconcile shows one of the three differences at a time, with counts.
         before = snapshot()
         reconcile = opener.open(reconcile_url, timeout=20).read().decode()
         assert_no_nested_forms(reconcile, "reconcile page")
         assert reconcile.count('class="wp-list-table') == 1, "one reconcile table per page"
         assert 'type="search"' in reconcile and 'name="s"' in reconcile
+        assert "Fetch beside a post asks Make for it again." in reconcile
         for label in (
             "Missing from WordPress",
             "In the WordPress trash",
             "WordPress ID now belongs to another source",
-            "Finished imports the queue does not know",
         ):
             assert label in reconcile
+        assert "Finished imports the queue does not know" not in reconcile
         assert 'Missing from WordPress <span class="count">(1)</span>' in reconcile
         assert 'In the WordPress trash <span class="count">(1)</span>' in reconcile
         assert 'WordPress ID now belongs to another source <span class="count">(1)</span>' in reconcile
-        assert re.search(r'Finished imports the queue does not know <span class="count">\(\d+\)</span>', reconcile)
         assert urn(8) in reconcile
         assert urn(9) not in reconcile and urn(10) not in reconcile and urn(12) not in reconcile
+        reconcile_text = html_lib.unescape(reconcile)
+        assert (
+            "1 earlier import is not in the queue. It is recognised and won't be imported again."
+            in reconcile_text
+        )
+        assert "1 earlier imports" not in reconcile_text
         assert snapshot() == before, "reconcile must change nothing"
 
         trashed_page = opener.open(reconcile_url + "&view=in_trash", timeout=20).read().decode()
@@ -631,9 +661,6 @@ echo json_encode(['ok' => true]);
         response = opener.open(link_for(reassigned_page, "pmir_fetch_urn", urn(10)), timeout=20).read().decode()
         assert "another LinkedIn post" in response
 
-        unknown_page = opener.open(reconcile_url + "&view=unknown_imports", timeout=20).read().decode()
-        assert urn(12) in unknown_page and urn(8) not in unknown_page
-
         missing_page = opener.open(reconcile_url, timeout=20).read().decode()
         response = opener.open(link_for(missing_page, "pmir_fetch_urn", urn(8)), timeout=20).read().decode()
         assert f"Requested {urn(8)}" in response and "gone" in response
@@ -641,6 +668,36 @@ echo json_encode(['ok' => true]);
             assert (
                 php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(number)) + "));") is True
             )
+
+        # Only finished imports that are not in the queue are counted.
+        admin_post(urn(16), "draft", False)
+        admin_post(urn(17), "trash", True)
+        ignored_page = html_lib.unescape(opener.open(reconcile_url, timeout=20).read().decode())
+        assert urn(16) not in ignored_page and urn(17) not in ignored_page
+        assert (
+            "1 earlier import is not in the queue. It is recognised and won't be imported again."
+            in ignored_page
+        )
+        assert "3 earlier imports" not in ignored_page
+        admin_post(urn(18), "publish", True)
+        admin_post(urn(19), "publish", True)
+        several_page = html_lib.unescape(opener.open(reconcile_url, timeout=20).read().decode())
+        assert (
+            "3 earlier imports are not in the queue. They are recognised and won't be imported again."
+            in several_page
+        )
+        assert "1 earlier import is not in the queue." not in several_page
+        php(
+            """
+global $wpdb;
+$wpdb->query("DELETE pm FROM {$wpdb->postmeta} pm JOIN {$wpdb->posts} p ON p.ID = pm.post_id "
+    . "WHERE pm.meta_key = '_linkedin_mirror_complete' "
+    . "AND p.post_title LIKE 'Post Mirror admin command test%'");
+echo json_encode(['ok' => true]);
+"""
+        )
+        none_page = html_lib.unescape(opener.open(reconcile_url, timeout=20).read().decode())
+        assert "earlier import" not in none_page
 
         # Retry all resets failed and blocked jobs and their unavailable images.
         lists_for_retry = opener.open(not_imported_url, timeout=20).read().decode()

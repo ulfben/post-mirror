@@ -465,7 +465,7 @@ class Pmir_Requests_Table extends Pmir_List_Table
     }
 }
 
-/** One of the four reconcile differences, built from pmir_reconcile(). */
+/** One of the three reconcile differences, built from pmir_reconcile(). */
 class Pmir_Reconcile_Table extends Pmir_List_Table
 {
     private string $kind;
@@ -523,7 +523,6 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
             'missing' => __('Missing from WordPress', 'post-mirror'),
             'in_trash' => __('In the WordPress trash', 'post-mirror'),
             'reassigned' => __('WordPress ID now belongs to another source', 'post-mirror'),
-            'unknown_imports' => __('Finished imports the queue does not know', 'post-mirror'),
         ];
         $views = [];
         foreach ($labels as $key => $label) {
@@ -654,7 +653,6 @@ function pmir_list_table_for(string $which): ?Pmir_List_Table
         case 'reconcile_missing':
         case 'reconcile_in_trash':
         case 'reconcile_reassigned':
-        case 'reconcile_unknown_imports':
             return new Pmir_Reconcile_Table(substr($which, strlen('reconcile_')), []);
     }
     return null;

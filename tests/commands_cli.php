@@ -255,7 +255,7 @@ pmir_test_insert_job($weird_urn, 'nonsense');
 $result = pmir_fetch_post($weird_urn);
 pmir_check(!$result['ok'] && strpos($result['message'], 'Unknown queue state') !== false, 'an unknown queue state is refused with a reason');
 
-// Reconcile: the four differences and no changes.
+// Reconcile: the three actionable differences, the earlier-import count and no changes.
 $rec_ok_urn = pmir_test_urn(50);
 $rec_ok_id = pmir_test_post($rec_ok_urn);
 pmir_test_insert_job($rec_ok_urn, 'imported', ['wp_id' => $rec_ok_id]);
@@ -267,6 +267,7 @@ pmir_test_insert_job($rec_trash_urn, 'imported', ['wp_id' => $rec_trash_id]);
 $rec_reassigned_urn = pmir_test_urn(53);
 $rec_reassigned_id = pmir_test_post($rec_reassigned_urn, 'publish', ['_linkedin_mirror_source' => pmir_test_urn(54)]);
 pmir_test_insert_job($rec_reassigned_urn, 'imported', ['wp_id' => $rec_reassigned_id]);
+$earlier_before = pmir_reconcile_earlier_import_count();
 $rec_unknown_urn = pmir_test_urn(56);
 $rec_unknown_id = pmir_test_post($rec_unknown_urn, 'publish', [
     '_linkedin_mirror_source' => $rec_unknown_urn,
@@ -279,26 +280,44 @@ pmir_test_post($rec_trash_unknown_urn, 'trash', [
     '_linkedin_mirror_source' => $rec_trash_unknown_urn,
     '_linkedin_mirror_complete' => '1',
 ]);
+$rec_pending_complete_urn = pmir_test_urn(59);
+pmir_test_post($rec_pending_complete_urn, 'publish', [
+    '_linkedin_mirror_source' => $rec_pending_complete_urn,
+    '_linkedin_mirror_complete' => '1',
+]);
+pmir_test_insert_job($rec_pending_complete_urn, 'pending');
+$rec_reused_job_urn = pmir_test_urn(55);
+$rec_reused_source_urn = pmir_test_urn(63);
+$rec_reused_id = pmir_test_post($rec_reused_source_urn, 'publish', [
+    '_linkedin_mirror_source' => $rec_reused_source_urn,
+    '_linkedin_mirror_complete' => '1',
+]);
+pmir_test_insert_job($rec_reused_job_urn, 'imported', ['wp_id' => $rec_reused_id]);
 $before_counts = [];
 foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
     $table = pmir_table($name);
     $before_counts[$name] = (int) $wpdb->get_var("SELECT COUNT(*) FROM $table");
 }
 
-$report = pmir_reconcile();
-$missing_urns = array_column($report['missing'], 'urn');
-$trash_urns = array_column($report['in_trash'], 'urn');
-$reassigned_urns = array_column($report['reassigned'], 'urn');
-$unknown_urns = array_column($report['unknown_imports'], 'urn');
+$reconcile = pmir_reconcile();
+$missing_urns = array_column($reconcile['missing'], 'urn');
+$trash_urns = array_column($reconcile['in_trash'], 'urn');
+$reassigned_urns = array_column($reconcile['reassigned'], 'urn');
 pmir_check(in_array($rec_missing_urn, $missing_urns, true), 'reconcile lists a missing post');
 pmir_check(in_array($rec_trash_urn, $trash_urns, true), 'reconcile lists a trashed post');
 pmir_check(in_array($rec_reassigned_urn, $reassigned_urns, true), 'reconcile lists a reassigned post');
-pmir_check(in_array($rec_unknown_urn, $unknown_urns, true), 'reconcile lists an unknown finished import');
 pmir_check(!in_array($rec_ok_urn, $missing_urns, true), 'a healthy imported post is not missing');
-pmir_check(!in_array($rec_incomplete_urn, $unknown_urns, true), 'an unfinished import is not an unknown finished import');
-pmir_check(!in_array($rec_trash_unknown_urn, $unknown_urns, true), 'a trashed finished import is not listed');
+pmir_check_same(
+    $reconcile['earlier_imports'],
+    $earlier_before + 1,
+    'reconcile counts earlier finished imports the queue does not know',
+);
+pmir_check(
+    $reconcile['earlier_imports'] - $earlier_before === 1,
+    'reconcile does not count unfinished, trashed or queued imports as earlier imports',
+);
 $reassigned_entry = null;
-foreach ($report['reassigned'] as $entry) {
+foreach ($reconcile['reassigned'] as $entry) {
     if ($entry['urn'] === $rec_reassigned_urn) {
         $reassigned_entry = $entry;
     }
@@ -308,15 +327,68 @@ pmir_check(
     $reassigned_entry !== null && $reassigned_entry['wordpress_source'] === pmir_test_urn(54),
     'reconcile shows the source that owns the WordPress post now',
 );
-$report_counts = $report['counts'];
-pmir_check_same($report_counts['missing'], count($report['missing']), 'missing count matches the rows');
-pmir_check_same($report_counts['in_trash'], count($report['in_trash']), 'trash count matches the rows');
-pmir_check_same($report_counts['reassigned'], count($report['reassigned']), 'reassigned count matches the rows');
-pmir_check_same($report_counts['unknown_imports'], count($report['unknown_imports']), 'unknown count matches the rows');
+$reconcile_counts = $reconcile['counts'];
+pmir_check_same($reconcile_counts['missing'], count($reconcile['missing']), 'missing count matches the rows');
+pmir_check_same($reconcile_counts['in_trash'], count($reconcile['in_trash']), 'trash count matches the rows');
+pmir_check_same($reconcile_counts['reassigned'], count($reconcile['reassigned']), 'reassigned count matches the rows');
+pmir_check_same(
+    array_keys($reconcile_counts),
+    ['missing', 'in_trash', 'reassigned'],
+    'reconcile counts only the three actionable differences',
+);
 foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
     $table = pmir_table($name);
     pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM $table"), $before_counts[$name], "reconcile changes no $name rows");
 }
+
+// Fetching an earlier import the queue does not know ends as one imported job and no new post.
+$earlier_before = get_post($rec_unknown_id);
+pmir_check($earlier_before !== null, 'the earlier import post exists');
+$fetch_earlier = pmir_fetch_post($rec_unknown_urn);
+pmir_check($fetch_earlier['ok'] && pmir_test_is_requested($rec_unknown_urn), 'fetching an earlier import requests it');
+$prepared = pmir_save_prepare_batch([
+    'posts' => [[
+        'urn' => $rec_unknown_urn,
+        'raw' => ['id' => $rec_unknown_urn],
+        'parsed' => new PmirParsedPost($rec_unknown_urn, 'Earlier import delivered again.', 1600000000000, false, []),
+    ]],
+    'rejected' => [],
+    'skipped' => [],
+    'not_found' => [],
+    'transient' => [],
+    'person_requested' => [$rec_unknown_urn => true],
+    'requested' => [$rec_unknown_urn => true],
+    'omit_trailing_people' => true,
+    'now' => time(),
+]);
+pmir_check_same($prepared['inserted'], 1, 'the earlier import becomes one queue job');
+$earlier_job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $rec_unknown_urn));
+pmir_check($earlier_job !== null && $earlier_job->state === 'pending', 'the earlier import job waits for the worker');
+pmir_step($earlier_job);
+$earlier_job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $rec_unknown_urn));
+pmir_check_same((string) $earlier_job->state, 'imported', 'the worker marks the earlier import job imported');
+pmir_check_same((int) $earlier_job->wp_id, $rec_unknown_id, 'the earlier import job points at the existing post');
+pmir_check(
+    $earlier_job->payload === null && (int) $earlier_job->attempts === 0 && $earlier_job->error === null,
+    'the imported earlier job is complete',
+);
+$earlier_after = get_post($rec_unknown_id);
+pmir_check(
+    $earlier_after !== null
+    && $earlier_after->post_title === $earlier_before->post_title
+    && $earlier_after->post_content === $earlier_before->post_content
+    && $earlier_after->post_status === $earlier_before->post_status
+    && (string) get_post_meta($rec_unknown_id, '_linkedin_mirror_source', true) === $rec_unknown_urn,
+    'the existing earlier import post is unchanged',
+);
+$same_source = (int) $wpdb->get_var($wpdb->prepare(
+    "SELECT COUNT(*) FROM {$wpdb->posts} p
+     JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_linkedin_mirror_source'
+     WHERE p.post_type = 'post' AND m.meta_value = %s",
+    $rec_unknown_urn,
+));
+pmir_check_same($same_source, 1, 'importing the earlier import again creates no second post');
+pmir_check(!pmir_test_is_requested($rec_unknown_urn), 'the earlier import request is cleared when it is stored');
 
 // Retry all: failed and blocked reset, images cleared and a worker can continue.
 pmir_test_clear_tables();

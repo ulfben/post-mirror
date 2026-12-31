@@ -280,25 +280,40 @@ function pmir_handle_retry_all(): void
     pmir_redirect_back();
 }
 
-/** Reconcile tab: the four differences between the queue and WordPress. */
+/** Reconcile tab: the three differences between the queue and WordPress. */
 function pmir_render_reconcile_tab(): void
 {
-    $report = pmir_reconcile();
+    $reconcile = pmir_reconcile();
     $sections = [
         'missing' => __('Missing from WordPress', 'post-mirror'),
         'in_trash' => __('In the WordPress trash', 'post-mirror'),
         'reassigned' => __('WordPress ID now belongs to another source', 'post-mirror'),
-        'unknown_imports' => __('Finished imports the queue does not know', 'post-mirror'),
     ];
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view; no action is taken.
     $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'missing';
     if (!isset($sections[$view])) {
         $view = 'missing';
     }
-    $table = new Pmir_Reconcile_Table($view, $report[$view], $report['counts']);
+    $table = new Pmir_Reconcile_Table($view, $reconcile[$view], $reconcile['counts']);
     $table->prepare_items();
     ?>
-        <p><?php esc_html_e('Compares the import queue with WordPress and changes nothing. Use Fetch to request a post again.', 'post-mirror'); ?></p>
+        <p><?php esc_html_e('Compares the import queue with WordPress and changes nothing. Fetch beside a post asks Make for it again.', 'post-mirror'); ?></p>
+        <?php if ($reconcile['earlier_imports'] > 0) : ?>
+            <p>
+                <?php
+                echo esc_html(sprintf(
+                    /* translators: %d: number of posts. */
+                    _n(
+                        '%d earlier import is not in the queue. It is recognised and won\'t be imported again.',
+                        '%d earlier imports are not in the queue. They are recognised and won\'t be imported again.',
+                        $reconcile['earlier_imports'],
+                        'post-mirror',
+                    ),
+                    $reconcile['earlier_imports'],
+                ));
+                ?>
+            </p>
+        <?php endif; ?>
         <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
         <?php pmir_render_fetch_form(); ?>
         <h2><?php echo esc_html($sections[$view]); ?></h2>
