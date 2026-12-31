@@ -51,7 +51,6 @@ function pmir_image_status_text(mixed $status): string
 /** Convert LinkedIn's millisecond expiry to seconds, or null when invalid. */
 function pmir_image_expiry(mixed $value, int $now): ?int
 {
-    $now = (int) $now;
     if ($value === null) {
         return $now + PMIR_IMAGE_URL_DEFAULT_LIFETIME;
     }
@@ -99,29 +98,29 @@ function pmir_transient_post_status(mixed $status): bool
 }
 
 /** The deterministic slug older imports used for a LinkedIn post. */
-function pmir_post_slug(mixed $urn): string
+function pmir_post_slug(string $urn): string
 {
-    $lower = strtolower((string) $urn);
+    $lower = strtolower($urn);
     $slug = preg_replace('/urn:li:/', 'linkedin-', $lower, 1);
     return str_replace(':', '-', (string) $slug);
 }
 
 /** The reserved placeholder slug for an unfinished draft. */
-function pmir_pending_slug(mixed $urn): string
+function pmir_pending_slug(string $urn): string
 {
-    return 'linkedin-mirror-pending-' . substr(hash('sha256', (string) $urn), 0, 20);
+    return 'linkedin-mirror-pending-' . substr(hash('sha256', $urn), 0, 20);
 }
 
 /** The Media Library title for an imported LinkedIn image. */
-function pmir_media_title(mixed $post_urn, mixed $image_urn, mixed $position): string
+function pmir_media_title(string $post_urn, string $image_urn, int $position): string
 {
-    if (!is_string($post_urn) || preg_match(PMIR_POST_URN, $post_urn) !== 1) {
+    if (preg_match(PMIR_POST_URN, $post_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
-    if (!is_string($image_urn) || preg_match(PMIR_IMAGE_URN, $image_urn) !== 1 || (int) $position < 1) {
+    if (preg_match(PMIR_IMAGE_URN, $image_urn) !== 1 || $position < 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
-    return 'linkedin-' . str_replace(':', '-', $post_urn) . '-' . (int) $position . '-'
+    return 'linkedin-' . str_replace(':', '-', $post_urn) . '-' . $position . '-'
         . substr(hash('sha256', $image_urn), 0, 12);
 }
 
@@ -132,13 +131,13 @@ function pmir_media_title(mixed $post_urn, mixed $image_urn, mixed $position): s
  *
  * @return array{id: int|null, url?: string}
  */
-function pmir_find_media(mixed $post_urn, mixed $image_urn, ?int $position = null, ?string $alt = null): array
+function pmir_find_media(string $post_urn, string $image_urn, ?int $position = null, ?string $alt = null): array
 {
     global $wpdb;
-    if (!is_string($post_urn) || preg_match(PMIR_POST_URN, $post_urn) !== 1) {
+    if (preg_match(PMIR_POST_URN, $post_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn post URN', 'post-mirror'));
     }
-    if (!is_string($image_urn) || preg_match(PMIR_IMAGE_URN, $image_urn) !== 1) {
+    if (preg_match(PMIR_IMAGE_URN, $image_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
     $ids = array_values(array_unique(array_map('intval', pmir_db_col(
@@ -218,7 +217,7 @@ function pmir_repair_media_file(int $id): void
     }
     $relative = ltrim(substr($guid, strlen($baseurl)), '/');
     if ($relative !== '' && is_readable($basedir . '/' . $relative)) {
-        update_post_meta($id, '_wp_attached_file', wp_slash($relative));
+        update_attached_file($id, $basedir . '/' . $relative);
     }
 }
 
@@ -228,17 +227,9 @@ function pmir_import_image(stdClass $image, ?float $deadline = null): int
     require_once ABSPATH . 'wp-admin/includes/media.php';
     require_once ABSPATH . 'wp-admin/includes/image.php';
     $source = ['_linkedin_mirror_image_source' => $image->urn, '_linkedin_mirror_post_source' => $image->post_urn];
-    $existing = pmir_find_media(
-        (string) $image->post_urn,
-        (string) $image->urn,
-        (int) $image->position,
-        (string) ($image->alt ?? ''),
-    );
-    if ($existing['id'] !== null && $existing['id'] !== 0) {
-        $id = (int) $existing['id'];
-        // A killed request can leave the file saved but its sizes unfinished.
-        wp_update_image_subsizes($id);
-        return $id;
+    $existing_id = pmir_existing_image_id($image);
+    if ($existing_id !== null) {
+        return $existing_id;
     }
     if (!pmir_valid_download_url($image->url)) {
         throw new RuntimeException(__('Image URL is outside the permitted LinkedIn hosts', 'post-mirror'));
@@ -254,6 +245,14 @@ function pmir_import_image(stdClass $image, ?float $deadline = null): int
             'timeout' => $timeout, 'redirection' => 0, 'stream' => true, 'filename' => $path,
             'limit_response_size' => PMIR_IMAGE_LIMIT + 1,
         ]);
+        // The connection may have been lost while downloading, and the lock with it.
+        if (!pmir_worker_lock()) {
+            throw new PmirWorkerLockLostException(__('Another worker took over the import round', 'post-mirror'));
+        }
+        $existing_id = pmir_existing_image_id($image);
+        if ($existing_id !== null) {
+            return $existing_id;
+        }
         if (is_wp_error($response)) {
             if ($limited && pmir_is_timeout_error($response)) {
                 throw new PmirImageTimeLimitException(__('Image download ran out of time for this round', 'post-mirror'));
@@ -298,4 +297,21 @@ function pmir_import_image(stdClass $image, ?float $deadline = null): int
             wp_delete_file($path);
         }
     }
+}
+
+function pmir_existing_image_id(stdClass $image): ?int
+{
+    $existing = pmir_find_media(
+        (string) $image->post_urn,
+        (string) $image->urn,
+        (int) $image->position,
+        (string) ($image->alt ?? ''),
+    );
+    if ($existing['id'] === null || $existing['id'] === 0) {
+        return null;
+    }
+    $id = (int) $existing['id'];
+    // A killed request can leave the file saved but its sizes unfinished.
+    wp_update_image_subsizes($id);
+    return $id;
 }

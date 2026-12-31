@@ -26,19 +26,27 @@ function pmir_route_images(WP_REST_Request $request): WP_REST_Response|array
 }
 
 /** @return array{errors: array<mixed>, results: array<mixed>}|WP_Error */
-function pmir_images_input(mixed $body): array|WP_Error
+function pmir_images_input(WP_REST_Request $request): array|WP_Error
 {
-    $object = pmir_decode_json_body($body, __('Expected a LinkedIn batch images response with results', 'post-mirror'));
+    $message = __('Expected a LinkedIn batch images response with results', 'post-mirror');
+    $object = pmir_decode_json_body($request->get_body() ?? '', $message);
     if (is_wp_error($object)) {
         return $object;
     }
     if (!property_exists($object, 'results') || !($object->results instanceof stdClass)) {
-        return pmir_bad_request(__('Expected a LinkedIn batch images response with results', 'post-mirror'));
+        return pmir_bad_request($message);
     }
     if (!pmir_valid_optional_json_map($object, 'errors')) {
         return pmir_bad_request(__('Expected a LinkedIn image error map', 'post-mirror'));
     }
-    return ['errors' => pmir_optional_json_map($object, 'errors'), 'results' => pmir_json_values($object->results)];
+    $params = $request->get_json_params();
+    if (!is_array($params)) {
+        return pmir_bad_request($message);
+    }
+    return [
+        'errors' => pmir_json_map($params['errors'] ?? null),
+        'results' => pmir_json_map($params['results'] ?? null),
+    ];
 }
 
 function pmir_classify_image_result(string $urn, mixed $image, int $now): PmirImageAnswer
@@ -154,7 +162,7 @@ function pmir_collect_image_errors(array $errors, array $answered): array
 /** @return array{supplied_references: int, unavailable_images: int, rejected: list<array{id: string, reason: string}>}|WP_Error */
 function pmir_supply_images_request(WP_REST_Request $request): array|WP_Error
 {
-    $input = pmir_images_input($request->get_body());
+    $input = pmir_images_input($request);
     if (is_wp_error($input)) {
         return $input;
     }

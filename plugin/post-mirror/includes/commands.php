@@ -11,12 +11,12 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each command.
 
 /** Who asked for a post, or null when nobody did. */
-function pmir_request_source(mixed $urn): ?string
+function pmir_request_source(string $urn): ?string
 {
     global $wpdb;
     $source = pmir_db_var(
         "SELECT requested_by FROM {$wpdb->prefix}pmir_requests WHERE urn = %s",
-        [(string) $urn],
+        [$urn],
     );
     return $source === null ? null : (string) $source;
 }
@@ -27,9 +27,9 @@ function pmir_request_source(mixed $urn): ?string
  *
  * @return array{urn: string|null, error: string}
  */
-function pmir_parse_fetch_input(mixed $value): array
+function pmir_parse_fetch_input(string $value): array
 {
-    $value = trim((string) $value);
+    $value = trim($value);
     if ($value === '') {
         return ['urn' => null, 'error' => __('Enter a LinkedIn post URN or address.', 'post-mirror')];
     }
@@ -61,10 +61,9 @@ function pmir_parse_fetch_input(mixed $value): array
  *
  * @return array{ok: bool, message: string}
  */
-function pmir_fetch_post(mixed $urn): array
+function pmir_fetch_post(string $urn): array
 {
     global $wpdb;
-    $urn = (string) $urn;
     if (preg_match(PMIR_POST_URN, $urn) !== 1) {
         return ['ok' => false, 'message' => __('Not a LinkedIn post URN (expected urn:li:share or urn:li:ugcPost)', 'post-mirror')];
     }
@@ -96,7 +95,7 @@ function pmir_fetch_post(mixed $urn): array
 function pmir_fetch_job_result(stdClass $job, string $urn): array
 {
     $state = (string) $job->state;
-    if (in_array($state, ['pending', 'ready', 'processing'], true)) {
+    if ($state === 'pending') {
         return ['ok' => false, 'message' => sprintf(
             /* translators: 1: LinkedIn post URN, 2: queue state. */
             __('Cannot fetch %1$s: it is already queued (%2$s).', 'post-mirror'),
@@ -116,7 +115,7 @@ function pmir_fetch_job_result(stdClass $job, string $urn): array
         ];
     }
     if ($state === 'imported') {
-        return pmir_fetch_imported_result($urn, pmir_fetch_imported_post($urn, $job));
+        return pmir_fetch_imported_result($urn, pmir_fetch_imported_post($job));
     }
     return ['ok' => false, 'message' => sprintf(
         /* translators: 1: queue state, 2: LinkedIn post URN. */
@@ -129,54 +128,17 @@ function pmir_fetch_job_result(stdClass $job, string $urn): array
 /**
  * @return array{id: int, status: string, source: string}|null
  */
-function pmir_fetch_imported_post(string $urn, stdClass $job): ?array
+function pmir_fetch_imported_post(stdClass $job): ?array
 {
-    if ($job->wp_id !== null) {
-        $found = get_post((int) $job->wp_id);
-        if ($found === null) {
-            return null;
-        }
-        return [
-            'id' => (int) $found->ID,
-            'status' => (string) $found->post_status,
-            'source' => (string) get_post_meta($found->ID, '_linkedin_mirror_source', true),
-        ];
+    $found = get_post((int) $job->wp_id);
+    if ($found === null) {
+        return null;
     }
-    global $wpdb;
-    $ids = $wpdb->get_col($wpdb->prepare(
-        "SELECT p.ID FROM {$wpdb->posts} p
-         JOIN {$wpdb->postmeta} m ON m.post_id = p.ID
-           AND m.meta_key = '_linkedin_mirror_source' AND m.meta_value = %s
-         WHERE p.post_type = 'post' AND p.post_status <> 'auto-draft'
-         ORDER BY p.ID",
-        $urn,
-    ));
-    $matches = [];
-    foreach ($ids as $id) {
-        $found = get_post((int) $id);
-        if ($found !== null) {
-            $matches[] = [
-                'id' => (int) $found->ID,
-                'status' => (string) $found->post_status,
-                'source' => (string) get_post_meta($found->ID, '_linkedin_mirror_source', true),
-            ];
-        }
-    }
-    return pmir_first_non_trash_post($matches);
-}
-
-/**
- * @param list<array{id: int, status: string, source: string}> $matches
- * @return array{id: int, status: string, source: string}|null
- */
-function pmir_first_non_trash_post(array $matches): ?array
-{
-    foreach ($matches as $match) {
-        if ($match['status'] !== 'trash') {
-            return $match;
-        }
-    }
-    return $matches[0] ?? null;
+    return [
+        'id' => (int) $found->ID,
+        'status' => (string) $found->post_status,
+        'source' => (string) get_post_meta($found->ID, '_linkedin_mirror_source', true),
+    ];
 }
 
 /**
@@ -239,9 +201,7 @@ function pmir_reconcile(): array
     $known = pmir_reconcile_known_urns();
     $known_ids = pmir_reconcile_known_ids($jobs);
     $posts_by_id = pmir_reconcile_posts_by_id($jobs);
-    [$sources_by_urn, $source_ids] = pmir_reconcile_sources_by_urn($jobs);
-    $known_ids += $source_ids;
-    $classified = pmir_reconcile_jobs($jobs, $posts_by_id, $sources_by_urn);
+    $classified = pmir_reconcile_jobs($jobs, $posts_by_id);
     $unknown = pmir_reconcile_unknown_imports($known, $known_ids);
     return [
         'missing' => $classified['missing'],
@@ -276,9 +236,7 @@ function pmir_reconcile_known_ids(array $jobs): array
 {
     $known_ids = [];
     foreach ($jobs as $job) {
-        if ($job['wp_id'] !== null) {
-            $known_ids[(int) $job['wp_id']] = true;
-        }
+        $known_ids[(int) $job['wp_id']] = true;
     }
     return $known_ids;
 }
@@ -290,22 +248,22 @@ function pmir_reconcile_known_ids(array $jobs): array
 function pmir_reconcile_posts_by_id(array $jobs): array
 {
     $posts_by_id = [];
-    $with_ids = [];
+    $ids = [];
     foreach ($jobs as $job) {
-        if ($job['wp_id'] !== null) {
-            $with_ids[] = $job;
-        }
+        $ids[] = (int) $job['wp_id'];
     }
-    foreach (array_chunk($with_ids, 100) as $batch) {
-        foreach ($batch as $job) {
-            $post = get_post((int) $job['wp_id']);
-            if ($post !== null) {
-                $posts_by_id[(int) $post->ID] = [
-                    'id' => (int) $post->ID,
-                    'status' => (string) $post->post_status,
-                    'source' => (string) get_post_meta($post->ID, '_linkedin_mirror_source', true),
-                ];
-            }
+    $ids = array_values(array_unique(array_filter($ids, static fn(int $id): bool => $id > 0)));
+    if ($ids !== []) {
+        _prime_post_caches($ids, false, true);
+    }
+    foreach ($ids as $id) {
+        $post = get_post($id);
+        if ($post !== null) {
+            $posts_by_id[(int) $post->ID] = [
+                'id' => (int) $post->ID,
+                'status' => (string) $post->post_status,
+                'source' => (string) get_post_meta($post->ID, '_linkedin_mirror_source', true),
+            ];
         }
     }
     return $posts_by_id;
@@ -313,82 +271,27 @@ function pmir_reconcile_posts_by_id(array $jobs): array
 
 /**
  * @param array<int, array<string, mixed>> $jobs
- * @return array{0: array<string, list<array{urn: string, id: int, status: string, source: string}>>, 1: array<int, true>}
- */
-function pmir_reconcile_sources_by_urn(array $jobs): array
-{
-    global $wpdb;
-    $sources_by_urn = [];
-    $known_ids = [];
-    $without_ids = [];
-    foreach ($jobs as $job) {
-        if ($job['wp_id'] === null) {
-            $without_ids[] = $job;
-        }
-    }
-    foreach (array_chunk($without_ids, 100) as $batch) {
-        foreach ($batch as $job) {
-            $urn = (string) $job['urn'];
-            $rows = $wpdb->get_results($wpdb->prepare(
-                "SELECT p.ID, p.post_status FROM {$wpdb->posts} p
-                 JOIN {$wpdb->postmeta} m ON m.post_id = p.ID
-                   AND m.meta_key = '_linkedin_mirror_source' AND m.meta_value = %s
-                 WHERE p.post_type = 'post' AND p.post_status <> 'auto-draft'
-                 ORDER BY p.ID",
-                $urn,
-            ));
-            foreach ($rows as $row) {
-                $found = [
-                    'urn' => $urn,
-                    'id' => (int) $row->ID,
-                    'status' => (string) $row->post_status,
-                    'source' => $urn,
-                ];
-                $sources_by_urn[$urn][] = $found;
-                $known_ids[(int) $row->ID] = true;
-            }
-        }
-    }
-    return [$sources_by_urn, $known_ids];
-}
-
-/**
- * @param array<int, array<string, mixed>> $jobs
  * @param array<int, array{id: int, status: string, source: string}> $posts_by_id
- * @param array<string, list<array{urn: string, id: int, status: string, source: string}>> $sources_by_urn
- * @return array{missing: list<array{urn: string, wp_id: int|null}>, in_trash: list<array{urn: string, wp_id: int}>, reassigned: list<array{urn: string, wp_id: int, wordpress_source: string}>}
+ * @return array{missing: list<array{urn: string, wp_id: int}>, in_trash: list<array{urn: string, wp_id: int}>, reassigned: list<array{urn: string, wp_id: int, wordpress_source: string}>}
  */
-function pmir_reconcile_jobs(array $jobs, array $posts_by_id, array $sources_by_urn): array
+function pmir_reconcile_jobs(array $jobs, array $posts_by_id): array
 {
     $missing = [];
     $in_trash = [];
     $reassigned = [];
     foreach ($jobs as $job) {
         $urn = (string) $job['urn'];
-        $wp_id = $job['wp_id'] === null ? null : (int) $job['wp_id'];
-        $post = pmir_reconcile_find_post($wp_id, $urn, $posts_by_id, $sources_by_urn);
+        $wp_id = (int) $job['wp_id'];
+        $post = $posts_by_id[$wp_id] ?? null;
         if ($post === null) {
             $missing[] = ['urn' => $urn, 'wp_id' => $wp_id];
         } elseif ($post['status'] === 'trash') {
-            $in_trash[] = ['urn' => $urn, 'wp_id' => (int) $post['id']];
+            $in_trash[] = ['urn' => $urn, 'wp_id' => $wp_id];
         } elseif ($post['source'] !== '' && $post['source'] !== $urn) {
-            $reassigned[] = ['urn' => $urn, 'wp_id' => (int) $post['id'], 'wordpress_source' => $post['source']];
+            $reassigned[] = ['urn' => $urn, 'wp_id' => $wp_id, 'wordpress_source' => $post['source']];
         }
     }
     return ['missing' => $missing, 'in_trash' => $in_trash, 'reassigned' => $reassigned];
-}
-
-/**
- * @param array<int, array{id: int, status: string, source: string}> $posts_by_id
- * @param array<string, list<array{urn: string, id: int, status: string, source: string}>> $sources_by_urn
- * @return array{id: int, status: string, source: string}|null
- */
-function pmir_reconcile_find_post(?int $wp_id, string $urn, array $posts_by_id, array $sources_by_urn): ?array
-{
-    if ($wp_id !== null) {
-        return $posts_by_id[$wp_id] ?? null;
-    }
-    return pmir_first_non_trash_post($sources_by_urn[$urn] ?? []);
 }
 
 /**
@@ -433,7 +336,7 @@ function pmir_reconcile_unknown_imports(array $known, array $known_ids): array
 /**
  * Count every post seen and group the reasons for skipped and rejected ones.
  *
- * @return array{total: int, imported: int, failed: int, blocked: int, pending: int, processing: int, rejected: int, skipped: int, reasons: list<array{outcome: string, reason: string, count: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>}
+ * @return array{total: int, imported: int, failed: int, blocked: int, pending: int, rejected: int, skipped: int}
  */
 function pmir_report(): array
 {
@@ -452,44 +355,13 @@ function pmir_report(): array
     ) as $row) {
         $outcomes[(string) $row->outcome] = (int) $row->n;
     }
-    $reasons = [];
-    foreach ($wpdb->get_results(
-        "SELECT outcome, reason, COUNT(*) AS count FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs)
-         GROUP BY outcome, reason ORDER BY outcome, count DESC, reason",
-    ) as $row) {
-        $reasons[] = [
-            'outcome' => (string) $row->outcome,
-            'reason' => (string) $row->reason,
-            'count' => (int) $row->count,
-        ];
-    }
-    $skipped_reshares = [];
-    foreach ($wpdb->get_results($wpdb->prepare(
-        "SELECT urn, reason, first_seen, last_seen FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE outcome = 'skipped' AND reason IN (%s, %s)
-           AND urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs)
-         ORDER BY last_seen DESC, urn",
-        PMIR_SHORT_RESHARE_REASON,
-        PMIR_LEGACY_RESHARE_REASON,
-    )) as $row) {
-        $skipped_reshares[] = [
-            'urn' => (string) $row->urn,
-            'reason' => (string) $row->reason,
-            'first_seen' => pmir_iso_time($row->first_seen),
-            'last_seen' => pmir_iso_time($row->last_seen),
-        ];
-    }
     return [
         'total' => $total,
         'imported' => $jobs['imported'] ?? 0,
         'failed' => $jobs['failed'] ?? 0,
         'blocked' => $jobs['blocked'] ?? 0,
-        'pending' => ($jobs['pending'] ?? 0) + ($jobs['ready'] ?? 0),
-        'processing' => $jobs['processing'] ?? 0,
+        'pending' => $jobs['pending'] ?? 0,
         'rejected' => $outcomes['rejected'] ?? 0,
         'skipped' => $outcomes['skipped'] ?? 0,
-        'reasons' => $reasons,
-        'skipped_reshares' => $skipped_reshares,
     ];
 }

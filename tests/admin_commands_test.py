@@ -1,5 +1,6 @@
 """Exercise the fetch, reconcile, report, retry-all and bulk commands through wp-admin."""
 
+import base64
 import html as html_lib
 import http.cookiejar
 import json
@@ -191,16 +192,15 @@ $images = pmir_table('images');
 $seen = pmir_table('seen_posts');
 $requests = pmir_table('requests');
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:772000001', 'published_ms' => 1, 'state' => 'failed',
-    'attempts' => 3, 'error' => 'Special failure for search', 'retry_at' => 60, 'links_ready' => 1]);
+    'attempts' => 3, 'error' => 'Special failure for search', 'retry_at' => 60]);
 $wpdb->insert($images, ['post_urn' => 'urn:li:share:772000001', 'position' => 1,
     'urn' => 'urn:li:image:7721', 'unavailable' => 2]);
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:772000002', 'published_ms' => 2, 'state' => 'blocked',
-    'attempts' => 2, 'error' => 'blocked on an image', 'retry_at' => 60, 'links_ready' => 1]);
+    'attempts' => 2, 'error' => 'blocked on an image', 'retry_at' => 60]);
 $wpdb->insert($images, ['post_urn' => 'urn:li:share:772000002', 'position' => 1,
     'urn' => 'urn:li:image:7722', 'unavailable' => 3]);
 foreach ([
     ['urn:li:share:772000003', 'skipped', PMIR_SHORT_RESHARE_REASON],
-    ['urn:li:share:772000004', 'skipped', PMIR_LEGACY_RESHARE_REASON],
     ['urn:li:share:772000013', 'skipped', PMIR_SHORT_RESHARE_REASON],
     ['urn:li:share:772000005', 'skipped', 'other skipped reason'],
     ['urn:li:share:772000006', 'rejected', 'not an organisation post'],
@@ -210,13 +210,13 @@ foreach ([
         'first_seen' => 1700000000, 'last_seen' => 1700000100, 'seen' => 2]);
 }
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:772000008', 'published_ms' => 8, 'state' => 'imported',
-    'wp_id' => 99999999, 'links_ready' => 1]);
+    'wp_id' => 99999999]);
 $trashed = pmir_admin_test_post('urn:li:share:772000009', 'trash');
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:772000009', 'published_ms' => 9, 'state' => 'imported',
-    'wp_id' => $trashed, 'links_ready' => 1]);
+    'wp_id' => $trashed]);
 $reassigned = pmir_admin_test_post('urn:li:share:772000011', 'publish');
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:772000010', 'published_ms' => 10, 'state' => 'imported',
-    'wp_id' => $reassigned, 'links_ready' => 1]);
+    'wp_id' => $reassigned]);
 pmir_admin_test_post('urn:li:share:772000012', 'publish', true);
 $wpdb->insert($requests, ['urn' => 'urn:li:share:772000014', 'requested_at' => 1700000200,
     'requested_by' => 'person']);
@@ -239,14 +239,14 @@ $ids = $wpdb->get_col("SELECT ID FROM {$wpdb->posts} WHERE post_title LIKE 'Post
 foreach ($ids as $id) {
     wp_delete_post((int) $id, true);
 }
-$saved = json_decode(__SAVED__, true);
+$saved = json_decode(base64_decode('__SAVED__'), true);
 foreach ($saved as $table => $rows) {
     $name = pmir_table($table);
     foreach ($rows as $row) {
         $wpdb->insert($name, $row);
     }
 }
-$options = json_decode(__OPTIONS__, true);
+$options = json_decode(base64_decode('__OPTIONS__'), true);
 foreach ($options as $name => $value) {
     if ($value === null) {
         delete_option($name);
@@ -255,8 +255,8 @@ foreach ($options as $name => $value) {
     }
 }
 echo json_encode(['ok' => true]);
-""".replace("__SAVED__", json.dumps(json.dumps(saved_tables))).replace(
-            "__OPTIONS__", json.dumps(json.dumps(saved_options))
+""".replace("__SAVED__", base64.b64encode(json.dumps(saved_tables).encode()).decode()).replace(
+            "__OPTIONS__", base64.b64encode(json.dumps(saved_options).encode()).decode()
         )
     )
 
@@ -348,7 +348,7 @@ echo json_encode(['ok' => true]);
         assert_no_nested_forms(lists_page, "lists page")
         assert lists_page.count('class="wp-list-table') == 1, "one list table per page"
         assert 'Failed and blocked <span class="count">(2)</span>' in lists_page
-        assert 'Skipped <span class="count">(4)</span>' in lists_page
+        assert 'Skipped <span class="count">(3)</span>' in lists_page
         assert 'Rejected <span class="count">(2)</span>' in lists_page
         assert 'Requested <span class="count">(2)</span>' in lists_page
         assert 'type="search"' in lists_page and 'name="s"' in lists_page
@@ -361,7 +361,7 @@ echo json_encode(['ok' => true]);
         skipped_page = opener.open(lists_url + "&view=skipped", timeout=20).read().decode()
         assert_no_nested_forms(skipped_page, "skipped list")
         assert skipped_page.count('class="wp-list-table') == 1
-        assert urn(3) in skipped_page and urn(4) in skipped_page and urn(13) in skipped_page
+        assert urn(3) in skipped_page and urn(13) in skipped_page
         assert urn(5) in skipped_page
         assert link_for(skipped_page, "pmir_fetch_urn", urn(3))
 
@@ -548,7 +548,7 @@ echo json_encode(['ok' => true]);
         reshares_page = opener.open(report_url + "&view=skipped_reshares", timeout=20).read().decode()
         assert_no_nested_forms(reshares_page, "report skipped reshares")
         assert reshares_page.count('class="wp-list-table') == 1
-        assert urn(3) in reshares_page and urn(4) in reshares_page and urn(13) in reshares_page
+        assert urn(3) in reshares_page and urn(13) in reshares_page
         report_nonce = bulk_nonce_for(reshares_page, "skipped")
         response = (
             post(
@@ -605,7 +605,7 @@ foreach ([
     ['urn:li:share:772000021', 'blocked', 2, 'bulk blocked two'],
 ] as [$u, $state, $attempts, $error]) {
     $wpdb->insert(pmir_table('jobs'), ['urn' => $u, 'published_ms' => 20, 'state' => $state,
-        'attempts' => $attempts, 'error' => $error, 'retry_at' => 60, 'links_ready' => 1]);
+        'attempts' => $attempts, 'error' => $error, 'retry_at' => 60]);
     $wpdb->insert(pmir_table('images'), ['post_urn' => $u, 'position' => 1,
         'urn' => 'urn:li:image:' . substr(md5($u), 0, 8), 'unavailable' => 2]);
 }
@@ -687,7 +687,7 @@ for ($i = 40; $i <= 64; $i++) {
 }
 $wpdb->insert(pmir_table('jobs'), [
     'urn' => 'urn:li:share:772000065', 'published_ms' => 65, 'state' => 'failed',
-    'attempts' => 1, 'error' => 'lone failure', 'retry_at' => 60, 'links_ready' => 1,
+    'attempts' => 1, 'error' => 'lone failure', 'retry_at' => 60,
 ]);
 echo json_encode(['ok' => true]);
 """

@@ -27,6 +27,9 @@ global $wpdb;
 add_filter('pmir_inline_work', '__return_false');
 $jobs = pmir_table('jobs');
 $links = pmir_table('links');
+$pending_links = static fn(string $post_urn): int => (int) $wpdb->get_var(
+    $wpdb->prepare("SELECT COUNT(*) FROM $links WHERE post_urn = %s AND resolved = 0", $post_urn),
+);
 $urn_wait = 'urn:li:share:6201';
 $urn_killed = 'urn:li:share:6202';
 
@@ -36,6 +39,10 @@ function pmir_budget_cleanup($urns)
     foreach ($urns as $urn) {
         $wpdb->delete(pmir_table('links'), ['post_urn' => $urn]);
         $wpdb->delete(pmir_table('jobs'), ['urn' => $urn]);
+        $existing = pmir_find_post($urn, pmir_post_slug($urn))['id'];
+        if ($existing) {
+            wp_delete_post($existing, true);
+        }
     }
 }
 
@@ -103,7 +110,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_wait));
     pmir_check_same([$rows[1]->destination, $rows[1]->label, (int) $rows[1]->resolved], ['https://lnkd.in/beta', 'https://lnkd.in/beta', 1], 'second short link stays as written without lookups');
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
-    pmir_check_same((int) $job->links_ready, 1, 'both links finish without lookups');
+    pmir_check_same($pending_links($urn_wait), 0, 'both links finish without lookups');
     pmir_check((int) $job->links_spent_ms < 1000, 'no lookup time is charged without lookups');
     pmir_check_same(get_option('pmir_test_http_log', []), [], 'no requests are made without lookups');
 
@@ -114,7 +121,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     $job = pmir_budget_prepare($urn_killed, $commentary);
     update_option('pmir_test_http_log', [], false);
     $steps = 0;
-    while ((int) $job->links_ready === 0 && $steps < 8) {
+    while ($pending_links($urn_killed) > 0 && $steps < 8) {
         $now_ms = (int) round(microtime(true) * 1000);
         $wpdb->update($jobs, ['links_started_ms' => $now_ms - 60000], ['urn' => $urn_killed]);
         $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_killed));
@@ -126,7 +133,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
             pmir_check((int) $job->links_spent_ms >= 5000, 'a killed lookup charges the lookup timeout');
         }
     }
-    pmir_check_same((int) $job->links_ready, 1, 'the link stage ends once killed lookups exhaust the budget');
+    pmir_check_same($pending_links($urn_killed), 0, 'the link stage ends once killed lookups exhaust the budget');
     pmir_check((int) $job->links_spent_ms >= 30000, 'killed lookups consume the post link budget');
     $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_killed));
     pmir_check_same(array_map(fn($row) => $row->destination, $rows), [
@@ -156,7 +163,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     pmir_check_same($rows[1]->label, 'Beta page', 'the second link still gets its page title');
     pmir_check_same((int) $rows[1]->resolved, 1, 'the second link is resolved after the wait');
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_wait));
-    pmir_check_same((int) $job->links_ready, 1, 'both links finish after the wait');
+    pmir_check_same($pending_links($urn_wait), 0, 'both links finish after the wait');
     pmir_check((int) $job->links_spent_ms < 10000, 'only lookup time is charged to the budget');
 
     // A killed lookup still counts, and repeated kills cannot keep a post forever.
@@ -167,7 +174,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     $job = pmir_budget_prepare($urn_killed, $commentary);
     update_option('pmir_test_http_log', [], false);
     $steps = 0;
-    while ((int) $job->links_ready === 0 && $steps < 8) {
+    while ($pending_links($urn_killed) > 0 && $steps < 8) {
         $now_ms = (int) round(microtime(true) * 1000);
         // As if a previous process set the marker and was killed 60 seconds ago.
         $wpdb->update($jobs, ['links_started_ms' => $now_ms - 60000], ['urn' => $urn_killed]);
@@ -180,7 +187,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
             pmir_check((int) $job->links_spent_ms >= 5000, 'a killed lookup charges the lookup timeout');
         }
     }
-    pmir_check_same((int) $job->links_ready, 1, 'the link stage ends once killed lookups exhaust the budget');
+    pmir_check_same($pending_links($urn_killed), 0, 'the link stage ends once killed lookups exhaust the budget');
     pmir_check((int) $job->links_spent_ms >= 30000, 'killed lookups consume the post link budget');
     $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn_killed));
     $log = get_option('pmir_test_http_log', []);

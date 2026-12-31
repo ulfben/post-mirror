@@ -12,7 +12,6 @@ if (!defined('ABSPATH')) {
 
 const PMIR_RESHARE_MIN_CHARS = 200;
 const PMIR_SHORT_RESHARE_REASON = 'reshare with under 200 characters of its own text';
-const PMIR_LEGACY_RESHARE_REASON = 'post became a reshare';
 
 /** A stored job that can never succeed on retry. */
 class PmirPermanentImportException extends RuntimeException {}

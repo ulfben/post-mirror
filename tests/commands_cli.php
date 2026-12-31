@@ -68,7 +68,6 @@ function pmir_test_insert_job($urn, $state, $fields = [])
         'error' => null,
         'attempts' => 0,
         'retry_at' => 0,
-        'links_ready' => 1,
         'last_progress' => time(),
     ], $fields);
     $wpdb->insert(pmir_table('jobs'), $row);
@@ -210,14 +209,12 @@ pmir_check_same(pmir_request_source($auto_fetch_urn), 'person', 'fetching an aut
 $promoted_again = pmir_fetch_post($auto_fetch_urn);
 pmir_check(strpos($promoted_again['message'], 'already requested') !== false, 'a fetched person request stays requested');
 
-foreach (['pending', 'ready', 'processing'] as $state) {
-    $urn = pmir_test_urn(11 + array_search($state, ['pending', 'ready', 'processing'], true));
-    pmir_test_insert_job($urn, $state);
-    $result = pmir_fetch_post($urn);
-    pmir_check(!$result['ok'], "fetch refuses a $state job");
-    pmir_check(strpos($result['message'], 'already queued') !== false && strpos($result['message'], $state) !== false, "the $state refusal names the state");
-    pmir_check(!pmir_test_is_requested($urn), "a $state refusal does not request the post");
-}
+$pending_urn = pmir_test_urn(11);
+pmir_test_insert_job($pending_urn, 'pending');
+$result = pmir_fetch_post($pending_urn);
+pmir_check(!$result['ok'], 'fetch refuses a pending job');
+pmir_check(strpos($result['message'], 'already queued') !== false && strpos($result['message'], 'pending') !== false, 'the pending refusal names the state');
+pmir_check(!pmir_test_is_requested($pending_urn), 'a pending refusal does not request the post');
 foreach (['failed', 'blocked'] as $state) {
     $urn = pmir_test_urn(20 + array_search($state, ['failed', 'blocked'], true));
     pmir_test_insert_job($urn, $state, ['attempts' => 5, 'error' => 'boom']);
@@ -253,26 +250,6 @@ pmir_test_insert_job($reassigned_urn, 'imported', ['wp_id' => $reassigned_id]);
 $result = pmir_fetch_post($reassigned_urn);
 pmir_check($result['ok'] && strpos($result['message'], 'another LinkedIn post') !== false && pmir_test_is_requested($reassigned_urn), 'a reassigned imported post is requested again');
 
-// A damaged queue row without a WordPress ID falls back to source metadata.
-$no_id_urn = pmir_test_urn(36);
-$no_id_post = pmir_test_post($no_id_urn);
-pmir_test_insert_job($no_id_urn, 'imported', ['wp_id' => null]);
-$result = pmir_fetch_post($no_id_urn);
-pmir_check(!$result['ok'] && strpos($result['message'], (string) $no_id_post) !== false, 'a job without a WordPress ID finds its post by source metadata');
-pmir_check(!pmir_test_is_requested($no_id_urn), 'the metadata match is not requested');
-
-$no_id_trash_urn = pmir_test_urn(37);
-$no_id_trash_id = pmir_test_post($no_id_trash_urn, 'trash');
-pmir_test_insert_job($no_id_trash_urn, 'imported', ['wp_id' => null]);
-$result = pmir_fetch_post($no_id_trash_urn);
-pmir_check($result['ok'] && strpos($result['message'], 'trash') !== false && pmir_test_is_requested($no_id_trash_urn), 'a job without an ID and only a trashed match is requested again');
-pmir_check($no_id_trash_id > 0, 'trashed match exists');
-
-$no_id_gone_urn = pmir_test_urn(38);
-pmir_test_insert_job($no_id_gone_urn, 'imported', ['wp_id' => null]);
-$result = pmir_fetch_post($no_id_gone_urn);
-pmir_check($result['ok'] && strpos($result['message'], 'gone') !== false && pmir_test_is_requested($no_id_gone_urn), 'a job without an ID and no match is requested again');
-
 $weird_urn = pmir_test_urn(39);
 pmir_test_insert_job($weird_urn, 'nonsense');
 $result = pmir_fetch_post($weird_urn);
@@ -290,9 +267,6 @@ pmir_test_insert_job($rec_trash_urn, 'imported', ['wp_id' => $rec_trash_id]);
 $rec_reassigned_urn = pmir_test_urn(53);
 $rec_reassigned_id = pmir_test_post($rec_reassigned_urn, 'publish', ['_linkedin_mirror_source' => pmir_test_urn(54)]);
 pmir_test_insert_job($rec_reassigned_urn, 'imported', ['wp_id' => $rec_reassigned_id]);
-$rec_no_id_urn = pmir_test_urn(55);
-$rec_no_id_post = pmir_test_post($rec_no_id_urn, 'pending');
-pmir_test_insert_job($rec_no_id_urn, 'imported', ['wp_id' => null]);
 $rec_unknown_urn = pmir_test_urn(56);
 $rec_unknown_id = pmir_test_post($rec_unknown_urn, 'publish', [
     '_linkedin_mirror_source' => $rec_unknown_urn,
@@ -321,7 +295,6 @@ pmir_check(in_array($rec_trash_urn, $trash_urns, true), 'reconcile lists a trash
 pmir_check(in_array($rec_reassigned_urn, $reassigned_urns, true), 'reconcile lists a reassigned post');
 pmir_check(in_array($rec_unknown_urn, $unknown_urns, true), 'reconcile lists an unknown finished import');
 pmir_check(!in_array($rec_ok_urn, $missing_urns, true), 'a healthy imported post is not missing');
-pmir_check(!in_array($rec_no_id_urn, $missing_urns, true), 'a post found by source metadata is not missing');
 pmir_check(!in_array($rec_incomplete_urn, $unknown_urns, true), 'an unfinished import is not an unknown finished import');
 pmir_check(!in_array($rec_trash_unknown_urn, $unknown_urns, true), 'a trashed finished import is not listed');
 $reassigned_entry = null;
@@ -353,16 +326,13 @@ pmir_test_insert_job('urn:li:share:' . ($rep_base + 2), 'imported', ['wp_id' => 
 pmir_test_insert_job('urn:li:share:' . ($rep_base + 3), 'failed', ['error' => 'x']);
 pmir_test_insert_job('urn:li:share:' . ($rep_base + 4), 'blocked', ['error' => 'y']);
 pmir_test_insert_job('urn:li:share:' . ($rep_base + 5), 'pending');
-pmir_test_insert_job('urn:li:share:' . ($rep_base + 6), 'ready');
-pmir_test_insert_job('urn:li:share:' . ($rep_base + 7), 'processing');
 $rep_seen = [
     // Rejected, not in jobs.
     ['urn:li:share:' . ($rep_base + 11), 'rejected', 'not an organisation post', 1700000000, 1700000100, 2],
     ['urn:li:share:' . ($rep_base + 12), 'rejected', 'not an organisation post', 1700000000, 1700000200, 1],
     ['urn:li:share:' . ($rep_base + 13), 'rejected', 'visibility is LOGGED_IN', 1700000000, 1700000300, 1],
-    // Skipped reshares (short and legacy) plus another skipped reason.
+    // Skipped reshares plus another skipped reason.
     ['urn:li:share:' . ($rep_base + 21), 'skipped', PMIR_SHORT_RESHARE_REASON, 1700000000, 1700000500, 3],
-    ['urn:li:share:' . ($rep_base + 22), 'skipped', PMIR_LEGACY_RESHARE_REASON, 1700000000, 1700000700, 1],
     ['urn:li:share:' . ($rep_base + 23), 'skipped', 'some other reason', 1700000000, 1700000800, 1],
     // A seen row whose URN is also a job is counted by the job alone.
     ['urn:li:share:' . ($rep_base + 5), 'skipped', PMIR_SHORT_RESHARE_REASON, 1700000000, 1700000900, 1],
@@ -374,41 +344,43 @@ foreach ($rep_seen as [$urn, $outcome, $reason, $first, $last, $count]) {
     ]);
     $GLOBALS['pmir_test_urns'][$urn] = true;
 }
-for ($i = 1; $i <= 7; $i++) {
+for ($i = 1; $i <= 5; $i++) {
     $GLOBALS['pmir_test_urns']['urn:li:share:' . ($rep_base + $i)] = true;
 }
 $report = pmir_report();
-pmir_check_same($report['total'], 13, 'report counts every distinct seen post');
+pmir_check_same($report['total'], 10, 'report counts every distinct seen post');
 pmir_check_same($report['imported'], 2, 'report counts imported posts');
 pmir_check_same($report['failed'], 1, 'report counts failed posts');
 pmir_check_same($report['blocked'], 1, 'report counts blocked posts');
-pmir_check_same($report['pending'], 2, 'report combines pending and ready');
-pmir_check_same($report['processing'], 1, 'report counts processing posts');
+pmir_check_same($report['pending'], 1, 'report counts pending posts');
 pmir_check_same($report['rejected'], 3, 'report counts rejected posts not in jobs');
-pmir_check_same($report['skipped'], 3, 'report counts skipped posts not in jobs');
+pmir_check_same($report['skipped'], 2, 'report counts skipped posts not in jobs');
 $reasons = [];
-foreach ($report['reasons'] as $row) {
-    $reasons[$row['outcome'] . '|' . $row['reason']] = $row['count'];
+pmir_require_list_tables();
+$_REQUEST = [];
+$rejected_reasons = new Pmir_Reasons_Table('rejected');
+$rejected_reasons->prepare_items();
+foreach ($rejected_reasons->items as $row) {
+    $reasons[$row->reason] = (int) $row->count;
 }
-pmir_check_same($reasons['rejected|not an organisation post'], 2, 'report groups rejected reasons');
-pmir_check_same($reasons['rejected|visibility is LOGGED_IN'], 1, 'report keeps distinct rejected reasons');
+pmir_check_same($reasons['not an organisation post'], 2, 'the reasons table groups rejected reasons');
+pmir_check_same($reasons['visibility is LOGGED_IN'], 1, 'the reasons table keeps distinct rejected reasons');
 pmir_check_same(
     array_keys($reasons)[0],
-    'rejected|not an organisation post',
-    'report orders reasons by outcome and then count descending',
+    'not an organisation post',
+    'the reasons table orders reasons by count descending',
 );
-pmir_check_same(count($report['skipped_reshares']), 2, 'report lists only skipped reshares not in jobs');
+$skipped_reshares = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
+$skipped_reshares->prepare_items();
+pmir_check_same(count($skipped_reshares->items), 1, 'the skipped reshare table lists only skipped reshares not in jobs');
 pmir_check_same(
-    array_column($report['skipped_reshares'], 'urn'),
-    [
-        'urn:li:share:' . ($rep_base + 22),
-        'urn:li:share:' . ($rep_base + 21),
-    ],
+    array_map(static fn($row): string => (string) $row->urn, $skipped_reshares->items),
+    ['urn:li:share:' . ($rep_base + 21)],
     'skipped reshares are newest first',
 );
-pmir_check_same($report['skipped_reshares'][0]['first_seen'], gmdate('c', 1700000000), 'skipped reshares keep their first seen time');
-pmir_check_same($report['skipped_reshares'][0]['last_seen'], gmdate('c', 1700000700), 'skipped reshares keep their last seen time');
-pmir_check_same($report['skipped_reshares'][0]['reason'], PMIR_LEGACY_RESHARE_REASON, 'skipped reshares keep their reason');
+pmir_check_same((int) $skipped_reshares->items[0]->first_seen, 1700000000, 'skipped reshares keep their first seen time');
+pmir_check_same((int) $skipped_reshares->items[0]->last_seen, 1700000500, 'skipped reshares keep their last seen time');
+pmir_check_same((string) $skipped_reshares->items[0]->reason, PMIR_SHORT_RESHARE_REASON, 'skipped reshares keep their reason');
 
 // Retry all: failed and blocked reset, images cleared and a worker can continue.
 pmir_test_clear_tables();
@@ -500,14 +472,14 @@ foreach (['skipped' => 'skipped', 'rejected' => 'rejected'] as $outcome => $reas
     }
 }
 $_REQUEST = ['paged' => 1, 'orderby' => 'seen', 'order' => 'desc'];
-$skipped_table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON, PMIR_LEGACY_RESHARE_REASON]);
+$skipped_table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
 $skipped_table->prepare_items();
 pmir_check_same($skipped_table->get_pagination_arg('total_items'), 25, 'the skipped reshare table lists skipped reshares');
 pmir_check_same(count($skipped_table->items), 20, 'the skipped table pages at 20 rows');
 pmir_check_same((int) $skipped_table->items[0]->seen, 25, 'the skipped table sorts by seen descending');
 pmir_check(array_key_exists('fetch', $skipped_table->get_bulk_actions()), 'the skipped table has a bulk fetch action');
 $_REQUEST = ['s' => ($list_base + 125)];
-$skipped_search = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON, PMIR_LEGACY_RESHARE_REASON]);
+$skipped_search = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
 $skipped_search->prepare_items();
 pmir_check_same($skipped_search->get_pagination_arg('total_items'), 1, 'the skipped table searches URN and reason');
 ob_start();
@@ -728,7 +700,7 @@ wp_delete_term((int) $tag['term_id'], 'post_tag');
 
 update_option('pmir_token_hash', '', false);
 pmir_check_same(pmir_test_health_status('pmir_site_health_token')['status'], 'critical', 'token is critical when unset');
-update_option('pmir_token_hash', hash('sha256', 'test-token-value'), false);
+update_option('pmir_token_hash', wp_fast_hash('test-token-value'), false);
 pmir_check_same(pmir_test_health_status('pmir_site_health_token')['status'], 'good', 'token is good when set');
 
 pmir_check_same(pmir_test_health_status('pmir_site_health_uploads')['status'], 'good', 'uploads are good when writable');
@@ -839,7 +811,8 @@ pmir_check_same(pmir_test_health_status('pmir_site_health_last_contact')['status
 update_option('pmir_last_make_contact', 1700000000, false);
 
 $secret_token = 'super-secret-make-token-value';
-update_option('pmir_token_hash', hash('sha256', $secret_token), false);
+$secret_hash = wp_fast_hash($secret_token);
+update_option('pmir_token_hash', $secret_hash, false);
 update_option('pmir_organization', 'urn:li:organization:880001', false);
 update_option('pmir_author', 1, false);
 update_option('pmir_last_asked', 1700000000, false);
@@ -870,6 +843,27 @@ $images_request->set_body('{}');
 pmir_rest_pre_dispatch(null, null, $images_request);
 pmir_check(is_int(get_option('pmir_last_make_contact', null)) || ctype_digit((string) get_option('pmir_last_make_contact', '')), 'an authorised images request records Make contact');
 
+// WordPress matches routes case-insensitively, so the Make checks apply to any case.
+delete_option('pmir_last_make_contact');
+$upper_contact = new WP_REST_Request('POST', '/post-mirror/v1/PREPARE');
+$upper_contact->set_header('content-type', 'application/json');
+$upper_contact->set_header('authorization', 'Bearer ' . $secret_token);
+$upper_contact->set_body('{}');
+pmir_rest_pre_dispatch(null, null, $upper_contact);
+pmir_check(get_option('pmir_last_make_contact', null) !== null, 'an uppercase make route records Make contact');
+$upper_type = new WP_REST_Request('POST', '/post-mirror/v1/PREPARE');
+$upper_type->set_header('content-type', 'text/plain');
+$upper_type->set_header('authorization', 'Bearer ' . $secret_token);
+$upper_type->set_body('{}');
+$upper_type_response = pmir_rest_pre_dispatch(null, null, $upper_type);
+pmir_check($upper_type_response instanceof WP_REST_Response && $upper_type_response->get_status() === 415, 'an uppercase make route still checks the content type');
+$upper_size = new WP_REST_Request('POST', '/post-mirror/v1/IMAGES');
+$upper_size->set_header('content-type', 'application/json');
+$upper_size->set_header('authorization', 'Bearer ' . $secret_token);
+$upper_size->set_body(str_repeat(' ', 4 * 1024 * 1024 + 1));
+$upper_size_response = pmir_rest_pre_dispatch(null, null, $upper_size);
+pmir_check($upper_size_response instanceof WP_REST_Response && $upper_size_response->get_status() === 413, 'an uppercase make route still checks the size limit');
+
 update_option('pmir_last_make_contact', 1700000000, false);
 update_option('pmir_last_run', ['at' => 1700000000, 'steps' => 2, 'seconds' => 0.3], false);
 $debug = pmir_debug_information([])['post-mirror'] ?? null;
@@ -880,7 +874,7 @@ foreach (['organisation', 'author', 'category', 'tag', 'token', 'uploads', 'sche
 pmir_check_same($debug['fields']['organisation']['value'], 'urn:li:organization:880001', 'debug information shows the organisation');
 pmir_check_same($debug['fields']['token']['value'], 'Set', 'debug information says the token is set');
 pmir_check(strpos((string) wp_json_encode($debug), $secret_token) === false, 'debug information never contains the token');
-pmir_check(strpos((string) wp_json_encode($debug), hash('sha256', $secret_token)) === false, 'debug information never contains the token hash');
+pmir_check(strpos((string) wp_json_encode($debug), $secret_hash) === false, 'debug information never contains the token hash');
 pmir_check(strpos((string) wp_json_encode($debug), '1700000000') === false, 'debug information formats timestamps instead of raw values');
 pmir_check_same($debug['fields']['last_make']['value'], pmir_admin_time(1700000000), 'debug information uses the last Make contact, not a worker kick');
 update_option('pmir_last_run', null, false);

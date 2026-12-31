@@ -146,7 +146,7 @@ function pmir_dbt_snapshot(array $urns): array
     global $wpdb;
     $in = "'" . implode("','", array_map('esc_sql', $urns)) . "'";
     return [
-        'jobs' => $wpdb->get_results("SELECT urn, state, attempts, error, links_ready, ready_at FROM " . pmir_table('jobs') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
+        'jobs' => $wpdb->get_results("SELECT urn, state, attempts, error FROM " . pmir_table('jobs') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
         'images' => $wpdb->get_results("SELECT post_urn, position, urn, url, expires, attachment_id, unavailable FROM " . pmir_table('images') . " WHERE post_urn IN ($in) ORDER BY post_urn, position", ARRAY_A),
         'links' => $wpdb->get_results("SELECT post_urn, position, url, destination, label, resolved FROM " . pmir_table('links') . " WHERE post_urn IN ($in) ORDER BY post_urn, position", ARRAY_A),
         'seen' => $wpdb->get_results("SELECT urn, outcome, reason, seen FROM " . pmir_table('seen_posts') . " WHERE urn IN ($in) ORDER BY urn", ARRAY_A),
@@ -225,16 +225,16 @@ function pmir_dbt_seed_prepare(): void
 function pmir_dbt_check_prepare_final(string $label): void
 {
     global $wpdb;
-    $jobs = $wpdb->get_results("SELECT urn, state, attempts, error, links_ready, ready_at FROM " . pmir_table('jobs') . " WHERE urn IN ('urn:li:share:8101','urn:li:share:8102') ORDER BY urn", ARRAY_A);
+    $jobs = $wpdb->get_results("SELECT urn, state, attempts, error FROM " . pmir_table('jobs') . " WHERE urn IN ('urn:li:share:8101','urn:li:share:8102') ORDER BY urn", ARRAY_A);
     pmir_check_same(count($jobs), 2, "$label: both posts are queued once");
     pmir_check_same($jobs[0]['urn'], 'urn:li:share:8101', "$label: post A is first");
     pmir_check_same($jobs[0]['state'], 'pending', "$label: post A is pending");
     pmir_check_same((int) $jobs[0]['attempts'], 0, "$label: post A has no failed attempts");
     pmir_check_same($jobs[0]['error'], null, "$label: post A has no error");
-    pmir_check_same((int) $jobs[0]['links_ready'], 0, "$label: post A waits for its link");
+    pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('links') . " WHERE post_urn = 'urn:li:share:8101' AND resolved = 0"), 1, "$label: post A waits for its link");
     pmir_check_same($jobs[1]['urn'], 'urn:li:share:8102', "$label: post B is second");
-    pmir_check_same((int) $jobs[1]['links_ready'], 1, "$label: post B needs no links");
-    pmir_check((int) $jobs[1]['ready_at'] > 0, "$label: post B is marked ready");
+    pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('links') . " WHERE post_urn = 'urn:li:share:8102' AND resolved = 0"), 0, "$label: post B needs no links");
+    pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('images') . " WHERE post_urn = 'urn:li:share:8102' AND attachment_id IS NULL"), 0, "$label: post B has nothing left to wait for");
     pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('images') . " WHERE post_urn = 'urn:li:share:8101'"), 2, "$label: post A keeps two images");
     pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('links') . " WHERE post_urn = 'urn:li:share:8101'"), 1, "$label: post A keeps one link");
     pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM " . pmir_table('seen_posts') . " WHERE urn = 'urn:li:share:8101'"), 0, "$label: the old seen row is cleared");
@@ -257,7 +257,6 @@ $prepare_targets = [
     ['insert link A', "/^INSERT INTO `{$prefix}pmir_links` .*urn:li:share:8101/"],
     ['delete seen A', "/^DELETE FROM `{$prefix}pmir_seen_posts` WHERE `urn` = 'urn:li:share:8101'/"],
     ['insert job B', "/^INSERT IGNORE INTO {$prefix}pmir_jobs .*urn:li:share:8102/"],
-    ['mark links ready B', "/^UPDATE `{$prefix}pmir_jobs` SET `links_ready` = '1' WHERE `urn` = 'urn:li:share:8102'/"],
     ['delete seen B', "/^DELETE FROM `{$prefix}pmir_seen_posts` WHERE `urn` = 'urn:li:share:8102'/"],
     ['delete request B', "/^DELETE FROM `{$prefix}pmir_requests` WHERE `urn` = 'urn:li:share:8102'/"],
     ['insert seen D', "/^INSERT INTO {$prefix}pmir_seen_posts .*urn:li:share:8104/"],
@@ -266,7 +265,6 @@ $prepare_targets = [
     ['insert request D', "/^INSERT INTO {$prefix}pmir_requests .*urn:li:share:8104/"],
     ['end failing requests', "/^DELETE FROM {$prefix}pmir_requests WHERE attempts >=/"],
     ['expire image urls', "/^UPDATE {$prefix}pmir_images SET url = NULL, expires = NULL WHERE expires <=/"],
-    ['mark ready B', "/^UPDATE `{$prefix}pmir_jobs` SET `ready_at` = .*urn:li:share:8102/"],
     ['commit prepare', "/^COMMIT$/"],
 ];
 $payload = pmir_dbt_prepare_payload();
@@ -295,8 +293,6 @@ $prepare_reads = [
     ['read old state A', "/^SELECT state FROM {$prefix}pmir_jobs WHERE urn = 'urn:li:share:8101'/"],
     ['read missing images', "/^SELECT DISTINCT i\\.urn FROM {$prefix}pmir_images i JOIN {$prefix}pmir_jobs j/"],
     ['read request rows', "/^SELECT urn FROM {$prefix}pmir_requests ORDER BY requested_at, urn LIMIT 200$/"],
-    ['read ready row', "/^SELECT links_ready, ready_at FROM {$prefix}pmir_jobs WHERE urn = 'urn:li:share:8102'/"],
-    ['read waiting images', "/^SELECT COUNT\\(\\*\\) FROM {$prefix}pmir_images WHERE post_urn = 'urn:li:share:8102'/"],
 ];
 foreach ($prepare_reads as [$name, $pattern]) {
     pmir_dbt_seed_prepare();
@@ -362,7 +358,7 @@ $seed_images = static function () use ($wpdb, $image_urns): void {
     pmir_dbt_clean($image_urns);
     $seed = static function (string $post, string $image, array $extra = []) use ($wpdb): void {
         $wpdb->insert(pmir_table('jobs'), [
-            'urn' => $post, 'payload' => null, 'published_ms' => 1, 'state' => 'pending', 'links_ready' => 1,
+            'urn' => $post, 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
         ] + ($extra['job'] ?? []));
         $wpdb->insert(pmir_table('images'), [
             'post_urn' => $post, 'position' => 1, 'urn' => $image, 'alt' => '',
@@ -373,10 +369,10 @@ $seed_images = static function () use ($wpdb, $image_urns): void {
     $seed('urn:li:share:8203', 'urn:li:image:U3');
     $seed('urn:li:share:8204', 'urn:li:image:U4', ['image' => ['url' => 'https://fake.licdn.com/old', 'expires' => 1]]);
     $wpdb->insert(pmir_table('jobs'), [
-        'urn' => 'urn:li:share:8205', 'payload' => null, 'published_ms' => 1, 'state' => 'pending', 'links_ready' => 1,
+        'urn' => 'urn:li:share:8205', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
     ]);
     $wpdb->update(pmir_table('jobs'), [
-        'error' => 'image: urn:li:image:U0 is temporarily unavailable (LinkedIn status 503)',
+        'error' => 'Waiting for image U0 to become available',
         'retry_at' => time() + 60,
     ], ['urn' => 'urn:li:share:8205']);
 };
@@ -399,7 +395,7 @@ $images_targets = [
     ['block post 8202', "/^UPDATE {$prefix}pmir_jobs SET state = 'blocked'/"],
     ['defer transient U3', "/^UPDATE {$prefix}pmir_jobs SET error = CASE WHEN error IS NULL/"],
     ['expire image urls', "/^UPDATE {$prefix}pmir_images SET url = NULL, expires = NULL WHERE expires <=/"],
-    ['clear transient errors', "/^UPDATE {$prefix}pmir_jobs SET error = NULL, retry_at = 0 WHERE state = 'pending' AND error LIKE/"],
+    ['clear transient errors', "/^UPDATE {$prefix}pmir_jobs SET error = NULL, retry_at = 0 WHERE state = 'pending' AND attempts = 0/"],
     ['commit images', '/^COMMIT$/'],
 ];
 foreach ($images_targets as [$name, $pattern]) {
@@ -565,7 +561,7 @@ $worker_urns = [
 $seed_worker = static function (string $urn, array $job = [], array $image = []): void {
     global $wpdb;
     $wpdb->insert(pmir_table('jobs'), array_merge([
-        'urn' => $urn, 'payload' => '{}', 'published_ms' => 1, 'state' => 'pending', 'links_ready' => 1,
+        'urn' => $urn, 'payload' => '{}', 'published_ms' => 1, 'state' => 'pending',
     ], $job));
     if ($image !== []) {
         $wpdb->insert(pmir_table('images'), [
@@ -709,7 +705,7 @@ update_option('pmir_test_hosts', [
     'lnkd.in' => ['93.184.216.34'],
     'example.test' => ['93.184.216.34'],
 ], false);
-$seed_worker('urn:li:share:8408', ['links_ready' => 0]);
+$seed_worker('urn:li:share:8408');
 $wpdb->insert(pmir_table('links'), [
     'post_urn' => 'urn:li:share:8408', 'position' => 1, 'url' => 'https://lnkd.in/dbt-w7', 'resolved' => 0,
 ]);
@@ -719,7 +715,7 @@ pmir_dbt_hit('read pending links');
 $job = $worker_job('urn:li:share:8408');
 pmir_check_same((int) $job->attempts, 1, 'a failed pending-link count counts as a failed attempt');
 pmir_check($job->error !== null && $job->error !== '', 'a failed pending-link count stores an error');
-pmir_check_same((int) $job->links_ready, 0, 'a failed pending-link count does not mark links ready');
+pmir_check_same((int) $wpdb->get_var("SELECT resolved FROM " . pmir_table('links') . " WHERE post_urn = 'urn:li:share:8408' AND position = 1"), 0, 'a failed pending-link count does not settle the link');
 
 pmir_dbt_clean_posts(['urn:li:share:8409']);
 $seed_worker('urn:li:share:8409');

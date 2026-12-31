@@ -27,6 +27,9 @@ global $wpdb;
 add_filter('pmir_inline_work', '__return_false');
 $jobs = pmir_table('jobs');
 $links = pmir_table('links');
+$pending_links = static fn(string $post_urn): int => (int) $wpdb->get_var(
+    $wpdb->prepare("SELECT COUNT(*) FROM $links WHERE post_urn = %s AND resolved = 0", $post_urn),
+);
 $urn = 'urn:li:share:6101';
 $urn_budget = 'urn:li:share:6102';
 $organization = (string) get_option('pmir_organization');
@@ -90,7 +93,7 @@ pmir_check(is_array($response), 'prepare returns a response');
 pmir_check_same($response['accepted'], 1, 'prepare accepted the post');
 
 $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
-pmir_check_same((int) $job->links_ready, 0, 'links are not resolved at prepare');
+pmir_check_same($pending_links($urn), 3, 'links are not resolved at prepare');
 pmir_check_same((int) $job->links_spent_ms, 0, 'no lookup time spent before the first step');
 pmir_check_same((int) $job->links_started_ms, 0, 'no lookup in progress before the first step');
 $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $links WHERE post_urn = %s ORDER BY position", $urn));
@@ -123,7 +126,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     pmir_check_same(get_option('pmir_test_http_log', []), [], 'no link request is made without lookups');
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
     pmir_check_same((int) $job->links_started_ms, 0, 'a skipped lookup clears its start marker');
-    pmir_check_same((int) $job->links_ready, 1, 'all links are finished without lookups');
+    pmir_check_same($pending_links($urn), 0, 'all links are finished without lookups');
 
     pmir_step($job);
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
@@ -156,7 +159,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     ], 'short links stay shortened without lookups');
     pmir_check_same(get_option('pmir_test_http_log', []), [], 'no requests are made without lookups');
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_budget));
-    pmir_check_same((int) $job->links_ready, 1, 'links finish without lookups');
+    pmir_check_same($pending_links($urn_budget), 0, 'links finish without lookups');
 } else {
     // Step 1: resolve the first link (redirect chain plus page title).
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
@@ -174,7 +177,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     ], 'first step followed the chain one request at a time');
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
     pmir_check_same($job->state, 'pending', 'post is not created before its links are resolved');
-    pmir_check_same((int) $job->links_ready, 0, 'links_ready stays false while a link waits');
+    pmir_check_same($pending_links($urn), 2, 'links stay pending while a link waits');
     pmir_check_same((int) $job->links_started_ms, 0, 'a finished lookup clears its start marker');
     pmir_check((int) $job->links_spent_ms >= 0 && (int) $job->links_spent_ms <= 5000, 'first step charges at most one lookup timeout');
 
@@ -197,7 +200,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     pmir_check_same($rows[3]->label, 'https://internal.example.test/secret', 'private target uses destination as label');
     pmir_check(!in_array('https://internal.example.test/secret', get_option('pmir_test_http_log', []), true), 'private address was never requested');
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn));
-    pmir_check_same((int) $job->links_ready, 1, 'all links resolved after the last link step');
+    pmir_check_same($pending_links($urn), 0, 'all links resolved after the last link step');
     pmir_check_same($job->state, 'pending', 'post still waits for the next step');
 
     // Step 4: creating the post makes no network requests at all.
@@ -240,7 +243,7 @@ if (wp_http_validate_url('http://169.254.169.254/') !== false) {
     ], 'spent post link budget keeps remaining links shortened');
     pmir_check_same(get_option('pmir_test_http_log', []), [], 'spent post link budget makes no requests');
     $job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $urn_budget));
-    pmir_check_same((int) $job->links_ready, 1, 'spent budget finishes the link stage');
+    pmir_check_same($pending_links($urn_budget), 0, 'spent budget finishes the link stage');
 }
 
 // Clean up the test options, leaving the queue rows for inspection.

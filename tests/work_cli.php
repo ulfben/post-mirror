@@ -26,12 +26,14 @@ function pmir_check_same($actual, $expected, $message)
 global $wpdb;
 $jobs = pmir_table('jobs');
 $images = pmir_table('images');
+$links = pmir_table('links');
 $seen = pmir_table('seen_posts');
 $test_urns = ['urn:li:share:6401', 'urn:li:share:6402', 'urn:li:share:6403', 'urn:li:share:6404', 'urn:li:share:6405', 'urn:li:share:6406', 'urn:li:share:6407'];
 
 foreach ($test_urns as $urn) {
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($images, ['post_urn' => $urn]);
+    $wpdb->delete($links, ['post_urn' => $urn]);
 }
 
 $saved_last_run = get_option('pmir_last_run', null);
@@ -50,9 +52,7 @@ $wpdb->insert($jobs, [
     'payload' => null,
     'published_ms' => 1600000000000,
     'state' => 'pending',
-    'links_ready' => 1,
-    'ready_at' => $ready_at,
-    'last_progress' => time(),
+    'last_progress' => $ready_at,
 ]);
 $wpdb->insert($jobs, [
     'urn' => 'urn:li:share:6402',
@@ -117,18 +117,23 @@ foreach ([6404, 6405, 6406, 6407] as $number) {
     $urn = 'urn:li:share:' . $number;
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($images, ['post_urn' => $urn]);
+    $wpdb->delete($links, ['post_urn' => $urn]);
 }
 $wpdb->insert($jobs, [
     'urn' => 'urn:li:share:6404', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
-    'links_ready' => 1, 'last_progress' => $old_progress,
+    'last_progress' => $old_progress,
 ]);
 $wpdb->insert($jobs, [
     'urn' => 'urn:li:share:6405', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
-    'links_ready' => 0, 'last_progress' => $old_progress + 10,
+    'last_progress' => $old_progress + 10,
+]);
+$wpdb->insert($links, [
+    'post_urn' => 'urn:li:share:6405', 'position' => 1,
+    'url' => 'https://lnkd.in/waiting', 'resolved' => 0,
 ]);
 $wpdb->insert($jobs, [
     'urn' => 'urn:li:share:6406', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
-    'links_ready' => 1, 'last_progress' => $old_progress + 20,
+    'last_progress' => $old_progress + 20,
 ]);
 $wpdb->insert($images, [
     'post_urn' => 'urn:li:share:6406', 'position' => 1, 'urn' => 'urn:li:image:W6406',
@@ -136,7 +141,7 @@ $wpdb->insert($images, [
 ]);
 $wpdb->insert($jobs, [
     'urn' => 'urn:li:share:6407', 'payload' => null, 'published_ms' => 1, 'state' => 'pending',
-    'links_ready' => 1, 'last_progress' => $old_progress + 30,
+    'last_progress' => $old_progress + 30,
 ]);
 $wpdb->insert($images, [
     'post_urn' => 'urn:li:share:6407', 'position' => 1, 'urn' => 'urn:li:image:W6407',
@@ -174,6 +179,7 @@ foreach ([6404, 6405, 6406, 6407] as $number) {
     $urn = 'urn:li:share:' . $number;
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($images, ['post_urn' => $urn]);
+    $wpdb->delete($links, ['post_urn' => $urn]);
 }
 
 // Scheduling records when work was last asked for and queues a single WP-Cron event.
@@ -215,6 +221,7 @@ if ($saved_cron !== false) {
 foreach ($test_urns as $urn) {
     $wpdb->delete($jobs, ['urn' => $urn]);
     $wpdb->delete($images, ['post_urn' => $urn]);
+    $wpdb->delete($links, ['post_urn' => $urn]);
 }
 if ($saved_last_run === null) {
     delete_option('pmir_last_run');

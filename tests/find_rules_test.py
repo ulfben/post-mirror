@@ -321,13 +321,9 @@ def main():
         CREATED_POSTS.append(create_post(attribution_block(urn), status="draft"))
         compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
 
-        # Trash and auto-draft are ignored, and the test- slug guard stays.
+        # Trash and auto-draft are ignored.
         urn = urn_for(10)
         CREATED_POSTS.append(create_post(paragraph("Trashed."), status="trash", name=slug(urn)))
-        compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
-
-        urn = urn_for(11)
-        CREATED_POSTS.append(create_post(paragraph("Test slug."), status="publish", name="test-" + slug(urn)))
         compare({"action": "find_post", "urn": urn, "slug": slug(urn)})
 
         # Two matches stop both versions with the same clear error.

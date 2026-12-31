@@ -44,14 +44,7 @@ function pmir_authorized(mixed $request): bool|WP_Error
     }
     $sent = (string) $auth;
     $token = (string) preg_replace('/^Bearer\s+/i', '', $sent);
-    $valid = false;
-    if ($stored !== '' && $token !== '') {
-        if (strpos($stored, '$generic$') === 0) {
-            $valid = wp_verify_fast_hash($token, $stored);
-        } elseif (preg_match('/^[0-9a-f]{64}$/D', $stored) === 1) {
-            $valid = hash_equals($stored, hash('sha256', $token));
-        }
-    }
+    $valid = $stored !== '' && $token !== '' && wp_verify_fast_hash($token, $stored);
     if (!$valid) {
         return new WP_Error('pmir_unauthorized', __('Unauthorized', 'post-mirror'), ['status' => 401]);
     }
@@ -63,9 +56,9 @@ function pmir_bad_request(string $message): WP_Error
     return new WP_Error('pmir_bad_request', $message, ['status' => 400]);
 }
 
-function pmir_decode_json_body(mixed $body, string $message): stdClass|WP_Error
+function pmir_decode_json_body(string $body, string $message): stdClass|WP_Error
 {
-    $object = json_decode((string) $body, false);
+    $object = json_decode($body, false);
     if (json_last_error() !== JSON_ERROR_NONE) {
         return pmir_bad_request(__('Invalid JSON payload', 'post-mirror'));
     }
@@ -99,27 +92,10 @@ function pmir_requested_ids_valid(mixed $requested): bool
     return true;
 }
 
-/** Convert a decoded JSON value to the associative arrays the rest of the plugin uses. */
-function pmir_json_values(mixed $value): mixed
-{
-    if ($value instanceof stdClass) {
-        $values = [];
-        foreach (get_object_vars($value) as $key => $item) {
-            $values[$key] = pmir_json_values($item);
-        }
-        return $values;
-    }
-    if (is_array($value)) {
-        return array_map(static fn(mixed $item): mixed => pmir_json_values($item), $value);
-    }
-    return $value;
-}
-
 /** @return array<mixed> */
-function pmir_optional_json_map(stdClass $object, string $name): array
+function pmir_json_map(mixed $value): array
 {
-    $value = property_exists($object, $name) ? $object->$name : null;
-    return $value instanceof stdClass || is_array($value) ? pmir_json_values($value) : [];
+    return is_array($value) ? $value : [];
 }
 
 /** Answer Make's malformed JSON in its own error envelope; WordPress refuses it before the route runs. */
@@ -127,10 +103,16 @@ function pmir_rest_validation_response(mixed $response, mixed $handler, mixed $r
 {
     if (!$response instanceof WP_Error || $response->get_error_code() !== 'rest_invalid_json'
         || !$request instanceof WP_REST_Request
-        || !in_array($request->get_route(), ['/post-mirror/v1/prepare', '/post-mirror/v1/images'], true)) {
+        || !pmir_is_make_route($request->get_route())) {
         return $response;
     }
     return new WP_REST_Response(['error' => __('Invalid JSON payload', 'post-mirror')], 400);
+}
+
+/** Whether Make posts to this REST route; case is ignored, as WordPress does. */
+function pmir_is_make_route(string $route): bool
+{
+    return preg_match('@^/post-mirror/v1/(?:prepare|images)$@i', $route) === 1;
 }
 
 function pmir_status_text(mixed $value): string
@@ -205,9 +187,7 @@ function pmir_rest_pre_dispatch(mixed $result, mixed $server, mixed $request): m
     if (!$request instanceof WP_REST_Request) {
         return $result;
     }
-    $route = (string) $request->get_route();
-    if (!in_array($route, ['/post-mirror/v1/prepare', '/post-mirror/v1/images'], true)
-        || $request->get_method() !== 'POST') {
+    if (!pmir_is_make_route($request->get_route()) || $request->get_method() !== 'POST') {
         return $result;
     }
     if (pmir_authorized($request) !== true) {
@@ -221,12 +201,6 @@ function pmir_rest_pre_dispatch(mixed $result, mixed $server, mixed $request): m
     }
     if (strlen((string) $request->get_body()) > 4 * 1024 * 1024) {
         return new WP_REST_Response(['error' => __('Invalid request size', 'post-mirror')], 413);
-    }
-    if ($route === '/post-mirror/v1/prepare') {
-        $setup = pmir_setup_message();
-        if ($setup !== '') {
-            return new WP_REST_Response(['error' => $setup], 503);
-        }
     }
     return $result;
 }
@@ -266,15 +240,34 @@ function pmir_record_arrays(array $records): array
 }
 
 /**
- * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string, requested_by: string}>}
+ * Counts, last run and health shared by the settings page and /status.
+ *
+ * @return array{counts: stdClass, images_waiting: int, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}}
  */
-function pmir_route_status(): array
+function pmir_status_summary(): array
 {
     global $wpdb;
     $counts = [];
     foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
         $counts[$row->state] = (int) $row->n;
     }
+    $asked = (int) get_option('pmir_last_asked', 0);
+    return [
+        'counts' => (object) $counts,
+        'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE attachment_id IS NULL"),
+        'last_run' => get_option('pmir_last_run', null),
+        'last_asked' => $asked > 0 ? pmir_iso_time($asked) : null,
+        'health' => pmir_health(),
+    ];
+}
+
+/**
+ * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string, requested_by: string}>}
+ */
+function pmir_route_status(): array
+{
+    global $wpdb;
+    $summary = pmir_status_summary();
     $rejected = [];
     foreach ($wpdb->get_results(
         "SELECT urn, reason, first_seen, last_seen, seen FROM {$wpdb->prefix}pmir_seen_posts
@@ -291,11 +284,10 @@ function pmir_route_status(): array
     $skipped_reshares = [];
     foreach ($wpdb->get_results($wpdb->prepare(
         "SELECT urn, reason, first_seen, last_seen FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE outcome = 'skipped' AND reason IN (%s, %s)
+         WHERE outcome = 'skipped' AND reason = %s
            AND urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs)
          ORDER BY last_seen DESC, urn",
         PMIR_SHORT_RESHARE_REASON,
-        PMIR_LEGACY_RESHARE_REASON,
     )) as $row) {
         $skipped_reshares[] = [
             'urn' => $row->urn,
@@ -314,14 +306,13 @@ function pmir_route_status(): array
             'requested_by' => (string) $row->requested_by,
         ];
     }
-    $asked = (int) get_option('pmir_last_asked', 0);
     return [
-        'counts' => (object) $counts,
-        'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE attachment_id IS NULL"),
+        'counts' => $summary['counts'],
+        'images_waiting' => $summary['images_waiting'],
         'problems' => $wpdb->get_results("SELECT urn, state, attempts, error FROM {$wpdb->prefix}pmir_jobs WHERE error IS NOT NULL ORDER BY urn"),
-        'last_run' => get_option('pmir_last_run', null),
-        'last_asked' => $asked > 0 ? pmir_iso_time($asked) : null,
-        'health' => pmir_health(),
+        'last_run' => $summary['last_run'],
+        'last_asked' => $summary['last_asked'],
+        'health' => $summary['health'],
         'rejected' => $rejected,
         'skipped_reshares' => $skipped_reshares,
         'requests' => $requests,

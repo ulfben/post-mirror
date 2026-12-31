@@ -38,9 +38,8 @@ function pmir_links_can_look_up(): bool
 }
 
 /** Remove tracking parameters and add https:// before www. links. */
-function pmir_clean_url(mixed $value): string
+function pmir_clean_url(string $value): string
 {
-    $value = (string) $value;
     $candidate = stripos($value, 'www.') === 0 ? 'https://' . $value : $value;
     $parts = wp_parse_url($candidate);
     $scheme = is_array($parts) ? ($parts['scheme'] ?? null) : null;
@@ -49,33 +48,46 @@ function pmir_clean_url(mixed $value): string
         || !is_string($host) || in_array($host, ['', '0'], true)) {
         return $value;
     }
-    $params = [];
-    wp_parse_str((string) ($parts['query'] ?? ''), $params);
-    $tracking = [];
-    foreach (array_keys($params) as $key) {
-        if (preg_match('~' . PMIR_TRACKING_PATTERN . '~Di', (string) $key) === 1) {
-            $tracking[] = (string) $key;
-        }
-    }
-    if ($tracking === []) {
+    $query = $parts['query'] ?? null;
+    if (!is_string($query) || $query === '') {
         return $candidate;
     }
-    return remove_query_arg($tracking, $candidate);
+    $new_query = pmir_clean_query($query);
+    if ($new_query === null) {
+        return $candidate;
+    }
+    return strstr($candidate, '?', true) . ($new_query === '' ? '' : '?' . $new_query) . strstr($candidate, '#');
 }
 
-function pmir_is_shortened_link(mixed $value): bool
+/** Remove tracking parameters from a query string, keeping the rest as written. */
+function pmir_clean_query(string $query): ?string
 {
-    return (bool) preg_match('~^https?://lnkd\.in/~i', (string) $value);
+    $kept = [];
+    $dropped = false;
+    foreach (explode('&', $query) as $part) {
+        $name = explode('=', $part, 2)[0];
+        if (preg_match('~' . PMIR_TRACKING_PATTERN . '~Di', urldecode($name)) === 1) {
+            $dropped = true;
+            continue;
+        }
+        $kept[] = $part;
+    }
+    return $dropped ? implode('&', $kept) : null;
 }
 
-function pmir_normalize_space(mixed $value): string
+function pmir_is_shortened_link(string $value): bool
 {
-    $parts = preg_split('~(*UCP)\s+~u', pmir_trim((string) $value), -1, PREG_SPLIT_NO_EMPTY);
+    return (bool) preg_match('~^https?://lnkd\.in/~i', $value);
+}
+
+function pmir_normalize_space(string $value): string
+{
+    $parts = preg_split('~(*UCP)\s+~u', pmir_trim($value), -1, PREG_SPLIT_NO_EMPTY);
     return implode(' ', is_array($parts) ? $parts : []);
 }
 
 /** Whether a page title looks like an error or access gate rather than content. */
-function pmir_is_error_page_title(mixed $title): bool
+function pmir_is_error_page_title(string $title): bool
 {
     $normalized = pmir_normalize_space($title);
     $parts = preg_split('~(*UCP)\s+[-\x{2013}\x{2014}|]\s+~u', $normalized, 2);
@@ -208,7 +220,7 @@ function pmir_first_page_title(array $candidates): string
 }
 
 /** The page headline: first h1, then og:title, then title. */
-function pmir_page_headline(mixed $html): string
+function pmir_page_headline(string $html): string
 {
     $state = [
         'social_title' => '',
@@ -218,7 +230,7 @@ function pmir_page_headline(mixed $html): string
         'in_h1' => false,
         'h1_text' => '',
     ];
-    $processor = new WP_HTML_Tag_Processor((string) $html);
+    $processor = new WP_HTML_Tag_Processor($html);
     foreach (pmir_html_tokens_outside_svg($processor) as $_) {
         $state = pmir_headline_token($state, $processor);
     }
@@ -272,10 +284,10 @@ function pmir_interstitial_token(array $state, WP_HTML_Tag_Processor $processor)
 }
 
 /** Destination embedded in a LinkedIn or other interstitial page. */
-function pmir_interstitial_target(mixed $html): ?string
+function pmir_interstitial_target(string $html): ?string
 {
     $state = ['destination' => null, 'refresh' => null];
-    $processor = new WP_HTML_Tag_Processor((string) $html);
+    $processor = new WP_HTML_Tag_Processor($html);
     foreach (pmir_html_tokens_outside_svg($processor) as $_) {
         $state = pmir_interstitial_token($state, $processor);
     }
@@ -288,11 +300,11 @@ function pmir_interstitial_target(mixed $html): ?string
     return null;
 }
 
-function pmir_interstitial_js_target(mixed $body): ?string
+function pmir_interstitial_js_target(string $body): ?string
 {
     if (preg_match(
         '~(?:window\.)?location(?:\.href)?\s*=\s*[\'"]([^\'"]+)[\'"]|(?:window\.)?location\.(?:replace|assign)\s*\(\s*[\'"]([^\'"]+)[\'"]~iu',
-        (string) $body,
+        $body,
         $match,
         PREG_UNMATCHED_AS_NULL,
     ) === 1) {
@@ -306,9 +318,9 @@ function pmir_interstitial_js_target(mixed $body): ?string
     return null;
 }
 
-function pmir_valid_fetch_url(mixed $url): bool
+function pmir_valid_fetch_url(string $url): bool
 {
-    $parts = wp_parse_url((string) $url);
+    $parts = wp_parse_url($url);
     $scheme = is_array($parts) ? ($parts['scheme'] ?? null) : null;
     $host = is_array($parts) ? ($parts['host'] ?? null) : null;
     if (!is_string($scheme) || !in_array(strtolower($scheme), ['http', 'https'], true)
@@ -325,7 +337,7 @@ function pmir_valid_fetch_url(mixed $url): bool
  *
  * @param array<string, mixed> $response
  */
-function pmir_response_url(array $response, mixed $fallback): string
+function pmir_response_url(array $response, string $fallback): string
 {
     if (isset($response['http_response']) && $response['http_response'] instanceof WP_HTTP_Requests_Response) {
         $url = $response['http_response']->get_response_object()->url;
@@ -333,7 +345,7 @@ function pmir_response_url(array $response, mixed $fallback): string
             return $url;
         }
     }
-    return (string) $fallback;
+    return $fallback;
 }
 
 /**
@@ -341,7 +353,7 @@ function pmir_response_url(array $response, mixed $fallback): string
  *
  * @return array<string, mixed>
  */
-function pmir_http_get_public(mixed $url, float|int $timeout, int $limit, bool $accept_html = false, int $redirection = 0): array
+function pmir_http_get_public(string $url, float|int $timeout, int $limit, bool $accept_html = false, int $redirection = 0): array
 {
     if (!pmir_links_can_look_up()) {
         throw new RuntimeException(__('This WordPress cannot check link addresses', 'post-mirror'));
@@ -349,7 +361,7 @@ function pmir_http_get_public(mixed $url, float|int $timeout, int $limit, bool $
     if (!pmir_valid_fetch_url($url)) {
         throw new InvalidArgumentException(__('Invalid page URL', 'post-mirror'));
     }
-    $response = wp_safe_remote_get((string) $url, [
+    $response = wp_safe_remote_get($url, [
         'timeout' => max(0.001, min(PMIR_LINK_TIMEOUT, (float) $timeout)),
         'redirection' => max(0, (int) $redirection),
         'limit_response_size' => $limit,
@@ -379,20 +391,20 @@ function pmir_remote_header(array $response, string $name): string
 }
 
 /** Decode a response body using its declared charset, falling back to UTF-8. */
-function pmir_decode_body(mixed $body, mixed $content_type = ''): string
+function pmir_decode_body(string $body, string $content_type = ''): string
 {
     $encoding = 'UTF-8';
-    if (preg_match('~charset\s*=\s*["\']?([^\s;"\']+)~i', (string) $content_type, $match) === 1) {
+    if (preg_match('~charset\s*=\s*["\']?([^\s;"\']+)~i', $content_type, $match) === 1) {
         $encoding = strtoupper(trim($match[1]));
     }
     if ($encoding === 'UTF-8' || $encoding === 'UTF8') {
-        return function_exists('mb_scrub') ? mb_scrub((string) $body, 'UTF-8') : (string) $body;
+        return function_exists('mb_scrub') ? mb_scrub($body, 'UTF-8') : $body;
     }
     try {
-        $converted = @mb_convert_encoding((string) $body, 'UTF-8', $encoding);
-        return is_string($converted) ? $converted : (string) $body;
+        $converted = @mb_convert_encoding($body, 'UTF-8', $encoding);
+        return is_string($converted) ? $converted : $body;
     } catch (Throwable $e) {
-        return function_exists('mb_scrub') ? mb_scrub((string) $body, 'UTF-8') : (string) $body;
+        return function_exists('mb_scrub') ? mb_scrub($body, 'UTF-8') : $body;
     }
 }
 
@@ -401,7 +413,7 @@ function pmir_decode_body(mixed $body, mixed $content_type = ''): string
  *
  * @return array{0: string, 1: string}
  */
-function pmir_redirect_fetch(mixed $url, float|int $timeout): array
+function pmir_redirect_fetch(string $url, float|int $timeout): array
 {
     $response = pmir_http_get_public($url, $timeout, PMIR_REDIRECT_READ_BYTES, false, 0);
     $status = (int) wp_remote_retrieve_response_code($response);
@@ -428,7 +440,7 @@ function pmir_redirect_fetch(mixed $url, float|int $timeout): array
  *
  * @return array{0: string, 1: string}
  */
-function pmir_fetch_html(mixed $url, float|int $timeout): array
+function pmir_fetch_html(string $url, float|int $timeout): array
 {
     $response = pmir_http_get_public($url, $timeout, PMIR_MAX_HTML_BYTES, true, 5);
     $status = (int) wp_remote_retrieve_response_code($response);
@@ -486,9 +498,9 @@ function pmir_host_and_path(string $url): array
 }
 
 /** @return array{action: string, current: string, value?: string} */
-function pmir_advance_redirect(string $current, mixed $final, mixed $body): array
+function pmir_advance_redirect(string $current, string $final, string $body): array
 {
-    if (!is_string($final) || $final === '') {
+    if ($final === '') {
         return ['action' => 'search', 'current' => $current];
     }
     $next = WP_Http::make_absolute_url($final, $current);
@@ -505,11 +517,11 @@ function pmir_advance_redirect(string $current, mixed $final, mixed $body): arra
     return ['action' => 'search', 'current' => $next];
 }
 
-function pmir_interstitial_body_target(mixed $body): ?string
+function pmir_interstitial_body_target(string $body): ?string
 {
-    $target = pmir_interstitial_target((string) $body);
+    $target = pmir_interstitial_target($body);
     if ($target === null) {
-        $target = pmir_interstitial_js_target((string) $body);
+        $target = pmir_interstitial_js_target($body);
     }
     return $target === null || $target === '' ? null : $target;
 }
@@ -563,9 +575,8 @@ function pmir_resolve_url_once(string $current, callable $fetch, float $deadline
 }
 
 /** Expand an lnkd.in link, following redirects and interstitials through WordPress. */
-function pmir_resolve_url(mixed $value, ?callable $fetch = null, float|int|null $deadline = null): string
+function pmir_resolve_url(string $value, ?callable $fetch = null, float|int|null $deadline = null): string
 {
-    $value = (string) $value;
     if (!pmir_is_shortened_link($value)) {
         return pmir_clean_url($value);
     }
@@ -597,9 +608,8 @@ function pmir_resolve_url(mixed $value, ?callable $fetch = null, float|int|null 
  *
  * @return array{0: string, 1: string}
  */
-function pmir_resolve_link(mixed $value, ?callable $fetch = null, ?callable $page_fetch = null, float|int|null $deadline = null): array
+function pmir_resolve_link(string $value, ?callable $fetch = null, ?callable $page_fetch = null, float|int|null $deadline = null): array
 {
-    $value = (string) $value;
     $deadline = $deadline === null ? microtime(true) + 15.0 : (float) $deadline;
     $destination = pmir_resolve_url($value, $fetch, $deadline);
     if (!pmir_is_shortened_link($value) || $destination === $value) {
@@ -665,7 +675,7 @@ function pmir_add_token_links(string $token, array $urls): array
  *
  * @return list<string>
  */
-function pmir_extract_links(mixed $commentary, bool $omit_trailing_people = true): array
+function pmir_extract_links(string $commentary, bool $omit_trailing_people = true): array
 {
     [, $token_paragraphs] = pmir_split_commentary($commentary, $omit_trailing_people);
     $urls = [];

@@ -59,9 +59,9 @@ in Docker. The checks are:
   to PHP-CS-Fixer.
 - **PHPUnit** runs the fast suite in `tests/phpunit/Fast` with the real
   WordPress functions and no database. It takes about a second once WordPress
-  is cached. The bootstrap downloads the newest WordPress into `.wp-cache/`;
-  set `PMIR_WORDPRESS_DIR` to an existing WordPress directory, or
-  `PMIR_WORDPRESS_URL` to another archive. Run it alone with
+  is cached. `bash scripts/install_wordpress.sh` downloads the newest WordPress
+  into `.wp-cache/`; set `PMIR_WORDPRESS_DIR` to an existing WordPress
+  directory, or `PMIR_WORDPRESS_URL` to another archive. Run it alone with
   `php vendor/bin/phpunit --configuration phpunit.xml.dist`.
 - **PHP syntax** is checked with `php -l` on every PHP version CI tests:
   8.1, 8.2, 8.3, 8.4, 8.5 and 8.6. Run `bash scripts/check_php.sh` to check
@@ -133,8 +133,9 @@ next beta, release candidate or nightly.
 CI runs the quick checks first: `scripts/check.sh` (which includes the fast
 PHPUnit suite), the fast PHPUnit suite on PHP 8.1 and 8.6, PHP syntax on PHP
 8.1 to 8.6, and the gitleaks secret scan. The PHP 8.1 PHPUnit job uses PCOV
-and `scripts/print_coverage.py` prints statement coverage per file; there is
-no required percentage. The jobs that start WordPress wait for the quick
+and `scripts/print_coverage.py` prints statement coverage for the fast suite
+and the files it covers, not for the whole plugin; there is no required
+percentage. The jobs that start WordPress wait for the quick
 checks.
 A pull request runs everything: `unit`, `web`, `bulk` and `killed` on PHP 8.1
 and 8.6 against the newest WordPress and 6.9; `import` on PHP 8.2 to 8.5;

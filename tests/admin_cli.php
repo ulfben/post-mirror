@@ -152,15 +152,6 @@ pmir_check(pmir_authorized($request) === true, 'the new token authorizes Make re
 $request_x = new WP_REST_Request('GET', '/post-mirror/v1/status');
 $request_x->set_header('X-Post-Mirror-Token', $token_a);
 pmir_check(pmir_authorized($request_x) === true, 'the new token works in the fallback header');
-$legacy = 'legacy-token-value';
-update_option('pmir_token_hash', hash('sha256', $legacy), false);
-$legacy_request = new WP_REST_Request('GET', '/post-mirror/v1/status');
-$legacy_request->set_header('Authorization', 'Bearer ' . $legacy);
-pmir_check(pmir_authorized($legacy_request) === true, 'an existing sha256 token keeps working');
-$new_against_legacy = new WP_REST_Request('GET', '/post-mirror/v1/status');
-$new_against_legacy->set_header('Authorization', 'Bearer ' . $token_a);
-$wrong = pmir_authorized($new_against_legacy);
-pmir_check(is_wp_error($wrong) && ($wrong->get_error_data()['status'] ?? 0) === 401, 'a fast-hashed token does not match a legacy hash');
 $token_b = pmir_generate_token();
 $request_a = new WP_REST_Request('GET', '/post-mirror/v1/status');
 $request_a->set_header('Authorization', 'Bearer ' . $token_a);
@@ -309,7 +300,7 @@ $payload = wp_json_encode([
     'commentary' => "Category and tag test\n\nBody.",
     'content' => [],
 ]);
-$wpdb->insert($jobs, ['urn' => 'urn:li:share:6504', 'payload' => $payload, 'published_ms' => 1600000065040, 'state' => 'pending', 'links_ready' => 1]);
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:6504', 'payload' => $payload, 'published_ms' => 1600000065040, 'state' => 'pending']);
 $job = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:6504'");
 $post_id = pmir_create_post($job);
 pmir_check($post_id > 0, 'a post is created for the term check');
@@ -327,7 +318,7 @@ $payload_author = wp_json_encode([
     'commentary' => "Author check\n\nBody.",
     'content' => [],
 ]);
-$wpdb->insert($jobs, ['urn' => 'urn:li:share:6506', 'payload' => $payload_author, 'published_ms' => 1600000065060, 'state' => 'pending', 'links_ready' => 1]);
+$wpdb->insert($jobs, ['urn' => 'urn:li:share:6506', 'payload' => $payload_author, 'published_ms' => 1600000065060, 'state' => 'pending']);
 $job_author = $wpdb->get_row("SELECT * FROM $jobs WHERE urn = 'urn:li:share:6506'");
 update_option('pmir_author', 999999);
 $author_error = '';
@@ -367,7 +358,7 @@ foreach ([
         'commentary' => "Term retry test\n\nBody.",
         'content' => [],
     ]);
-    $wpdb->insert($jobs, ['urn' => $term_urn, 'payload' => $term_payload, 'published_ms' => 1600000065070, 'state' => 'pending', 'links_ready' => 1]);
+    $wpdb->insert($jobs, ['urn' => $term_urn, 'payload' => $term_payload, 'published_ms' => 1600000065070, 'state' => 'pending']);
     $term_job = $wpdb->get_row($wpdb->prepare("SELECT * FROM $jobs WHERE urn = %s", $term_urn));
     $taxonomy_object = get_taxonomy($taxonomy);
     $saved_sort = $taxonomy_object->sort ?? null;

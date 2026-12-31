@@ -1,5 +1,6 @@
 """Run the settings, token, retry and uninstall checks."""
 
+import base64
 import html as html_lib
 import http.cookiejar
 import json
@@ -69,7 +70,7 @@ def admin_flow():
     $wpdb->delete(pmir_table('jobs'), ['urn' => '{urn}']);
     $wpdb->delete(pmir_table('images'), ['post_urn' => '{urn}']);
     $wpdb->insert(pmir_table('jobs'), ['urn' => '{urn}', 'payload' => null, 'published_ms' => 1,
-        'state' => 'failed', 'attempts' => 5, 'error' => 'HTTP test failure', 'retry_at' => 60, 'links_ready' => 1]);
+        'state' => 'failed', 'attempts' => 5, 'error' => 'HTTP test failure', 'retry_at' => 60]);
     $wpdb->insert(pmir_table('images'), [
         'post_urn' => '{urn}', 'position' => 1, 'urn' => 'urn:li:image:X6701-1', 'unavailable' => 2,
     ]);
@@ -204,11 +205,6 @@ def admin_flow():
             web_php("echo json_encode(wp_verify_fast_hash(" + json.dumps(token) + ", get_option('pmir_token_hash')));")
             is True
         )
-        legacy = "legacy-token-value"
-        web_php("update_option('pmir_token_hash', hash('sha256', 'legacy-token-value'), false); echo 1;")
-        assert status_code(legacy) == 200
-        assert status_code(token) == 401
-        web_php("update_option('pmir_token_hash', '" + stored_hash + "', false); echo 1;")
         leaked = web_php(
             """
         global $wpdb;
@@ -235,7 +231,7 @@ def admin_flow():
         ]
         links = [link for link in links if urn in urllib.parse.unquote(link)]
         assert links, "retry link for the failed post"
-        response = opener.open(links[0], timeout=20)
+        response = opener.open(urllib.request.Request(links[0], headers={"Referer": lists_url}), timeout=20)
         page = response.read().decode()
         assert response.geturl().startswith(lists_url), response.geturl()
         assert "queued for retry" in page
@@ -253,7 +249,7 @@ def admin_flow():
         global $wpdb;
         $wpdb->delete(pmir_table('jobs'), ['urn' => __URN__]);
         $wpdb->delete(pmir_table('images'), ['post_urn' => __URN__]);
-        $saved = json_decode(__SAVED__, true);
+        $saved = json_decode(base64_decode('__SAVED__'), true);
         foreach ($saved as $name => $value) {
             if ($value === null) {
                 delete_option($name);
@@ -262,7 +258,9 @@ def admin_flow():
             }
         }
         echo 1;
-        """.replace("__URN__", json.dumps(urn)).replace("__SAVED__", json.dumps(json.dumps(saved)))
+        """.replace("__URN__", json.dumps(urn)).replace(
+                "__SAVED__", base64.b64encode(json.dumps(saved).encode()).decode()
+            )
         )
 
 

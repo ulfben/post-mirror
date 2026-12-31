@@ -25,7 +25,7 @@ function pmir_check_same($actual, $expected, $message)
 
 global $wpdb;
 $saved = [];
-foreach (['pmir_worker_key', 'pmir_token_hash', 'pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_omit_trailing_people', 'pmir_last_make_contact'] as $name) {
+foreach (['pmir_token_hash', 'pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_omit_trailing_people', 'pmir_last_make_contact'] as $name) {
     $saved[$name] = get_option($name, null);
 }
 $urn = 'urn:li:share:6601';
@@ -89,7 +89,7 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 include WP_PLUGIN_DIR . '/post-mirror/uninstall.php';
 wp_cache_flush();
 
-foreach (['pmir_worker_key', 'pmir_token_hash', 'pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_omit_trailing_people', 'pmir_last_run', 'pmir_last_asked', 'pmir_last_make_contact', 'pmir_schema_version'] as $name) {
+foreach (['pmir_token_hash', 'pmir_organization', 'pmir_author', 'pmir_category', 'pmir_tag', 'pmir_omit_trailing_people', 'pmir_last_run', 'pmir_last_asked', 'pmir_last_make_contact', 'pmir_schema_version'] as $name) {
     pmir_check_same(get_option($name, false), false, "uninstall removes the $name option");
 }
 pmir_check_same(wp_next_scheduled('pmir_tick'), false, 'uninstall clears the scheduled tick');

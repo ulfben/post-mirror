@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Print statement coverage per source file from a Clover XML report."""
+"""Print statement coverage per source file from a Clover XML report.
+
+The report comes from the fast PHPUnit suite and only covers the plugin files
+that suite executes, not the whole plugin.
+"""
 
 import sys
 import xml.etree.ElementTree as ET
@@ -37,6 +41,7 @@ def main() -> int:
     if not rows:
         print(f"No statement coverage in {path}", file=sys.stderr)
         return 1
+    print("Fast PHPUnit suite: coverage of the files it executes, not the whole plugin.")
     total_covered = 0
     total_statements = 0
     for name, covered, statements in rows:

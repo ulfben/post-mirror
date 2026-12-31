@@ -33,7 +33,6 @@ $urns = [];
 for ($n = 6201; $n <= 6212; $n++) {
     $urns[] = "urn:li:share:$n";
 }
-$urns[] = 'urn:li:share:6299';
 
 // Clean up a previous run.
 foreach ($urns as $urn) {
@@ -192,30 +191,21 @@ $dupe = prepare_batch([
 pmir_check_same([$dupe['accepted'], $dupe['duplicates'], $dupe['skipped']], [0, 1, 0], 'existing job counts as duplicate');
 
 // Status reports skipped reshares with links and reasons, and rejected posts.
-$wpdb->insert($seen, [
-    'urn' => 'urn:li:share:6299',
-    'outcome' => 'skipped',
-    'reason' => PMIR_LEGACY_RESHARE_REASON,
-    'first_seen' => 1700000000,
-    'last_seen' => 1700000100,
-    'seen' => 1,
-]);
 $status = pmir_route_status();
 $skipped_urns = array_map(fn($r) => $r['urn'], $status['skipped_reshares']);
 pmir_check(in_array('urn:li:share:6203', $skipped_urns, true), 'status lists short reshare 6203');
 pmir_check(in_array('urn:li:share:6205', $skipped_urns, true), 'status lists short reshare 6205');
-pmir_check(in_array('urn:li:share:6299', $skipped_urns, true), 'status lists legacy reshare reason');
 pmir_check(!in_array('urn:li:share:6201', $skipped_urns, true), 'status hides a reshare that is now a job');
 pmir_check(!in_array('urn:li:share:6207', $skipped_urns, true), 'status excludes other-author skips from reshares');
-$legacy = null;
+$short = null;
 foreach ($status['skipped_reshares'] as $entry) {
-    if ($entry['urn'] === 'urn:li:share:6299') {
-        $legacy = $entry;
+    if ($entry['urn'] === 'urn:li:share:6203') {
+        $short = $entry;
     }
 }
-pmir_check_same($legacy['reason'], PMIR_LEGACY_RESHARE_REASON, 'legacy reason reported');
-pmir_check_same($legacy['first_seen'], gmdate('c', 1700000000), 'first seen formatted as ISO');
-pmir_check_same($legacy['last_seen'], gmdate('c', 1700000100), 'last seen formatted as ISO');
+pmir_check_same($short['reason'], PMIR_SHORT_RESHARE_REASON, 'skipped reshare reason reported');
+pmir_check_same($short['first_seen'], $short['last_seen'], 'skipped reshare keeps one first and last time');
+pmir_check(strtotime($short['first_seen']) > time() - 60, 'skipped reshare time is formatted as ISO');
 $rejected_urns = array_map(fn($r) => $r['urn'], $status['rejected']);
 pmir_check(in_array('urn:li:share:6212', $rejected_urns, true), 'status lists rejected post 6212');
 pmir_check(!in_array('urn:li:share:6210', $rejected_urns, true), 'status hides a fixed post');
@@ -233,7 +223,6 @@ pmir_check(strpos($post->post_content, 'Originally posted on LinkedIn') !== fals
 
 // Clean up.
 $wpdb->delete(pmir_table('requests'), ['urn' => 'urn:li:share:6212']);
-$wpdb->delete($seen, ['urn' => 'urn:li:share:6299']);
 update_option('pmir_test_no_loopback', 0, false);
 if ($previous_omit === false) {
     delete_option('pmir_omit_trailing_people');

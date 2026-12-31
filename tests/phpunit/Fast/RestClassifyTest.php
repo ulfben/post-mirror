@@ -28,6 +28,14 @@ final class RestClassifyTest extends TestCase
         ], $extra);
     }
 
+    private static function jsonRequest(string $body): WP_REST_Request
+    {
+        $request = new WP_REST_Request('POST', '/post-mirror/v1/prepare');
+        $request->set_header('content-type', 'application/json');
+        $request->set_body($body);
+        return $request;
+    }
+
     #[DataProvider('statusTextProvider')]
     public function testPrintsAStatusValue(mixed $value, string $expected): void
     {
@@ -65,29 +73,6 @@ final class RestClassifyTest extends TestCase
             'object' => [(object) ['status' => 404], null],
             'string' => ['404', null],
             'null' => [null, null],
-        ];
-    }
-
-    #[DataProvider('optionalJsonMapProvider')]
-    public function testReadsAnOptionalJsonMap(stdClass $object, string $name, array $expected): void
-    {
-        $this->assertSame($expected, \pmir_optional_json_map($object, $name));
-    }
-
-    public static function optionalJsonMapProvider(): array
-    {
-        return [
-            'map' => [(object) ['errors' => (object) ['a' => 1]], 'errors', ['a' => 1]],
-            'missing' => [(object) ['results' => (object) []], 'errors', []],
-            'null' => [(object) ['errors' => null], 'errors', []],
-            'false' => [(object) ['errors' => false], 'errors', []],
-            'zero' => [(object) ['errors' => 0], 'errors', []],
-            'zero float' => [(object) ['errors' => 0.0], 'errors', []],
-            'empty string' => [(object) ['errors' => ''], 'errors', []],
-            'empty array' => [(object) ['errors' => []], 'errors', []],
-            'non-empty string' => [(object) ['errors' => 'not-a-map'], 'errors', []],
-            'integer' => [(object) ['errors' => 5], 'errors', []],
-            'list' => [(object) ['errors' => [1]], 'errors', [1]],
         ];
     }
 
@@ -183,17 +168,17 @@ final class RestClassifyTest extends TestCase
 
     public function testClassifiesOneReturnedPost(): void
     {
+        $result = \pmir_classify_post_result('urn:li:share:1001', self::raw(), [], [], self::ORGANIZATION);
+        $this->assertSame('urn:li:share:1001', $result->urn);
+        $this->assertSame('post', $result->kind);
+        $this->assertSame(self::raw(), $result->raw);
         $this->assertEquals(
-            [
-                'kind' => 'post',
-                'raw' => self::raw(),
-                'parsed' => new \PmirParsedPost('urn:li:share:1001', 'Synthetic post', 1669550430000, false, []),
-            ],
-            \pmir_classify_post_result('urn:li:share:1001', self::raw(), [], [], self::ORGANIZATION),
+            new \PmirParsedPost('urn:li:share:1001', 'Synthetic post', 1669550430000, false, []),
+            $result->parsed,
         );
         $this->assertSame(
             'post',
-            \pmir_classify_post_result('urn:li:share:1001', self::raw(), ['urn:li:share:1001' => '200'], [], self::ORGANIZATION)['kind'],
+            \pmir_classify_post_result('urn:li:share:1001', self::raw(), ['urn:li:share:1001' => '200'], [], self::ORGANIZATION)->kind,
         );
     }
 
@@ -206,9 +191,10 @@ final class RestClassifyTest extends TestCase
         string $reason,
         string $statusCode,
     ): void {
-        $expected = ['kind' => 'rejected', 'reason' => $reason, 'status_code' => $statusCode];
         $result = \pmir_classify_post_result($urn, $raw, $statuses, $errors, self::ORGANIZATION);
-        $this->assertSame($expected, array_intersect_key($result, $expected));
+        $this->assertSame('rejected', $result->kind);
+        $this->assertSame($reason, $result->reason);
+        $this->assertSame($statusCode, $result->status_code());
     }
 
     public static function rejectedClassificationProvider(): array
@@ -242,10 +228,9 @@ final class RestClassifyTest extends TestCase
     #[DataProvider('skippedClassificationProvider')]
     public function testClassifiesIneligiblePostsAsSkipped(array $raw, string $reason): void
     {
-        $this->assertSame(
-            ['kind' => 'skipped', 'reason' => $reason],
-            \pmir_classify_post_result('urn:li:share:1001', $raw, [], [], self::ORGANIZATION),
-        );
+        $result = \pmir_classify_post_result('urn:li:share:1001', $raw, [], [], self::ORGANIZATION);
+        $this->assertSame('skipped', $result->kind);
+        $this->assertSame($reason, $result->reason);
     }
 
     public static function skippedClassificationProvider(): array
@@ -257,6 +242,21 @@ final class RestClassifyTest extends TestCase
         ];
     }
 
+    public function testAnswersQuestionsAboutAClassifiedResult(): void
+    {
+        $missing = new \PmirPostResult('urn:li:share:1', 'rejected', 'LinkedIn reported status 404', 404);
+        $this->assertTrue($missing->is_not_found());
+        $this->assertFalse($missing->is_transient());
+
+        $temporary = new \PmirPostResult('urn:li:share:2', 'rejected', 'LinkedIn reported status 503', 503);
+        $this->assertFalse($temporary->is_not_found());
+        $this->assertTrue($temporary->is_transient());
+
+        $post = new \PmirPostResult('urn:li:share:3', 'post', '', 200, self::raw());
+        $this->assertFalse($post->is_not_found());
+        $this->assertFalse($post->is_transient());
+    }
+
     public function testClassifiesReturnedResultsIntoPostsSkippedAndRejected(): void
     {
         $results = [
@@ -266,10 +266,10 @@ final class RestClassifyTest extends TestCase
             'urn:li:share:1004' => self::raw(['id' => 'urn:li:share:1005']),
             'urn:li:share:1006' => self::raw(['id' => 'urn:li:share:1006']),
         ];
-        $classified = \pmir_classify_returned_results(
+        $classified = \pmir_classify_results(
             $results,
             ['urn:li:share:1006' => 404],
-            ['urn:li:share:1007' => ['status' => 404]],
+            [],
             null,
             self::ORGANIZATION,
         );
@@ -284,15 +284,11 @@ final class RestClassifyTest extends TestCase
             ['id' => 'urn:li:share:1006', 'reason' => 'LinkedIn reported status 404'],
         ], self::records($classified['rejected']));
         $this->assertSame(['urn:li:share:1006'], $classified['not_found']);
-        $this->assertSame(
-            ['urn:li:share:1004' => true, 'urn:li:share:1006' => true],
-            $classified['rejected_ids'],
-        );
     }
 
     public function testRejectsReturnedPostsThatWereNotRequested(): void
     {
-        $returned = \pmir_classify_returned_results(
+        $returned = \pmir_classify_results(
             [
                 'urn:li:share:1001' => self::raw(),
                 'urn:li:share:1002' => self::raw(['id' => 'urn:li:share:1002']),
@@ -307,13 +303,13 @@ final class RestClassifyTest extends TestCase
             ['id' => 'urn:li:share:1002', 'reason' => 'LinkedIn returned an unrequested post'],
         ], self::records($returned['rejected']));
         $this->assertSame([], $returned['not_found']);
-        $this->assertSame(['urn:li:share:1002' => true], $returned['rejected_ids']);
+        $this->assertSame([], $returned['transient']);
     }
 
     public function testKeepsARequestedPostThatComesAfterAnUnrequestedOne(): void
     {
         $raw = self::raw();
-        $returned = \pmir_classify_returned_results(
+        $returned = \pmir_classify_results(
             ['urn:li:share:1002' => self::raw(['id' => 'urn:li:share:1002']), 'urn:li:share:1001' => $raw],
             [],
             [],
@@ -336,27 +332,25 @@ final class RestClassifyTest extends TestCase
 
     public function testRejectsMissingRequestedPostsAndUsesTheirStatuses(): void
     {
-        $result = \pmir_reject_missing_requested(
+        $result = \pmir_classify_results(
+            [
+                'urn:li:share:1' => self::raw(['id' => 'urn:li:share:1']),
+                'urn:li:share:2' => self::raw(['id' => 'urn:li:share:2']),
+            ],
+            ['urn:li:share:2' => 500, 'urn:li:share:3' => 404, 'urn:li:share:5' => '429'],
+            ['urn:li:share:4' => []],
             ['urn:li:share:1', 'urn:li:share:2', 'urn:li:share:3', 'urn:li:share:4', 'urn:li:share:5', 6],
-            ['urn:li:share:1' => self::raw(['id' => 'urn:li:share:1'])],
-            ['urn:li:share:3' => 404, 'urn:li:share:5' => '429'],
-            ['urn:li:share:2' => ['status' => 500], 'urn:li:share:4' => []],
-            ['urn:li:share:2' => true],
+            self::ORGANIZATION,
         );
         $this->assertSame([
+            ['id' => 'urn:li:share:2', 'reason' => 'LinkedIn reported status 500'],
             ['id' => 'urn:li:share:3', 'reason' => 'LinkedIn reported status 404'],
             ['id' => 'urn:li:share:4', 'reason' => 'LinkedIn did not return this post'],
             ['id' => 'urn:li:share:5', 'reason' => 'LinkedIn reported status 429'],
             ['id' => '6', 'reason' => 'LinkedIn did not return this post'],
         ], self::records($result['rejected']));
         $this->assertSame(['urn:li:share:3'], $result['not_found']);
-        $this->assertSame([
-            'urn:li:share:2' => true,
-            'urn:li:share:3' => true,
-            'urn:li:share:4' => true,
-            'urn:li:share:5' => true,
-            '6' => true,
-        ], $result['rejected_ids']);
+        $this->assertSame(['urn:li:share:2', 'urn:li:share:5'], $result['transient']);
     }
 
     #[DataProvider('invalidRequestedIdsProvider')]
@@ -364,7 +358,7 @@ final class RestClassifyTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Missing requested LinkedIn post IDs');
-        \pmir_reject_missing_requested([$requested], [], [], [], []);
+        \pmir_classify_results([], [], [], [$requested], self::ORGANIZATION);
     }
 
     public static function invalidRequestedIdsProvider(): array
@@ -379,21 +373,23 @@ final class RestClassifyTest extends TestCase
 
     public function testRejectsErrorsForPostsThatWereNotSeen(): void
     {
-        $result = \pmir_reject_unseen_errors(
-            ['urn:li:share:1' => self::raw()],
+        $result = \pmir_classify_results(
+            ['urn:li:share:1' => self::raw(['id' => 'urn:li:share:1'])],
+            [],
             [
-                'urn:li:share:1' => ['status' => 500],
                 'urn:li:share:2' => ['status' => 404],
                 'urn:li:share:3' => ['status' => 404],
                 'urn:li:share:4' => [],
             ],
-            ['urn:li:share:3' => true],
+            null,
+            self::ORGANIZATION,
         );
         $this->assertSame([
             ['id' => 'urn:li:share:2', 'reason' => 'LinkedIn reported status 404'],
+            ['id' => 'urn:li:share:3', 'reason' => 'LinkedIn reported status 404'],
             ['id' => 'urn:li:share:4', 'reason' => 'LinkedIn lookup failed'],
         ], self::records($result['rejected']));
-        $this->assertSame(['urn:li:share:2'], $result['not_found']);
+        $this->assertSame(['urn:li:share:2', 'urn:li:share:3'], $result['not_found']);
     }
 
     public function testCombinesReturnedMissingAndUnseenErrors(): void
@@ -604,13 +600,13 @@ final class RestClassifyTest extends TestCase
     {
         $this->assertSame(
             ['errors' => [], 'results' => ['urn:li:image:A' => ['id' => 'urn:li:image:A']]],
-            \pmir_images_input('{"results":{"urn:li:image:A":{"id":"urn:li:image:A"}}}'),
+            \pmir_images_input(self::jsonRequest('{"results":{"urn:li:image:A":{"id":"urn:li:image:A"}}}')),
         );
         $this->assertSame(
             ['errors' => ['urn:li:image:A' => ['status' => 500]], 'results' => []],
-            \pmir_images_input('{"results":{},"errors":{"urn:li:image:A":{"status":500}}}'),
+            \pmir_images_input(self::jsonRequest('{"results":{},"errors":{"urn:li:image:A":{"status":500}}}')),
         );
-        $bad = \pmir_images_input('{"results":{},"errors":"bad"}');
+        $bad = \pmir_images_input(self::jsonRequest('{"results":{},"errors":"bad"}'));
         $this->assertTrue($bad instanceof WP_Error);
         $this->assertSame('Expected a LinkedIn image error map', $bad->get_error_message());
     }
@@ -618,7 +614,7 @@ final class RestClassifyTest extends TestCase
     #[DataProvider('invalidImagesInputProvider')]
     public function testRejectsInvalidImageBatchInput(mixed $params): void
     {
-        $result = \pmir_images_input($params);
+        $result = \pmir_images_input(self::jsonRequest($params));
         $this->assertTrue($result instanceof WP_Error);
         $this->assertSame('Expected a LinkedIn batch images response with results', $result->get_error_message());
     }
@@ -639,7 +635,7 @@ final class RestClassifyTest extends TestCase
     {
         $this->assertSame(
             ['requested' => null, 'statuses' => [], 'errors' => [], 'results' => ['a' => []]],
-            \pmir_prepare_input('{"results":{"a":[]}}'),
+            \pmir_prepare_input(self::jsonRequest('{"results":{"a":[]}}')),
         );
         $this->assertSame(
             [
@@ -648,18 +644,18 @@ final class RestClassifyTest extends TestCase
                 'errors' => ['urn:li:share:2' => ['status' => 404]],
                 'results' => ['urn:li:share:1' => []],
             ],
-            \pmir_prepare_input('{"requested_ids":["urn:li:share:1"],"response":{"results":{"urn:li:share:1":[]},"statuses":{"urn:li:share:1":200},"errors":{"urn:li:share:2":{"status":404}}}}'),
+            \pmir_prepare_input(self::jsonRequest('{"requested_ids":["urn:li:share:1"],"response":{"results":{"urn:li:share:1":[]},"statuses":{"urn:li:share:1":200},"errors":{"urn:li:share:2":{"status":404}}}}')),
         );
         $this->assertSame(
             ['requested' => ['urn:li:share:1'], 'statuses' => [], 'errors' => [], 'results' => []],
-            \pmir_prepare_input('{"requested_ids":["urn:li:share:1"],"response":{"results":{}}}'),
+            \pmir_prepare_input(self::jsonRequest('{"requested_ids":["urn:li:share:1"],"response":{"results":{}}}')),
         );
     }
 
     #[DataProvider('invalidPrepareInputProvider')]
     public function testRejectsInvalidPrepareBatchInput(mixed $params, string $message): void
     {
-        $result = \pmir_prepare_input($params);
+        $result = \pmir_prepare_input(self::jsonRequest($params));
         $this->assertTrue($result instanceof WP_Error);
         $this->assertSame($message, $result->get_error_message());
     }
@@ -777,6 +773,8 @@ final class RestClassifyTest extends TestCase
         return [
             'prepare' => [$malformed, '/post-mirror/v1/prepare', true],
             'images' => [$malformed, '/post-mirror/v1/images', true],
+            'uppercase prepare' => [$malformed, '/post-mirror/v1/PREPARE', true],
+            'uppercase images' => [$malformed, '/post-mirror/v1/IMAGES', true],
             'another route' => [$malformed, '/wp/v2/posts', false],
             'another error' => [new WP_Error('other', 'Other'), '/post-mirror/v1/prepare', false],
             'not an error' => [['accepted' => 1], '/post-mirror/v1/prepare', false],

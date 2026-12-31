@@ -25,9 +25,9 @@ final class TextTest extends TestCase
             'apostrophe entity' => ['Tom&#039;s talk', 'Tom&amp;#039;s talk'],
             'unicode' => ['Nästa åäö 🎮', 'Nästa åäö 🎮'],
             'invalid utf8' => ["bad\xffbyte", 'bad' . "\u{FFFD}" . 'byte'],
+            'empty' => ['', ''],
             'integer' => [42, '42'],
             'float' => [1.5, '1.5'],
-            'null' => [null, ''],
             'boolean' => [true, '1'],
         ];
     }
@@ -64,7 +64,7 @@ final class TextTest extends TestCase
             'brackets' => ['https://example.org/a[1].jpg', 'https://example.org/a%5B1%5D.jpg'],
             'brackets and query' => ['https://example.org/a[gallery].jpg?x=1&y=2', 'https://example.org/a%5Bgallery%5D.jpg?x=1&amp;y=2'],
             'quote' => ['https://example.org/a"b', 'https://example.org/a&quot;b'],
-            'null' => [null, ''],
+            'empty' => ['', ''],
         ];
     }
 
@@ -87,7 +87,6 @@ final class TextTest extends TestCase
             'inner whitespace kept' => ['  hello world  ', 'hello world', '  hello world'],
             'unicode text' => [' åäö 🎮 ', 'åäö 🎮', ' åäö 🎮'],
             'zero string' => [' 0 ', '0', ' 0'],
-            'null' => [null, '', ''],
         ];
     }
 
@@ -111,7 +110,7 @@ final class TextTest extends TestCase
             'asterisk and tilde' => ['\\*a\\~', '*a~'],
             'other escape kept' => ['a\\nb', 'a\\nb'],
             'unicode' => ["å\\[ä\\]", 'å[ä]'],
-            'null' => [null, ''],
+            'empty' => ['', ''],
         ];
     }
 
@@ -162,7 +161,6 @@ final class TextTest extends TestCase
             'mention without urn stays text' => ['@[Name]', ['@[Name]']],
             'escaped braces stay text' => ['\\{hashtag|#|x\\}', ['{hashtag|#|x}']],
             'unicode text' => ['Svenska åäö 🎮', ['Svenska åäö 🎮']],
-            'null' => [null, []],
             'integer' => [123, ['123']],
         ];
     }
@@ -186,7 +184,6 @@ final class TextTest extends TestCase
                 'Acme posted about #Games & more',
             ],
             'empty' => ['', ''],
-            'null' => [null, ''],
         ];
     }
 
@@ -274,7 +271,6 @@ final class TextTest extends TestCase
             'whitespace' => [" \n\n ", ''],
             'crlf' => ["One\r\n\r\nTwo", "One\n\nTwo"],
             'unicode' => ["Åäö 🎮\n\nNästa", "Åäö 🎮\n\nNästa"],
-            'null' => [null, ''],
         ];
     }
 

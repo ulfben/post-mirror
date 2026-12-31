@@ -47,9 +47,9 @@ function pmir_paragraph_block(string $html): string
  * Convert a YouTube URL to the canonical watch URL, or null when it is not a
  * supported YouTube video address.
  */
-function pmir_youtube_video_url(mixed $value): ?string
+function pmir_youtube_video_url(string $value): ?string
 {
-    $parts = wp_parse_url((string) $value);
+    $parts = wp_parse_url($value);
     if (!is_array($parts)) {
         return null;
     }
@@ -67,7 +67,7 @@ function pmir_youtube_video_url(mixed $value): ?string
     parse_str((string) ($parts['query'] ?? ''), $params);
     $path = explode('/', trim((string) ($parts['path'] ?? ''), '/'));
     $video = pmir_youtube_video_id($host, $path, $params);
-    if (!is_string($video) || preg_match('~^[A-Za-z0-9_-]{11}$~D', $video) !== 1) {
+    if ($video === null || preg_match('~^[A-Za-z0-9_-]{11}$~D', $video) !== 1) {
         return null;
     }
     return 'https://www.youtube.com/watch?' . build_query(pmir_youtube_playback_params($video, $params));
@@ -77,7 +77,7 @@ function pmir_youtube_video_url(mixed $value): ?string
  * @param list<string> $path
  * @param array<int|string, array<mixed>|string> $params
  */
-function pmir_youtube_video_id(string $host, array $path, array $params): mixed
+function pmir_youtube_video_id(string $host, array $path, array $params): ?string
 {
     if ($host === 'youtu.be') {
         return count($path) === 1 ? $path[0] : null;
@@ -86,7 +86,8 @@ function pmir_youtube_video_id(string $host, array $path, array $params): mixed
         return null;
     }
     if ($path === ['watch']) {
-        return $params['v'] ?? null;
+        $video = $params['v'] ?? null;
+        return is_string($video) ? $video : null;
     }
     return count($path) === 2 && in_array($path[0], ['shorts', 'live', 'embed'], true) ? $path[1] : null;
 }
@@ -123,9 +124,9 @@ function pmir_youtube_embed_block(string $url): string
     return pmir_serialize_block('embed', $attrs, $inner);
 }
 
-function pmir_boundary_trim(mixed $value): string
+function pmir_boundary_trim(string $value): string
 {
-    $value = (string) preg_replace('~(*UCP)^(?:\s|<br\s*/?>)+~iu', '', (string) $value);
+    $value = (string) preg_replace('~(*UCP)^(?:\s|<br\s*/?>)+~iu', '', $value);
     return (string) preg_replace('~(*UCP)(?:\s|<br\s*/?>)+$~iu', '', $value);
 }
 
@@ -228,7 +229,7 @@ function pmir_paragraph_tail_blocks(string $html, int $cursor, array $inline, ar
 /**
  * @param array<string, mixed> $attachment
  */
-function pmir_image_block(array $attachment, mixed $alt): string
+function pmir_image_block(array $attachment, string $alt): string
 {
     $id = (int) ($attachment['id'] ?? 0);
     $raw_url = (string) ($attachment['url'] ?? '');

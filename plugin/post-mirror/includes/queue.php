@@ -9,8 +9,9 @@ if (!defined('ABSPATH')) {
 }
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each worker step.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain text, stored for the admin page, which escapes them.
 
-function pmir_iso_time(mixed $timestamp): string
+function pmir_iso_time(int|string $timestamp): string
 {
     return gmdate('c', (int) $timestamp);
 }
@@ -31,18 +32,20 @@ function pmir_health(): array
     $threshold = $now - 900;
     $stalled = (int) $wpdb->get_var($wpdb->prepare(
         "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_jobs j
-         WHERE j.state = 'pending' AND j.links_ready = 1 AND j.ready_at > 0
-           AND j.ready_at <= %d AND (%d = 0 OR %d < j.ready_at)
-           AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL)",
+         WHERE j.state = 'pending' AND j.last_progress > 0
+           AND j.last_progress <= %d AND (%d = 0 OR %d < j.last_progress)
+           AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_links l WHERE l.post_urn = j.urn AND l.resolved = 0)",
         $threshold,
         $last_run_at,
         $last_run_at,
     ));
     $oldest_ready = (int) $wpdb->get_var($wpdb->prepare(
-        "SELECT MIN(j.ready_at) FROM {$wpdb->prefix}pmir_jobs j
-         WHERE j.state = 'pending' AND j.links_ready = 1 AND j.ready_at > 0
-           AND j.ready_at <= %d AND (%d = 0 OR %d < j.ready_at)
-           AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL)",
+        "SELECT MIN(j.last_progress) FROM {$wpdb->prefix}pmir_jobs j
+         WHERE j.state = 'pending' AND j.last_progress > 0
+           AND j.last_progress <= %d AND (%d = 0 OR %d < j.last_progress)
+           AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i WHERE i.post_urn = j.urn AND i.attachment_id IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_links l WHERE l.post_urn = j.urn AND l.resolved = 0)",
         $threshold,
         $last_run_at,
         $last_run_at,
@@ -111,11 +114,13 @@ function pmir_health_waiting(int $now): array
         'oldest_waiting' => 0,
     ];
     $rows = $wpdb->get_results($wpdb->prepare(
-        "SELECT j.last_progress, j.links_ready,
+        "SELECT j.last_progress,
             EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i
                 WHERE i.post_urn = j.urn AND i.attachment_id IS NULL AND (i.url IS NULL OR i.expires <= %d)) AS waits_image,
             EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_images i
-                WHERE i.post_urn = j.urn AND i.attachment_id IS NULL) AS waits_image_work
+                WHERE i.post_urn = j.urn AND i.attachment_id IS NULL) AS waits_image_work,
+            EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_links l
+                WHERE l.post_urn = j.urn AND l.resolved = 0) AS waits_links
          FROM {$wpdb->prefix}pmir_jobs j
          WHERE j.state = 'pending' AND j.last_progress <= %d",
         $now,
@@ -134,7 +139,7 @@ function pmir_health_waiting(int $now): array
             $counts['waiting_images']++;
         } elseif ((int) $row->waits_image_work === 1) {
             $counts['waiting_downloads']++;
-        } elseif ((int) $row->links_ready === 0) {
+        } elseif ((int) $row->waits_links === 1) {
             $counts['waiting_links']++;
         } else {
             $counts['waiting_posts']++;
@@ -223,26 +228,19 @@ function pmir_cron_on_shutdown(): void
     if ($next === false || $next === 0 || $next > $gmt_time) {
         return;
     }
-    $lock = (float) (wp_using_ext_object_cache()
-        ? wp_cache_get('doing_cron', 'transient', true) : get_transient('doing_cron'));
-    if ($lock + (int) constant('WP_CRON_LOCK_TIMEOUT') > $gmt_time) {
-        return; // Another run is going, and does this when it ends.
-    }
-    $doing_wp_cron = sprintf('%.22F', $gmt_time);
-    set_transient('doing_cron', $doing_wp_cron);
-    $cron_url = add_query_arg('doing_wp_cron', $doing_wp_cron, site_url('wp-cron.php'));
+    $cron_url = site_url('wp-cron.php');
     /** @var array{url: string, args: array<string, mixed>} $cron_request */
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
     $cron_request = apply_filters('cron_request', [
         'url' => $cron_url,
-        'key' => $doing_wp_cron,
+        'key' => '',
         'args' => [
             'timeout' => 0.01,
             'blocking' => false,
             // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core filter.
             'sslverify' => apply_filters('https_local_ssl_verify', false, $cron_url),
         ],
-    ], $doing_wp_cron);
+    ], '');
     wp_remote_post($cron_request['url'], $cron_request['args']);
 }
 
@@ -277,7 +275,7 @@ function pmir_step_longest_wait(stdClass $job): float
     if ($waiting !== null) {
         return (float) PMIR_IMAGE_TIMEOUT;
     }
-    if ((int) $job->links_ready === 0) {
+    if (pmir_pending_link_count((string) $job->urn) > 0) {
         $spent = max(0, (int) ($job->links_spent_ms ?? 0)) / 1000.0;
         return max(0.0, min((float) PMIR_LINK_TIMEOUT, (float) PMIR_POST_LINK_BUDGET - $spent));
     }
@@ -288,9 +286,10 @@ function pmir_work(): void
 {
     global $wpdb;
     ignore_user_abort(true);
-    // MySQL drops this lock with the connection, so a killed worker can't hold it.
+    // MySQL drops the named lock with the connection, so a killed worker can't
+    // hold it. Check that this connection still owns the lock after reconnects.
     $lock = pmir_db_lock_name();
-    if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== '1') {
+    if (!pmir_worker_lock()) {
         return;
     }
     $started = microtime(true);
@@ -299,14 +298,24 @@ function pmir_work(): void
     $longest = 0;
     $more = false;
     $failed = false;
+    $aborted = false;
     try {
         try {
             while (($job = pmir_next_job()) !== null) {
                 if ($steps > 0 && microtime(true) + pmir_step_longest_wait($job) > $deadline) {
                     break;
                 }
+                if (!pmir_worker_lock()) {
+                    $aborted = true;
+                    break;
+                }
                 $step_started = microtime(true);
-                pmir_step($job, $deadline);
+                try {
+                    pmir_step($job, $deadline);
+                } catch (PmirWorkerLockLostException $e) {
+                    $aborted = true;
+                    break;
+                }
                 $steps++;
                 $longest = max($longest, microtime(true) - $step_started);
             }
@@ -314,6 +323,12 @@ function pmir_work(): void
             // The queue could not record the step or its failure. Leave it to the
             // event that runs every minute, so a broken database isn't tried nonstop.
             $failed = true;
+        }
+        if ($aborted) {
+            return;
+        }
+        if (!pmir_worker_lock()) {
+            return;
         }
         update_option('pmir_last_run', [
             'at' => time(),
@@ -333,6 +348,27 @@ function pmir_work(): void
     if ($more) {
         pmir_schedule_work();
     }
+}
+
+/** Another worker holds the round lock, so this step must stop without saving. */
+class PmirWorkerLockLostException extends RuntimeException {}
+
+/**
+ * Make sure this connection holds the worker lock, taking it if it is free.
+ * A reconnect drops the lock; this query checks without taking it twice.
+ *
+ * @phpstan-impure
+ */
+function pmir_worker_lock(): bool
+{
+    global $wpdb;
+    $lock = pmir_db_lock_name();
+    $held = $wpdb->get_var($wpdb->prepare(
+        'SELECT IF(IS_USED_LOCK(%s) = CONNECTION_ID(), 1, GET_LOCK(%s, 0))',
+        $lock,
+        $lock,
+    ));
+    return (string) $held === '1';
 }
 
 /** The named MySQL lock one worker holds while it runs. */
@@ -374,7 +410,6 @@ function pmir_resolve_next_link(stdClass $job, ?float $deadline = null): void
     }
     if ($spent_ms >= $budget_ms) {
         pmir_settle_remaining_links((string) $job->urn);
-        pmir_mark_ready_if_done($job->urn);
         return;
     }
     $row = pmir_db_row(
@@ -382,8 +417,7 @@ function pmir_resolve_next_link(stdClass $job, ?float $deadline = null): void
         [$job->urn],
     );
     if ($row === null) {
-        pmir_mark_links_ready((string) $job->urn, true);
-        pmir_mark_ready_if_done($job->urn);
+        pmir_db_update(pmir_table('jobs'), ['links_started_ms' => 0], ['urn' => $job->urn]);
         return;
     }
     $remaining_ms = max(1, $budget_ms - $spent_ms);
@@ -400,17 +434,12 @@ function pmir_resolve_next_link(stdClass $job, ?float $deadline = null): void
         $destination = $row->url;
         $label = $row->url;
     }
+    if (!pmir_worker_lock()) {
+        throw new PmirWorkerLockLostException(__('Another worker took over the import round', 'post-mirror'));
+    }
     $elapsed_ms = (int) round(microtime(true) * 1000) - $started_ms;
     $spent_ms += max(0, min($timeout_ms, $elapsed_ms));
-    pmir_store_link_resolution((string) $job->urn, $row->position, (string) $destination, (string) $label, $spent_ms);
-    $pending = (int) pmir_db_var(
-        "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s AND resolved = 0",
-        [$job->urn],
-    );
-    if ($pending === 0) {
-        pmir_mark_links_ready((string) $job->urn);
-        pmir_mark_ready_if_done($job->urn);
-    }
+    pmir_store_link_resolution((string) $job->urn, (int) $row->position, $destination, $label, $spent_ms);
 }
 
 /** Import one image, resolve one link, or create the post when all its work is in place. */
@@ -435,15 +464,16 @@ function pmir_step(stdClass $job, ?float $deadline = null): void
         $done_at = time();
         if ($image !== null) {
             $id = pmir_import_image($image, $deadline);
-            pmir_store_image_attachment((string) $image->post_urn, $image->position, $id);
+            pmir_store_image_attachment((string) $image->post_urn, (int) $image->position, $id);
             pmir_store_step_complete((string) $job->urn, $done_at);
-        } elseif ((int) $job->links_ready === 0) {
+        } elseif (pmir_pending_link_count((string) $job->urn) > 0) {
             pmir_resolve_next_link($job, $deadline);
             pmir_store_step_complete((string) $job->urn, $done_at);
         } else {
-            pmir_store_imported_job((string) $job->urn, pmir_create_post($job), $done_at);
+            pmir_store_imported_job((string) $job->urn, pmir_create_post($job, $found['id'] ?? 0), $done_at);
         }
-        pmir_mark_ready_if_done($job->urn);
+    } catch (PmirWorkerLockLostException $e) {
+        throw $e;
     } catch (PmirPermanentImportException $e) {
         $message = (string) preg_replace('~(https?://[^\s?]+)\?\S*~', '$1?<redacted>', $e->getMessage());
         pmir_store_permanent_failure(

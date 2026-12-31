@@ -20,7 +20,7 @@ follow from that, and new work is measured against them:
   in WordPress, or make the site fetch internal addresses.
 - **There is no separate server.** The plugin uses WordPress, PHP and MariaDB,
   with no extra service or runtime dependency.
-- **Make sends the batches to WordPress.** The plugin's three Make blueprints
+- **Make sends the batches to WordPress.** The plugin's two Make blueprints
   work with any site address and keep the token out of the scenarios.
 
 ## How it is developed
@@ -39,8 +39,8 @@ AI models write most of the code. That makes these rules matter more:
 
 - [x] **Imports batches through Make.** The Prepare, Images and Status requests
       accept LinkedIn's batch shapes, refuse malformed and oversized input,
-      and return `post_batches` for requested posts. The three Make blueprints
-      cover acquisition, image refresh and fetches, and are checked by CI.
+      and return `post_batches` for requested posts. The two Make blueprints
+      cover acquisition and recovery, and are checked by CI.
 - [x] **Complete posts wait for review.** Text, links, images, dates, featured
       images, alt text, YouTube embeds, reshares with 200 characters or more of
       their own text, and a LinkedIn attribution.
@@ -69,8 +69,7 @@ AI models write most of the code. That makes these rules matter more:
       lists.
 - [x] **WordPress's own tools are used first.** HTML parsing, safe HTTP
       requests, redirects, block serialization, WP-Cron, the Settings API,
-      REST schemas, Site Health, fast token hashes and translation functions
-      replace private copies of the same facilities.
+      Site Health, fast token hashes and translation functions.
 - [x] **Uninstall is clean.** Removing the plugin deletes its options, cron,
       transients and queue tables, and leaves imported posts and media alone.
 - [x] **Every change is checked automatically.** Formatting on commit and in
@@ -80,7 +79,7 @@ AI models write most of the code. That makes these rules matter more:
       matrix imports into a real WordPress and MariaDB on PHP 8.1 and 8.6,
       WordPress 6.9 and the newest release, with the coming release weekly and
       nginx with PHP-FPM.
-- [x] **Make is documented.** `docs/make.md` covers the token, the three
+- [x] **Make is documented.** `docs/make.md` covers the token, the two
       blueprints, testing with a small batch, scheduling and confidential data.
 - [x] **Quality is enforced automatically.** CI limits complexity, requires
       types and measures coverage; one command runs every quick check, and

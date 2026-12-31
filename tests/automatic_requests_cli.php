@@ -255,7 +255,7 @@ pmir_check($seen !== null && $seen->outcome === 'skipped' && $seen->reason === P
 // An already imported post is not replaced by an automatic request.
 $imported = 'urn:li:share:635041';
 ar_reset();
-$wpdb->insert(pmir_table('jobs'), ['urn' => $imported, 'payload' => '{}', 'published_ms' => 1, 'state' => 'imported', 'wp_id' => 4321, 'links_ready' => 1]);
+$wpdb->insert(pmir_table('jobs'), ['urn' => $imported, 'payload' => '{}', 'published_ms' => 1, 'state' => 'imported', 'wp_id' => 4321]);
 $wpdb->insert(pmir_table('images'), ['post_urn' => $imported, 'position' => 1, 'urn' => 'urn:li:image:Old1', 'attachment_id' => 77]);
 pmir_request_post($imported, 'automatic');
 $duplicate = ar_prepare([
@@ -271,7 +271,7 @@ pmir_check(ar_row('requests', 'urn', $imported) === null, 'the arrived duplicate
 
 // A person's request on top of an automatic one replaces the imported post.
 ar_reset();
-$wpdb->insert(pmir_table('jobs'), ['urn' => $imported, 'payload' => '{}', 'published_ms' => 1, 'state' => 'imported', 'wp_id' => 4321, 'links_ready' => 1]);
+$wpdb->insert(pmir_table('jobs'), ['urn' => $imported, 'payload' => '{}', 'published_ms' => 1, 'state' => 'imported', 'wp_id' => 4321]);
 $wpdb->insert(pmir_table('images'), ['post_urn' => $imported, 'position' => 1, 'urn' => 'urn:li:image:Old1', 'attachment_id' => 77]);
 pmir_request_post($imported, 'automatic');
 pmir_check(pmir_request_post($imported), 'a person takes over an automatic request');

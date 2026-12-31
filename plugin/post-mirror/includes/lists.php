@@ -18,11 +18,6 @@ if (!class_exists('Pmir_List_Table')) {
     {
         protected int $per_page = 20;
 
-        public function __construct(mixed $args = [])
-        {
-            parent::__construct($args);
-        }
-
         public function pmir_plural(): string
         {
             return (string) $this->_args['plural'];
@@ -36,12 +31,11 @@ if (!class_exists('Pmir_List_Table')) {
         protected function paging_args(): array
         {
             // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only list controls; no action is taken here.
-            $paged = isset($_REQUEST['paged']) ? max(1, absint($_REQUEST['paged'])) : 1;
             $order = isset($_REQUEST['order']) && strtolower(sanitize_key(wp_unslash($_REQUEST['order']))) === 'desc' ? 'DESC' : 'ASC';
             $orderby = isset($_REQUEST['orderby']) ? sanitize_key(wp_unslash($_REQUEST['orderby'])) : '';
             $search = isset($_REQUEST['s']) ? sanitize_text_field(wp_unslash($_REQUEST['s'])) : '';
             // phpcs:enable WordPress.Security.NonceVerification.Recommended
-            return [$paged, $orderby, $order, $search];
+            return [$this->get_pagenum(), $orderby, $order, $search];
         }
 
         protected function item_urn(mixed $item): string
@@ -71,7 +65,6 @@ if (!class_exists('Pmir_List_Table')) {
             $this->set_pagination_args([
                 'total_items' => (int) $total,
                 'per_page' => $this->per_page,
-                'total_pages' => (int) ceil($total / $this->per_page),
             ]);
         }
 
@@ -88,16 +81,21 @@ if (!class_exists('Pmir_List_Table')) {
             ];
         }
 
-        protected function view_link(string $page, string $key, string $label, int $count, string $current): string
+        /**
+         * @param array<string, array{0: string, 1: int}> $views
+         * @return array<string, string>
+         */
+        protected function view_links(string $page, array $views, string $current): array
         {
-            $url = pmir_admin_page_url($page, ['view' => $key]);
-            return sprintf(
-                '<a href="%s"%s>%s <span class="count">(%s)</span></a>',
-                esc_url($url),
-                $key === $current ? ' class="current" aria-current="page"' : '',
-                esc_html($label),
-                esc_html((string) (int) $count),
-            );
+            $links = [];
+            foreach ($views as $key => [$label, $count]) {
+                $links[$key] = [
+                    'url' => pmir_admin_page_url($page, ['view' => $key]),
+                    'label' => esc_html($label) . ' <span class="count">(' . esc_html((string) (int) $count) . ')</span>',
+                    'current' => $key === $current,
+                ];
+            }
+            return $this->get_views_links($links);
         }
 
         /**
@@ -106,36 +104,12 @@ if (!class_exists('Pmir_List_Table')) {
         protected function lists_views(string $current): array
         {
             $counts = pmir_list_view_counts();
-            return [
-                'problems' => $this->view_link(
-                    'post-mirror-lists',
-                    'problems',
-                    __('Failed and blocked', 'post-mirror'),
-                    $counts['problems'],
-                    $current,
-                ),
-                'skipped' => $this->view_link(
-                    'post-mirror-lists',
-                    'skipped',
-                    __('Skipped', 'post-mirror'),
-                    $counts['skipped'],
-                    $current,
-                ),
-                'rejected' => $this->view_link(
-                    'post-mirror-lists',
-                    'rejected',
-                    __('Rejected', 'post-mirror'),
-                    $counts['rejected'],
-                    $current,
-                ),
-                'requests' => $this->view_link(
-                    'post-mirror-lists',
-                    'requests',
-                    __('Requested', 'post-mirror'),
-                    $counts['requests'],
-                    $current,
-                ),
-            ];
+            return $this->view_links('post-mirror-lists', [
+                'problems' => [__('Failed and blocked', 'post-mirror'), $counts['problems']],
+                'skipped' => [__('Skipped', 'post-mirror'), $counts['skipped']],
+                'rejected' => [__('Rejected', 'post-mirror'), $counts['rejected']],
+                'requests' => [__('Requested', 'post-mirror'), $counts['requests']],
+            ], $current);
         }
 
         /**
@@ -144,29 +118,11 @@ if (!class_exists('Pmir_List_Table')) {
         protected function report_views(string $current): array
         {
             $counts = pmir_report_view_counts();
-            return [
-                'reasons_rejected' => $this->view_link(
-                    'post-mirror-report',
-                    'reasons_rejected',
-                    __('Rejected reasons', 'post-mirror'),
-                    $counts['reasons_rejected'],
-                    $current,
-                ),
-                'reasons_skipped' => $this->view_link(
-                    'post-mirror-report',
-                    'reasons_skipped',
-                    __('Skipped reasons', 'post-mirror'),
-                    $counts['reasons_skipped'],
-                    $current,
-                ),
-                'skipped_reshares' => $this->view_link(
-                    'post-mirror-report',
-                    'skipped_reshares',
-                    __('Skipped reshares', 'post-mirror'),
-                    $counts['skipped_reshares'],
-                    $current,
-                ),
-            ];
+            return $this->view_links('post-mirror-report', [
+                'reasons_rejected' => [__('Rejected reasons', 'post-mirror'), $counts['reasons_rejected']],
+                'reasons_skipped' => [__('Skipped reasons', 'post-mirror'), $counts['reasons_skipped']],
+                'skipped_reshares' => [__('Skipped reshares', 'post-mirror'), $counts['skipped_reshares']],
+            ], $current);
         }
     }
 }
@@ -285,10 +241,11 @@ class Pmir_Seen_Table extends Pmir_List_Table
     /** @var list<string>|null */
     private ?array $reasons;
 
-    public function __construct(mixed $outcome, mixed $reasons = null)
+    /** @param list<string>|null $reasons */
+    public function __construct(string $outcome, ?array $reasons = null)
     {
-        $this->outcome = (string) $outcome;
-        $this->reasons = is_array($reasons) ? array_values(array_map('strval', $reasons)) : null;
+        $this->outcome = $outcome;
+        $this->reasons = $reasons;
         parent::__construct([
             'singular' => 'post',
             'plural' => 'post-mirror-' . $this->outcome,
@@ -547,9 +504,9 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
      * @param list<array<string, mixed>> $rows
      * @param array<string, int>|null $counts
      */
-    public function __construct(mixed $kind, array $rows, ?array $counts = null)
+    public function __construct(string $kind, array $rows, ?array $counts = null)
     {
-        $this->kind = (string) $kind;
+        $this->kind = $kind;
         $this->rows = $rows;
         $this->counts = $counts ?? [$this->kind => count($this->rows)];
         parent::__construct([
@@ -596,15 +553,9 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
         ];
         $views = [];
         foreach ($labels as $key => $label) {
-            $views[$key] = $this->view_link(
-                'post-mirror-reconcile',
-                $key,
-                $label,
-                $this->counts[$key] ?? 0,
-                $this->kind,
-            );
+            $views[$key] = [$label, $this->counts[$key] ?? 0];
         }
-        return $views;
+        return $this->view_links('post-mirror-reconcile', $views, $this->kind);
     }
 
     public function prepare_items(): void
@@ -683,9 +634,9 @@ class Pmir_Reasons_Table extends Pmir_List_Table
 {
     private string $outcome;
 
-    public function __construct(mixed $outcome)
+    public function __construct(string $outcome)
     {
-        $this->outcome = (string) $outcome;
+        $this->outcome = $outcome;
         parent::__construct([
             'singular' => 'reason',
             'plural' => 'post-mirror-reasons-' . $this->outcome,
@@ -808,19 +759,18 @@ function pmir_report_view_counts(): array
         'reasons_skipped' => $reason_count('skipped'),
         'skipped_reshares' => (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts s
-             WHERE s.outcome = 'skipped' AND s.reason IN (%s, %s)
+             WHERE s.outcome = 'skipped' AND s.reason = %s
              AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)",
             PMIR_SHORT_RESHARE_REASON,
-            PMIR_LEGACY_RESHARE_REASON,
         )),
     ];
 }
 
 /** Return the list table for a bulk action identifier, or null. */
-function pmir_list_table_for(mixed $which): ?Pmir_List_Table
+function pmir_list_table_for(string $which): ?Pmir_List_Table
 {
     pmir_require_list_tables();
-    switch ((string) $which) {
+    switch ($which) {
         case 'problems':
             return new Pmir_Problems_Table();
         case 'skipped':
@@ -837,7 +787,7 @@ function pmir_list_table_for(mixed $which): ?Pmir_List_Table
         case 'reconcile_in_trash':
         case 'reconcile_reassigned':
         case 'reconcile_unknown_imports':
-            return new Pmir_Reconcile_Table(substr((string) $which, strlen('reconcile_')), []);
+            return new Pmir_Reconcile_Table(substr($which, strlen('reconcile_')), []);
     }
     return null;
 }

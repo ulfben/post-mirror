@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- These helpers run the plugin's own queue writes and deciding reads.
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain database error text, never printed as HTML.
 
-const PMIR_SCHEMA_VERSION = 7;
+const PMIR_SCHEMA_VERSION = 8;
 
 /** A queue write or a deciding read failed at the database. */
 class PmirDatabaseException extends RuntimeException {}
@@ -215,69 +215,70 @@ function pmir_install_schema(): void
     // LinkedIn IDs are case-sensitive; WordPress's default collation is not.
     $urn = 'varchar(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL';
     $charset = $wpdb->get_charset_collate();
-    dbDelta("CREATE TABLE $jobs (
+    // state is pending, imported, failed or blocked. attempts and retry_at count
+    // failed tries and set the next one; last_progress is the health time;
+    // links_spent_ms and links_started_ms carry the link lookup budget.
+    // Integers have widths because dbDelta() before WordPress 7.2 otherwise
+    // always finds a difference on MariaDB.
+    $queries = [
+        "CREATE TABLE $jobs (
         urn $urn,
         payload longtext,
-        published_ms bigint NOT NULL,
+        published_ms bigint(20) NOT NULL,
         state varchar(20) NOT NULL DEFAULT 'pending',
-        wp_id bigint,
+        wp_id bigint(20),
         error text,
-        attempts int NOT NULL DEFAULT 0,
-        retry_at bigint NOT NULL DEFAULT 0,
-        last_progress bigint NOT NULL DEFAULT 0,
-        links_ready tinyint NOT NULL DEFAULT 0,
-        links_spent_ms bigint NOT NULL DEFAULT 0,
-        links_started_ms bigint NOT NULL DEFAULT 0,
-        ready_at bigint NOT NULL DEFAULT 0,
+        attempts int(11) NOT NULL DEFAULT 0,
+        retry_at bigint(20) NOT NULL DEFAULT 0,
+        last_progress bigint(20) NOT NULL DEFAULT 0,
+        links_spent_ms bigint(20) NOT NULL DEFAULT 0,
+        links_started_ms bigint(20) NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY state (state, retry_at)
-    ) $charset;");
-    dbDelta("CREATE TABLE $images (
+    ) $charset;",
+        "CREATE TABLE $images (
         post_urn $urn,
-        position int NOT NULL,
+        position int(11) NOT NULL,
         urn $urn,
         url text,
-        expires bigint,
+        expires bigint(20),
         alt text,
-        attachment_id bigint,
-        unavailable int NOT NULL DEFAULT 0,
+        attachment_id bigint(20),
+        unavailable int(11) NOT NULL DEFAULT 0,
         PRIMARY KEY  (post_urn, position),
         KEY urn (urn)
-    ) $charset;");
-    dbDelta("CREATE TABLE $links (
+    ) $charset;",
+        "CREATE TABLE $links (
         post_urn $urn,
-        position int NOT NULL,
+        position int(11) NOT NULL,
         url text NOT NULL,
         destination text,
         label text,
-        resolved tinyint NOT NULL DEFAULT 0,
+        resolved tinyint(4) NOT NULL DEFAULT 0,
         PRIMARY KEY  (post_urn, position),
         KEY pending (post_urn, resolved)
-    ) $charset;");
-    dbDelta("CREATE TABLE $seen (
+    ) $charset;",
+        "CREATE TABLE $seen (
         urn $urn,
         outcome varchar(20) NOT NULL,
         reason text NOT NULL,
-        first_seen bigint NOT NULL,
-        last_seen bigint NOT NULL,
-        seen int NOT NULL DEFAULT 1,
+        first_seen bigint(20) NOT NULL,
+        last_seen bigint(20) NOT NULL,
+        seen int(11) NOT NULL DEFAULT 1,
         PRIMARY KEY  (urn),
         KEY outcome (outcome)
-    ) $charset;");
-    dbDelta("CREATE TABLE $requests (
+    ) $charset;",
+        "CREATE TABLE $requests (
         urn $urn,
-        requested_at bigint NOT NULL,
+        requested_at bigint(20) NOT NULL,
         requested_by varchar(20) NOT NULL DEFAULT 'person',
-        attempts int NOT NULL DEFAULT 0,
+        attempts int(11) NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY waiting (requested_at, urn)
-    ) $charset;");
-    // The version is saved last, so an upgrade that failed is tried again.
-    $filled = $wpdb->query($wpdb->prepare(
-        "UPDATE {$wpdb->prefix}pmir_jobs SET last_progress = %d WHERE last_progress = 0",
-        time(),
-    ));
-    if ($filled !== false) {
+    ) $charset;",
+    ];
+    dbDelta($queries);
+    if (dbDelta($queries, false) === []) {
         update_option('pmir_schema_version', PMIR_SCHEMA_VERSION);
     }
 }

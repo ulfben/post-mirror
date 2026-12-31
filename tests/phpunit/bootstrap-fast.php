@@ -7,138 +7,21 @@
 
 ini_set('memory_limit', '512M');
 
-function pmir_phpunit_remove_tree(string $path): void
-{
-    if (!is_dir($path)) {
-        if (is_file($path)) {
-            unlink($path);
-        }
-        return;
-    }
-    $items = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST,
-    );
-    foreach ($items as $item) {
-        if ($item->isDir()) {
-            rmdir($item->getPathname());
-        } else {
-            unlink($item->getPathname());
-        }
-    }
-    rmdir($path);
-}
-
-function pmir_phpunit_download(string $url, string $path): void
-{
-    if (function_exists('curl_init')) {
-        $file = fopen($path, 'wb');
-        if ($file === false) {
-            throw new RuntimeException('Could not write WordPress archive to ' . $path);
-        }
-        $handle = curl_init($url);
-        curl_setopt($handle, CURLOPT_FILE, $file);
-        curl_setopt($handle, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($handle, CURLOPT_MAXREDIRS, 5);
-        curl_setopt($handle, CURLOPT_FAILONERROR, true);
-        curl_setopt($handle, CURLOPT_TIMEOUT, 120);
-        $success = curl_exec($handle);
-        $error = curl_error($handle);
-        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-        curl_close($handle);
-        fclose($file);
-        if ($success === false || $status >= 400) {
-            @unlink($path);
-            throw new RuntimeException('Could not download WordPress from ' . $url . ': ' . $error);
-        }
-        return;
-    }
-    $contents = @file_get_contents($url);
-    if ($contents === false) {
-        throw new RuntimeException('Could not download WordPress from ' . $url);
-    }
-    file_put_contents($path, $contents);
-}
-
-function pmir_phpunit_install_wordpress(string $cache): void
-{
-    if (!is_dir($cache) && !mkdir($cache, 0777, true) && !is_dir($cache)) {
-        throw new RuntimeException('Could not create WordPress cache directory: ' . $cache);
-    }
-    $url = (string) (getenv('PMIR_WORDPRESS_URL') ?: 'https://wordpress.org/latest.tar.gz');
-    $archive = $cache . '/latest.tar.gz';
-    $staging = $cache . '/extract-' . getmypid();
-    pmir_phpunit_download($url, $archive);
-    pmir_phpunit_remove_tree($staging);
-    mkdir($staging, 0777, true);
-    try {
-        $phar = new PharData($archive);
-        $phar->extractTo($staging, null, true);
-    } catch (Throwable $exception) {
-        pmir_phpunit_remove_tree($staging);
-        @unlink($archive);
-        throw new RuntimeException('Could not extract WordPress from ' . $url . ': ' . $exception->getMessage());
-    }
-    $root = $staging . '/wordpress';
-    if (!is_file($root . '/wp-includes/version.php')) {
-        pmir_phpunit_remove_tree($staging);
-        @unlink($archive);
-        throw new RuntimeException('The WordPress archive from ' . $url . ' did not contain wordpress/wp-includes/version.php');
-    }
-    $target = $cache . '/wordpress';
-    pmir_phpunit_remove_tree($target);
-    rename($root, $target);
-    pmir_phpunit_remove_tree($staging);
-    @unlink($archive);
-}
-
-if (PHP_SAPI === 'cli' && ($_SERVER['argv'][1] ?? '') === '--pmir-install-wordpress') {
-    pmir_phpunit_install_wordpress((string) ($_SERVER['argv'][2] ?? ''));
-    exit(0);
-}
-
-function pmir_phpunit_install_wordpress_separately(string $cache): void
-{
-    if (!function_exists('proc_open')) {
-        pmir_phpunit_install_wordpress($cache);
-        return;
-    }
-    $pipes = [];
-    $process = proc_open(
-        [PHP_BINARY, __FILE__, '--pmir-install-wordpress', $cache],
-        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-        $pipes,
-    );
-    if (!is_resource($process)) {
-        pmir_phpunit_install_wordpress($cache);
-        return;
-    }
-    $stdout = stream_get_contents($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
-    $status = proc_close($process);
-    if ($status !== 0) {
-        throw new RuntimeException('Could not install WordPress: ' . trim((string) $stderr . ' ' . (string) $stdout));
-    }
-}
-
-function pmir_phpunit_wordpress_dir(): string
-{
-    $configured = getenv('PMIR_WORDPRESS_DIR');
-    if (is_string($configured) && $configured !== '' && is_file(rtrim($configured, '/\\') . '/wp-includes/version.php')) {
-        return rtrim($configured, '/\\');
-    }
-    $cache = dirname(__DIR__, 2) . '/.wp-cache';
-    $root = $cache . '/wordpress';
-    if (!is_file($root . '/wp-includes/version.php')) {
-        pmir_phpunit_install_wordpress_separately($cache);
-    }
-    return $root;
-}
-
-$wordpress = pmir_phpunit_wordpress_dir();
 $repository = dirname(__DIR__, 2);
+$configured = getenv('PMIR_WORDPRESS_DIR');
+if (is_string($configured) && $configured !== '') {
+    $wordpress = rtrim($configured, '/\\');
+    if (!is_file($wordpress . '/wp-includes/version.php')) {
+        fwrite(STDERR, "PMIR_WORDPRESS_DIR does not contain WordPress ($wordpress).\n");
+        exit(1);
+    }
+} else {
+    $wordpress = $repository . '/.wp-cache/wordpress';
+    if (!is_file($wordpress . '/wp-includes/version.php')) {
+        fwrite(STDERR, "WordPress is not installed in .wp-cache/wordpress. Run scripts/install_wordpress.sh first, or set PMIR_WORDPRESS_DIR.\n");
+        exit(1);
+    }
+}
 
 define('ABSPATH', $wordpress . '/');
 define('WPINC', 'wp-includes');

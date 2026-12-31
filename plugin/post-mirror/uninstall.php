@@ -12,7 +12,6 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall removes the plugin's own queue tables and short-lived admin transients.
 
 $pmir_options = [
-    'pmir_worker_key',
     'pmir_token_hash',
     'pmir_organization',
     'pmir_author',

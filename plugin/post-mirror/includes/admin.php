@@ -181,64 +181,53 @@ function pmir_render_organization_field(): void
 function pmir_render_author_field(): void
 {
     $author = (int) get_option('pmir_author', 0);
-    $users = get_users(['capability' => 'edit_posts', 'orderby' => 'display_name']);
+    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_dropdown_users() builds escaped markup.
+    echo wp_dropdown_users([
+        'capability' => 'edit_posts',
+        'name' => 'pmir_author',
+        'id' => 'pmir_author',
+        'selected' => $author,
+        'show_option_none' => esc_html__('Select an author', 'post-mirror'),
+        'option_none_value' => 0,
+        'echo' => false,
+    ]);
     ?>
-    <select id="pmir_author" name="pmir_author">
-        <option value="0"><?php echo esc_html__('Select an author', 'post-mirror'); ?></option>
-        <?php foreach ($users as $user_row) : ?>
-            <option value="<?php echo esc_attr((string) $user_row->ID); ?>"<?php
-            if ($author === (int) $user_row->ID) {
-                echo ' selected="selected"';
-            }
-            ?>><?php echo esc_html($user_row->display_name); ?></option>
-        <?php endforeach; ?>
-    </select>
     <p class="description"><?php echo esc_html__('Imported posts are saved as drafts and then left Pending Review under this author.', 'post-mirror'); ?></p>
     <?php
 }
 
 function pmir_render_category_field(): void
 {
-    $category = (int) get_option('pmir_category', 0);
-    $categories = taxonomy_exists('category') ? get_terms(['taxonomy' => 'category', 'hide_empty' => false]) : [];
-    if (is_wp_error($categories)) {
-        $categories = [];
-    }
+    pmir_render_taxonomy_field('category', 'pmir_category');
     ?>
-    <select id="pmir_category" name="pmir_category">
-        <option value="0"><?php echo esc_html__('None', 'post-mirror'); ?></option>
-        <?php foreach ($categories as $term) : ?>
-            <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
-            if ($category === (int) $term->term_id) {
-                echo ' selected="selected"';
-            }
-            ?>><?php echo esc_html($term->name); ?></option>
-        <?php endforeach; ?>
-    </select>
     <p class="description"><?php echo esc_html__('Optional. Applied to every imported post.', 'post-mirror'); ?></p>
     <?php
 }
 
 function pmir_render_tag_field(): void
 {
-    $tag = (int) get_option('pmir_tag', 0);
-    $tags = taxonomy_exists('post_tag') ? get_terms(['taxonomy' => 'post_tag', 'hide_empty' => false]) : [];
-    if (is_wp_error($tags)) {
-        $tags = [];
-    }
+    pmir_render_taxonomy_field('post_tag', 'pmir_tag');
     ?>
-    <select id="pmir_tag" name="pmir_tag">
-        <option value="0"><?php echo esc_html__('None', 'post-mirror'); ?></option>
-        <?php foreach ($tags as $term) : ?>
-            <option value="<?php echo esc_attr((string) $term->term_id); ?>"<?php
-            if ($tag === (int) $term->term_id) {
-                echo ' selected="selected"';
-            }
-            ?>><?php echo esc_html($term->name); ?></option>
-        <?php endforeach; ?>
-    </select>
     <p class="description"><?php echo esc_html__('Optional. Applied to every imported post.', 'post-mirror'); ?></p>
     <?php
+}
+
+function pmir_render_taxonomy_field(string $taxonomy, string $name): void
+{
+    if (!taxonomy_exists($taxonomy)) {
+        return;
+    }
+    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_dropdown_categories() builds escaped markup.
+    wp_dropdown_categories([
+        'taxonomy' => $taxonomy,
+        'name' => $name,
+        'id' => $name,
+        'selected' => (int) get_option($name, 0),
+        'show_option_none' => esc_html__('None', 'post-mirror'),
+        'option_none_value' => '0',
+        'hide_empty' => 0,
+        'orderby' => 'name',
+    ]);
 }
 
 function pmir_render_omit_trailing_people_field(): void
@@ -247,11 +236,7 @@ function pmir_render_omit_trailing_people_field(): void
     ?>
     <input type="hidden" name="pmir_omit_trailing_people" value="1" />
     <label for="pmir_keep_trailing_people">
-        <input type="checkbox" id="pmir_keep_trailing_people" name="pmir_omit_trailing_people" value="0"<?php
-        if (!$omit_trailing_people) {
-            echo ' checked="checked"';
-        }
-    ?> />
+        <input type="checkbox" id="pmir_keep_trailing_people" name="pmir_omit_trailing_people" value="0"<?php checked(!$omit_trailing_people); ?> />
         <?php echo esc_html__('Keep trailing paragraphs that only tag people', 'post-mirror'); ?>
     </label>
     <p class="description"><?php echo esc_html__('When unchecked (the default), a trailing paragraph that only tags people is left out of imported posts.', 'post-mirror'); ?></p>
@@ -298,7 +283,7 @@ function pmir_handle_retry(): void
 }
 
 /** Local date and time for an ISO string or Unix timestamp. */
-function pmir_admin_time(mixed $value): string
+function pmir_admin_time(int|string $value): string
 {
     $timestamp = is_numeric($value) ? (int) $value : strtotime((string) $value);
     $date = $timestamp > 0 ? wp_date('Y-m-d H:i:s', $timestamp) : '';
@@ -306,16 +291,14 @@ function pmir_admin_time(mixed $value): string
 }
 
 /** Print the settings and status page. */
-function pmir_render_settings_page(mixed $new_token = ''): void
+function pmir_render_settings_page(string $new_token = ''): void
 {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to view this page.', 'post-mirror'), '', ['response' => 403]);
     }
     nocache_headers();
     pmir_require_list_tables();
-    $status = pmir_route_status();
-    $health = $status['health'];
-    $new_token = is_string($new_token) ? $new_token : '';
+    $status = pmir_status_summary();
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
     $scheme = is_string($scheme) ? $scheme : null;
     $prepare_url = set_url_scheme(rest_url('post-mirror/v1/prepare'), $scheme);
@@ -341,17 +324,6 @@ function pmir_render_settings_page(mixed $new_token = ''): void
             <div class="notice notice-warning">
                 <p><strong><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></strong></p>
                 <p><?php echo esc_html(pmir_https_warning()); ?></p>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($health['messages'] !== []) : ?>
-            <div class="notice notice-error">
-                <p><strong><?php echo esc_html__('Post Mirror needs attention', 'post-mirror'); ?></strong></p>
-                <ul>
-                    <?php foreach ($health['messages'] as $message) : ?>
-                        <li><?php echo esc_html($message); ?></li>
-                    <?php endforeach; ?>
-                </ul>
             </div>
         <?php endif; ?>
 
