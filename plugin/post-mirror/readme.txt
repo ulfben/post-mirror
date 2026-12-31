@@ -60,9 +60,9 @@ No. Post Mirror is for single-site WordPress installations.
 = Does it warn when the site uses HTTP? =
 
 Yes. When the site address starts with http:// outside local development, Site
-Health and the settings page warn that the Make token can be read on the way
-and to switch the site to HTTPS. Requests are still accepted for proxies that
-terminate HTTPS in front of an HTTP address.
+Health and the Settings tab under Settings > Post Mirror warn that the Make
+token can be read on the way and to switch the site to HTTPS. Requests are
+still accepted for proxies that terminate HTTPS in front of an HTTP address.
 
 == Changelog ==
 

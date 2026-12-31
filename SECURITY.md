@@ -17,7 +17,7 @@ is shown once. To replace it, press **Create a new token** there; the old
 token stops working immediately. Update the connection in Make, choose it in
 the HTTP modules, and delete the old connection. The token is sent with every
 Make request: use HTTPS so it cannot be read on the way. When the site address
-uses HTTP outside local development, Site Health and the settings page warn
+uses HTTP outside local development, Site Health and the **Settings** tab warn
 that the token can be read on the way and to switch the site to HTTPS.
 
 ## In WordPress
@@ -26,7 +26,7 @@ that the token can be read on the way and to switch the site to HTTPS.
   database access. It does not run as root and needs no separate server or
   account.
 - Only administrators with `manage_options` can open **Settings > Post Mirror**,
-  its Lists, Reconcile and Report pages, or change its settings. Every form,
+  its **Lists**, **Reconcile** and **Report** tabs, or change its settings. Every form,
   fetch button and bulk action has a nonce, and all output is escaped.
 - The plugin has its own queue tables. It does not read or change other
   plugins' data.

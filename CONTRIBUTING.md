@@ -165,10 +165,11 @@ on again in the Actions tab.
     classification and storage.
   - `includes/rest-images.php`: the `/images` route, image answers, validation
     and storage.
-  - `includes/admin.php`: settings, status page and administrative actions.
+  - `includes/admin.php`: the Post Mirror page, its tabs, settings and
+    administrative actions.
   - `includes/commands.php`: fetch requests, reconciliation and reporting.
-  - `includes/admin-commands.php`: fetch, reconcile, report and retry-all
-    pages, forms and bulk actions.
+  - `includes/admin-commands.php`: the Lists, Reconcile and Report tabs, fetch,
+    retry-all, forms and bulk actions.
   - `includes/lists.php`: the `WP_List_Table` lists for problems, skipped,
     rejected and requested posts, reconcile differences and report reasons.
   - `includes/doctor.php`: Site Health tests and debug information.
