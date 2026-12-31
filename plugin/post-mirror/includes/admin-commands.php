@@ -298,8 +298,7 @@ function pmir_render_reconcile_tab(): void
     $table = new Pmir_Reconcile_Table($view, $report[$view], $report['counts']);
     $table->prepare_items();
     ?>
-        <p><?php esc_html_e('Reconcile lists posts that are missing from WordPress, in the trash, reassigned to another source, or unknown to the queue.', 'post-mirror'); ?></p>
-        <p><?php esc_html_e('This page compares the import queue with WordPress and changes nothing. Use Fetch to request a post again.', 'post-mirror'); ?></p>
+        <p><?php esc_html_e('Compares the import queue with WordPress and changes nothing. Use Fetch to request a post again.', 'post-mirror'); ?></p>
         <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
         <?php pmir_render_fetch_form(); ?>
         <h2><?php echo esc_html($sections[$view]); ?></h2>

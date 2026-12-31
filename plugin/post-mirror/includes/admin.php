@@ -40,7 +40,7 @@ function pmir_admin_menu(): void
  */
 function pmir_admin_url(string $tab = 'settings', array $args = []): string
 {
-    if ($tab !== '' && $tab !== 'settings') {
+    if ($tab !== 'settings') {
         $args = ['tab' => $tab] + $args;
     }
     $url = admin_url('options-general.php?page=post-mirror');
