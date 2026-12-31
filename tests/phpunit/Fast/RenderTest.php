@@ -165,11 +165,32 @@ final class RenderTest extends TestCase
 
     public function testTrimsUnicodeWhitespaceAtBlockBoundaries(): void
     {
-        $this->markTestSkipped(
-            'Fault: pmir_boundary_trim() runs without /u and only matches ASCII \\s, so a non-breaking space at a boundary is left in place or has one byte stripped, corrupting UTF-8 (see task 053 result).',
-        );
         $this->assertSame('hello', \pmir_boundary_trim("\u{00A0}hello\u{00A0}"));
         $this->assertSame('hello', \pmir_boundary_trim(" \u{00A0}<br>hello<br>\n"));
+    }
+
+    #[DataProvider('lastLetterProvider')]
+    public function testKeepsTheLastLetterBeforeAYouTubeLink(string $text): void
+    {
+        $url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+        $blocks = \pmir_paragraph_blocks([$text . "\n" . $url], static fn(string $link): array => [$link, $link]);
+        $this->assertSame([\pmir_paragraph_block($text), \pmir_youtube_embed_block($url)], $blocks);
+    }
+
+    /** In UTF-8 these letters end in a byte that is a space on its own: A0 or 85. */
+    public static function lastLetterProvider(): array
+    {
+        return [
+            'a with grave' => ['Voilà'],
+            'A with ring' => ['SMÅ'],
+        ];
+    }
+
+    public function testLiftsAYouTubeLinkFollowedByANonBreakingSpace(): void
+    {
+        $url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+        $blocks = \pmir_paragraph_blocks([$url . "\u{00A0}\nAfter"], static fn(string $link): array => [$link, $link]);
+        $this->assertSame([\pmir_youtube_embed_block($url), \pmir_paragraph_block('After')], $blocks);
     }
 
     #[DataProvider('lineEndProvider')]

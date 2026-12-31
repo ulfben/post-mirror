@@ -125,14 +125,14 @@ function pmir_youtube_embed_block(string $url): string
 
 function pmir_boundary_trim(mixed $value): string
 {
-    $value = (string) preg_replace('~(*UCP)^(?:\s|<br\s*/?>)+~i', '', (string) $value);
-    return (string) preg_replace('~(*UCP)(?:\s|<br\s*/?>)+$~i', '', $value);
+    $value = (string) preg_replace('~(*UCP)^(?:\s|<br\s*/?>)+~iu', '', (string) $value);
+    return (string) preg_replace('~(*UCP)(?:\s|<br\s*/?>)+$~iu', '', $value);
 }
 
 /** The end of a link that is at the end of a line, or null when it is inline. */
 function pmir_line_end_at(string $html, int $offset): ?int
 {
-    if (preg_match('~(*UCP)\s*(?:[.,!?;:]\s*)?(?=<br\s*/?>|$)~', $html, $match, PREG_OFFSET_CAPTURE, $offset) === 1
+    if (preg_match('~(*UCP)\s*(?:[.,!?;:]\s*)?(?=<br\s*/?>|$)~u', $html, $match, PREG_OFFSET_CAPTURE, $offset) === 1
         && $match[0][1] === $offset) {
         return $offset + strlen($match[0][0]);
     }
