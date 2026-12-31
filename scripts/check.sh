@@ -87,6 +87,7 @@ check_phpcs() {
 }
 
 check_phpunit() {
+    bash scripts/install_wordpress.sh || return $?
     run_php vendor/bin/phpunit --configuration phpunit.xml.dist
 }
 
