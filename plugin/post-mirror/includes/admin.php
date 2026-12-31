@@ -266,32 +266,6 @@ function pmir_generate_token(): string
     return $token;
 }
 
-/** Reset one failed or blocked job so the worker tries it again. */
-function pmir_retry_job(string $urn): bool
-{
-    global $wpdb;
-    $jobs = pmir_table('jobs');
-    $state = pmir_db_var($wpdb->prepare(
-        "SELECT state FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s",
-        $urn,
-    ));
-    if (!in_array($state, ['failed', 'blocked'], true)) {
-        return false;
-    }
-    pmir_db_write($wpdb->prepare(
-        "UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s",
-        $urn,
-    ));
-    pmir_db_update($jobs, [
-        'state' => 'pending',
-        'attempts' => 0,
-        'error' => null,
-        'retry_at' => 0,
-        'last_progress' => time(),
-    ], ['urn' => $urn]);
-    return true;
-}
-
 /** Create a new Make token. */
 function pmir_handle_new_token(): void
 {

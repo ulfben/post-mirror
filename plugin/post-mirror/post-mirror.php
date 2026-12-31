@@ -38,6 +38,7 @@ require_once __DIR__ . '/includes/render.php';
 require_once __DIR__ . '/includes/links.php';
 require_once __DIR__ . '/includes/media.php';
 require_once __DIR__ . '/includes/post.php';
+require_once __DIR__ . '/includes/store.php';
 require_once __DIR__ . '/includes/queue.php';
 require_once __DIR__ . '/includes/commands.php';
 require_once __DIR__ . '/includes/rest.php';

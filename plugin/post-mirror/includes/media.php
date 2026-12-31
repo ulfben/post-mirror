@@ -98,27 +98,6 @@ function pmir_transient_post_status(mixed $status): bool
     return pmir_transient_status($status, false);
 }
 
-/** Defer every pending post waiting for this image instead of counting a strike. */
-function pmir_defer_transient_image(mixed $urn, mixed $status, int $now): void
-{
-    global $wpdb;
-    $reason = 'image: ' . $urn . ' is temporarily unavailable (LinkedIn status '
-        . pmir_image_status_text($status) . ')';
-    pmir_db_write($wpdb->prepare(
-        "UPDATE {$wpdb->prefix}pmir_jobs SET
-            error = CASE WHEN error IS NULL OR error LIKE %s THEN %s ELSE error END,
-            retry_at = GREATEST(retry_at, %d)
-         WHERE state = 'pending' AND urn IN (
-            SELECT post_urn FROM {$wpdb->prefix}pmir_images
-            WHERE urn = %s AND attachment_id IS NULL AND url IS NULL
-         )",
-        'image: % is temporarily unavailable (LinkedIn status %',
-        $reason,
-        (int) $now + 60,
-        (string) $urn,
-    ));
-}
-
 /** The deterministic slug older imports used for a LinkedIn post. */
 function pmir_post_slug(mixed $urn): string
 {
@@ -162,7 +141,7 @@ function pmir_find_media(mixed $post_urn, mixed $image_urn, ?int $position = nul
     if (!is_string($image_urn) || preg_match(PMIR_IMAGE_URN, $image_urn) !== 1) {
         throw new InvalidArgumentException(__('Invalid LinkedIn image identity', 'post-mirror'));
     }
-    $ids = array_values(array_unique(array_map('intval', pmir_db_col($wpdb->prepare(
+    $ids = array_values(array_unique(array_map('intval', pmir_db_col(
         "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
          JOIN {$wpdb->postmeta} m1 ON m1.post_id=p.ID
            AND m1.meta_key='_linkedin_mirror_image_source' AND m1.meta_value=%s
@@ -170,25 +149,24 @@ function pmir_find_media(mixed $post_urn, mixed $image_urn, ?int $position = nul
            AND m2.meta_key='_linkedin_mirror_post_source' AND m2.meta_value=%s
          WHERE p.post_type='attachment' AND p.post_status='inherit'
          ORDER BY p.ID",
-        $image_urn,
-        $post_urn,
-    )))));
+        [$image_urn, $post_urn],
+    ))));
     $title_prefix = 'linkedin-' . str_replace(':', '-', $post_urn) . '-';
     $title_suffix = '-' . substr(hash('sha256', $image_urn), 0, 12);
     if ($position !== null && $position > 0) {
-        $title_ids = pmir_db_col($wpdb->prepare(
+        $title_ids = pmir_db_col(
             "SELECT ID FROM {$wpdb->posts}
              WHERE post_type='attachment' AND post_status='inherit' AND post_title=%s
              ORDER BY ID",
-            pmir_media_title($post_urn, $image_urn, $position),
-        ));
+            [pmir_media_title($post_urn, $image_urn, $position)],
+        );
     } else {
-        $title_ids = pmir_db_col($wpdb->prepare(
+        $title_ids = pmir_db_col(
             "SELECT ID FROM {$wpdb->posts}
              WHERE post_type='attachment' AND post_status='inherit' AND post_title LIKE %s
              ORDER BY ID",
-            $wpdb->esc_like($title_prefix) . '%' . $wpdb->esc_like($title_suffix),
-        ));
+            [$wpdb->esc_like($title_prefix) . '%' . $wpdb->esc_like($title_suffix)],
+        );
         $pattern = '/^' . preg_quote($title_prefix, '/') . '[1-9][0-9]*' . preg_quote($title_suffix, '/') . '$/D';
         $title_ids = array_values(array_filter($title_ids, static function (string $id) use ($pattern): bool {
             return preg_match($pattern, (string) get_post_field('post_title', (int) $id)) === 1;

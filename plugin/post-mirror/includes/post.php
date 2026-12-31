@@ -52,30 +52,31 @@ function pmir_find_post(mixed $urn, string $slug): array
 function pmir_find_post_candidates(string $urn, string $slug, string $url): array
 {
     global $wpdb;
-    $candidates = pmir_db_col($wpdb->prepare(
+    $candidates = pmir_db_col(
         "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
          LEFT JOIN {$wpdb->postmeta} m ON m.post_id=p.ID AND m.meta_key='_linkedin_mirror_source'
          WHERE p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft')
            AND (m.meta_value=%s OR p.post_name=%s)
          ORDER BY p.ID LIMIT 2",
-        $urn,
-        $slug,
-    ));
+        [$urn, $slug],
+    );
     if ($candidates !== []) {
         return $candidates;
     }
     // Earlier imports may only carry the source link at the end of the text.
-    return pmir_db_col($wpdb->prepare(
+    return pmir_db_col(
         "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
          WHERE p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft')
            AND p.post_name<>%s
            AND (p.post_name=%s OR p.post_content LIKE %s OR p.post_content LIKE %s)
          ORDER BY p.ID",
-        'test-' . $slug,
-        $slug,
-        '%' . $wpdb->esc_like($url . $urn . '/') . '%',
-        '%' . $wpdb->esc_like($url . rawurlencode($urn) . '/') . '%',
-    ));
+        [
+            'test-' . $slug,
+            $slug,
+            '%' . $wpdb->esc_like($url . $urn . '/') . '%',
+            '%' . $wpdb->esc_like($url . rawurlencode($urn) . '/') . '%',
+        ],
+    );
 }
 
 function pmir_content_has_attribution(string $content, string $url, string $urn): bool
@@ -338,10 +339,10 @@ function pmir_parse_job_post(mixed $raw): PmirParsedPost
 function pmir_job_images(string $urn, PmirParsedPost $post): array
 {
     global $wpdb;
-    $rows = pmir_db_results($wpdb->prepare(
+    $rows = pmir_db_results(
         "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s ORDER BY position",
-        $urn,
-    ));
+        [$urn],
+    );
     if (count($post->images) !== count($rows)) {
         throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
     }
@@ -372,10 +373,10 @@ function pmir_job_link_map(string $urn): array
 {
     global $wpdb;
     $link_map = [];
-    $link_rows = pmir_db_results($wpdb->prepare(
+    $link_rows = pmir_db_results(
         "SELECT url, destination, label FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s ORDER BY position",
-        $urn,
-    ));
+        [$urn],
+    );
     foreach ($link_rows as $row) {
         $link_map[(string) $row->url] = [(string) $row->destination, (string) $row->label];
     }

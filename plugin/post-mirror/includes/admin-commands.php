@@ -178,25 +178,6 @@ function pmir_retry_all_form(): void
     <?php
 }
 
-/** Reset every failed and blocked job. Returns how many jobs were reset. */
-function pmir_retry_all_jobs(): int
-{
-    global $wpdb;
-    $urns = pmir_db_col("SELECT urn FROM {$wpdb->prefix}pmir_jobs WHERE state IN ('failed', 'blocked') ORDER BY urn");
-    if ($urns === []) {
-        return 0;
-    }
-    foreach ($urns as $urn) {
-        pmir_db_write($wpdb->prepare("UPDATE {$wpdb->prefix}pmir_images SET unavailable = 0 WHERE post_urn = %s", (string) $urn));
-    }
-    pmir_db_write($wpdb->prepare(
-        "UPDATE {$wpdb->prefix}pmir_jobs SET state = 'pending', attempts = 0, error = NULL, retry_at = 0, last_progress = %d
-         WHERE state IN ('failed', 'blocked')",
-        time(),
-    ));
-    return count($urns);
-}
-
 /** Apply a bulk action selected in one of the list tables. */
 function pmir_handle_list_bulk(): void
 {
