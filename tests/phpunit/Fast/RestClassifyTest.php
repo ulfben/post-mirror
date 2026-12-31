@@ -1,0 +1,765 @@
+<?php
+
+namespace PostMirror\Tests\Fast;
+
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use stdClass;
+use WP_Error;
+
+final class RestClassifyTest extends TestCase
+{
+    private const ORGANIZATION = 'urn:li:organization:123456';
+
+    /** @param array<string, mixed> $extra @return array<string, mixed> */
+    private static function raw(array $extra = []): array
+    {
+        return array_merge([
+            'id' => 'urn:li:share:1001',
+            'author' => self::ORGANIZATION,
+            'visibility' => 'PUBLIC',
+            'lifecycleState' => 'PUBLISHED',
+            'publishedAt' => 1669550430000,
+            'commentary' => 'Synthetic post',
+            'content' => [],
+        ], $extra);
+    }
+
+    #[DataProvider('statusTextProvider')]
+    public function testPrintsAStatusValue(mixed $value, string $expected): void
+    {
+        $this->assertSame($expected, \pmir_status_text($value));
+    }
+
+    public static function statusTextProvider(): array
+    {
+        return [
+            'string' => ['AVAILABLE', 'AVAILABLE'],
+            'integer' => [429, '429'],
+            'float' => [503.5, '503.5'],
+            'null' => [null, 'null'],
+            'true' => [true, 'true'],
+            'false' => [false, 'false'],
+            'list' => [[1, 2], '[1,2]'],
+            'map' => [['a' => 1], '{"a":1}'],
+            'object' => [(object) ['a' => 1], '{"a":1}'],
+        ];
+    }
+
+    #[DataProvider('errorStatusProvider')]
+    public function testReadsTheStatusFromAnErrorEntry(mixed $error, mixed $expected): void
+    {
+        $this->assertSame($expected, \pmir_error_status($error));
+    }
+
+    public static function errorStatusProvider(): array
+    {
+        return [
+            'array status' => [['status' => 404], 404],
+            'array string status' => [['status' => '503'], '503'],
+            'array missing status' => [['message' => 'gone'], null],
+            'array null status' => [['status' => null], null],
+            'object' => [(object) ['status' => 404], null],
+            'string' => ['404', null],
+            'null' => [null, null],
+        ];
+    }
+
+    #[DataProvider('optionalJsonMapProvider')]
+    public function testReadsAnOptionalJsonMap(mixed $body, string $name, array $expected): void
+    {
+        $this->assertSame($expected, \pmir_optional_json_map($body, $name));
+    }
+
+    public static function optionalJsonMapProvider(): array
+    {
+        return [
+            'map' => [['errors' => ['a' => 1]], 'errors', ['a' => 1]],
+            'missing' => [['results' => []], 'errors', []],
+            'null' => [['errors' => null], 'errors', []],
+            'false' => [['errors' => false], 'errors', []],
+            'zero' => [['errors' => 0], 'errors', []],
+            'zero float' => [['errors' => 0.0], 'errors', []],
+            'empty string' => [['errors' => ''], 'errors', []],
+            'empty array' => [['errors' => []], 'errors', []],
+            'non-empty string' => [['errors' => 'not-a-map'], 'errors', []],
+            'integer' => [['errors' => 5], 'errors', []],
+            'list' => [['errors' => [1]], 'errors', [1]],
+            'body not array' => [null, 'errors', []],
+        ];
+    }
+
+    #[DataProvider('statusCodeTextProvider')]
+    public function testPrintsOnlyScalarStatusCodes(mixed $status, string $expected): void
+    {
+        $this->assertSame($expected, \pmir_status_code_text($status));
+    }
+
+    public static function statusCodeTextProvider(): array
+    {
+        return [
+            'string' => ['404', '404'],
+            'integer' => [500, '500'],
+            'float' => [500.5, '500.5'],
+            'null' => [null, ''],
+            'true' => [true, ''],
+            'array' => [['404'], ''],
+            'object' => [(object) ['status' => 404], ''],
+        ];
+    }
+
+    #[DataProvider('statusReasonProvider')]
+    public function testBuildsTheRejectionReason(mixed $status, string $fallback, string $expected): void
+    {
+        $this->assertSame($expected, \pmir_status_reason($status, $fallback));
+    }
+
+    public static function statusReasonProvider(): array
+    {
+        return [
+            'null uses fallback' => [null, 'Nothing came back', 'Nothing came back'],
+            'integer' => [404, 'Nothing came back', 'LinkedIn reported status 404'],
+            'string' => ['Page removed', 'Nothing came back', 'LinkedIn reported status Page removed'],
+            'array' => [['status' => 404], 'Nothing came back', 'LinkedIn reported status {"status":404}'],
+        ];
+    }
+
+    #[DataProvider('postResultMatchesProvider')]
+    public function testRecognisesAResultForTheRequestedPost(string $urn, mixed $raw, bool $expected): void
+    {
+        $this->assertSame($expected, \pmir_post_result_matches($urn, $raw));
+    }
+
+    public static function postResultMatchesProvider(): array
+    {
+        $urn = 'urn:li:share:1001';
+        return [
+            'matching id' => [$urn, ['id' => $urn], true],
+            'matching id with extra keys' => [$urn, ['id' => $urn, 'author' => 'x'], true],
+            'empty array' => [$urn, [], false],
+            'different id' => [$urn, ['id' => 'urn:li:share:2'], false],
+            'missing id' => [$urn, ['author' => 'x'], false],
+            'list' => [$urn, [$urn], false],
+            'integer id' => [$urn, ['id' => 1001], false],
+            'string raw' => [$urn, 'not an array', false],
+            'null raw' => [$urn, null, false],
+        ];
+    }
+
+    public function testFindsTheStatusAndErrorForOnePost(): void
+    {
+        $this->assertSame(
+            [null, null],
+            \pmir_rest_statuses_for_urn('urn:li:share:1', [], []),
+        );
+        $this->assertSame(
+            [['status' => 404], 404],
+            \pmir_rest_statuses_for_urn('urn:li:share:1', [], ['urn:li:share:1' => ['status' => 404]]),
+        );
+        $this->assertSame(
+            [['status' => 404], 200],
+            \pmir_rest_statuses_for_urn('urn:li:share:1', ['urn:li:share:1' => 200], ['urn:li:share:1' => ['status' => 404]]),
+        );
+        $this->assertSame(
+            [null, '200'],
+            \pmir_rest_statuses_for_urn('urn:li:share:1', ['urn:li:share:1' => '200'], []),
+        );
+        $this->assertSame(
+            [null, null],
+            \pmir_rest_statuses_for_urn('urn:li:share:1', ['urn:li:share:2' => 200], []),
+        );
+    }
+
+    public function testClassifiesOneReturnedPost(): void
+    {
+        $this->assertSame(
+            [
+                'kind' => 'post',
+                'raw' => self::raw(),
+                'parsed' => [
+                    'urn' => 'urn:li:share:1001',
+                    'commentary' => 'Synthetic post',
+                    'published_ms' => 1669550430000,
+                    'is_reshare' => false,
+                    'images' => [],
+                ],
+            ],
+            \pmir_classify_post_result('urn:li:share:1001', self::raw(), [], [], self::ORGANIZATION),
+        );
+        $this->assertSame(
+            'post',
+            \pmir_classify_post_result('urn:li:share:1001', self::raw(), ['urn:li:share:1001' => '200'], [], self::ORGANIZATION)['kind'],
+        );
+    }
+
+    #[DataProvider('rejectedClassificationProvider')]
+    public function testClassifiesRejectedPostResults(
+        string $urn,
+        mixed $raw,
+        array $statuses,
+        array $errors,
+        string $reason,
+        string $statusCode,
+    ): void {
+        $this->assertSame(
+            ['kind' => 'rejected', 'reason' => $reason, 'status_code' => $statusCode],
+            \pmir_classify_post_result($urn, $raw, $statuses, $errors, self::ORGANIZATION),
+        );
+    }
+
+    public static function rejectedClassificationProvider(): array
+    {
+        $urn = 'urn:li:share:1001';
+        return [
+            '404 status' => [$urn, self::raw(), [$urn => 404], [], 'LinkedIn reported status 404', '404'],
+            '500 error entry' => [$urn, self::raw(), [], [$urn => ['status' => 500]], 'LinkedIn reported status 500', '500'],
+            'error with 200 status is still rejected' => [$urn, self::raw(), [$urn => 200], [$urn => ['status' => 404]], 'LinkedIn reported status 200', '200'],
+            'error without status' => [$urn, self::raw(), [], [$urn => []], 'LinkedIn lookup failed', ''],
+            'non-200 scalar status' => [$urn, self::raw(), [$urn => '429'], [], 'LinkedIn reported status 429', '429'],
+            'key mismatch' => [$urn, self::raw(['id' => 'urn:li:share:2']), [], [], 'LinkedIn result key does not match post ID', ''],
+            'non-array raw' => [$urn, 'not an array', [], [], 'LinkedIn result key does not match post ID', ''],
+            'invalid urn' => ['not-a-urn', self::raw(['id' => 'not-a-urn']), [], [], 'Invalid LinkedIn post URN', ''],
+            'missing date' => [$urn, self::raw(['publishedAt' => null]), [], [], 'LinkedIn post is missing its publication date', ''],
+            'invalid date' => [$urn, self::raw(['publishedAt' => 253402300800000]), [], [], 'Invalid LinkedIn publication date', ''],
+            'non-text commentary' => [$urn, self::raw(['commentary' => 42]), [], [], 'LinkedIn commentary must be text', ''],
+            'invalid content' => [$urn, self::raw(['content' => ['a', 'b']]), [], [], 'Invalid LinkedIn content metadata', ''],
+            'invalid media item' => [$urn, self::raw(['content' => ['media' => 'bad']]), [], [], 'Invalid LinkedIn media item', ''],
+            'invalid alt text' => [
+                $urn,
+                self::raw(['content' => ['media' => ['id' => 'urn:li:image:Photo_1', 'altText' => ['bad']]]]),
+                [],
+                [],
+                'Image alternative text must be text',
+                '',
+            ],
+        ];
+    }
+
+    #[DataProvider('skippedClassificationProvider')]
+    public function testClassifiesIneligiblePostsAsSkipped(array $raw, string $reason): void
+    {
+        $this->assertSame(
+            ['kind' => 'skipped', 'reason' => $reason],
+            \pmir_classify_post_result('urn:li:share:1001', $raw, [], [], self::ORGANIZATION),
+        );
+    }
+
+    public static function skippedClassificationProvider(): array
+    {
+        return [
+            'other author' => [self::raw(['author' => 'urn:li:organization:9']), 'post author is no longer the configured organization'],
+            'private' => [self::raw(['visibility' => 'PRIVATE']), 'post is no longer public and published'],
+            'draft lifecycle' => [self::raw(['lifecycleState' => 'DRAFT']), 'post is no longer public and published'],
+        ];
+    }
+
+    public function testClassifiesReturnedResultsIntoPostsSkippedAndRejected(): void
+    {
+        $results = [
+            'urn:li:share:1001' => self::raw(),
+            'urn:li:share:1002' => self::raw(['id' => 'urn:li:share:1002', 'visibility' => 'PRIVATE']),
+            'urn:li:share:1003' => self::raw(['id' => 'urn:li:share:1003', 'author' => 'urn:li:organization:9']),
+            'urn:li:share:1004' => self::raw(['id' => 'urn:li:share:1005']),
+            'urn:li:share:1006' => self::raw(['id' => 'urn:li:share:1006']),
+        ];
+        $classified = \pmir_classify_returned_results(
+            $results,
+            ['urn:li:share:1006' => 404],
+            ['urn:li:share:1007' => ['status' => 404]],
+            null,
+            self::ORGANIZATION,
+        );
+        $this->assertCount(1, $classified['posts']);
+        $this->assertSame('urn:li:share:1001', $classified['posts'][0]['urn']);
+        $this->assertSame([
+            ['id' => 'urn:li:share:1002', 'reason' => 'post is no longer public and published'],
+            ['id' => 'urn:li:share:1003', 'reason' => 'post author is no longer the configured organization'],
+        ], $classified['skipped']);
+        $this->assertSame([
+            ['id' => 'urn:li:share:1004', 'reason' => 'LinkedIn result key does not match post ID'],
+            ['id' => 'urn:li:share:1006', 'reason' => 'LinkedIn reported status 404'],
+        ], $classified['rejected']);
+        $this->assertSame(['urn:li:share:1006'], $classified['not_found']);
+        $this->assertSame(
+            ['urn:li:share:1004' => true, 'urn:li:share:1006' => true],
+            $classified['rejected_ids'],
+        );
+    }
+
+    public function testRejectsReturnedPostsThatWereNotRequested(): void
+    {
+        $returned = \pmir_classify_returned_results(
+            [
+                'urn:li:share:1001' => self::raw(),
+                'urn:li:share:1002' => self::raw(['id' => 'urn:li:share:1002']),
+            ],
+            ['urn:li:share:1002' => 404],
+            [],
+            ['urn:li:share:1001'],
+            self::ORGANIZATION,
+        );
+        $this->assertCount(1, $returned['posts']);
+        $this->assertSame([
+            ['id' => 'urn:li:share:1002', 'reason' => 'LinkedIn returned an unrequested post'],
+        ], $returned['rejected']);
+        $this->assertSame([], $returned['not_found']);
+        $this->assertSame(['urn:li:share:1002' => true], $returned['rejected_ids']);
+    }
+
+    public function testRejectsMissingRequestedPostsAndUsesTheirStatuses(): void
+    {
+        $result = \pmir_reject_missing_requested(
+            ['urn:li:share:1', 'urn:li:share:2', 'urn:li:share:3', 'urn:li:share:4', 'urn:li:share:5', 6],
+            ['urn:li:share:1' => self::raw(['id' => 'urn:li:share:1'])],
+            ['urn:li:share:3' => 404, 'urn:li:share:5' => '429'],
+            ['urn:li:share:2' => ['status' => 500], 'urn:li:share:4' => []],
+            ['urn:li:share:2' => true],
+        );
+        $this->assertSame([
+            ['id' => 'urn:li:share:3', 'reason' => 'LinkedIn reported status 404'],
+            ['id' => 'urn:li:share:4', 'reason' => 'LinkedIn did not return this post'],
+            ['id' => 'urn:li:share:5', 'reason' => 'LinkedIn reported status 429'],
+            ['id' => '6', 'reason' => 'LinkedIn did not return this post'],
+        ], $result['rejected']);
+        $this->assertSame(['urn:li:share:3'], $result['not_found']);
+        $this->assertSame([
+            'urn:li:share:2' => true,
+            'urn:li:share:3' => true,
+            'urn:li:share:4' => true,
+            'urn:li:share:5' => true,
+            '6' => true,
+        ], $result['rejected_ids']);
+    }
+
+    #[DataProvider('invalidRequestedIdsProvider')]
+    public function testRejectsInvalidRequestedIds(mixed $requested): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Missing requested LinkedIn post IDs');
+        \pmir_reject_missing_requested([$requested], [], [], [], []);
+    }
+
+    public static function invalidRequestedIdsProvider(): array
+    {
+        return [
+            'null' => [null],
+            'float' => [1.5],
+            'boolean' => [true],
+            'array' => [['urn:li:share:1']],
+        ];
+    }
+
+    public function testRejectsErrorsForPostsThatWereNotSeen(): void
+    {
+        $result = \pmir_reject_unseen_errors(
+            ['urn:li:share:1' => self::raw()],
+            [
+                'urn:li:share:1' => ['status' => 500],
+                'urn:li:share:2' => ['status' => 404],
+                'urn:li:share:3' => ['status' => 404],
+                'urn:li:share:4' => [],
+            ],
+            ['urn:li:share:3' => true],
+        );
+        $this->assertSame([
+            ['id' => 'urn:li:share:2', 'reason' => 'LinkedIn reported status 404'],
+            ['id' => 'urn:li:share:4', 'reason' => 'LinkedIn lookup failed'],
+        ], $result['rejected']);
+        $this->assertSame(['urn:li:share:2'], $result['not_found']);
+    }
+
+    public function testCombinesReturnedMissingAndUnseenErrors(): void
+    {
+        $result = \pmir_classify_results(
+            [
+                'urn:li:share:1' => self::raw(['id' => 'urn:li:share:1']),
+                'urn:li:share:2' => self::raw(['id' => 'urn:li:share:2']),
+            ],
+            ['urn:li:share:2' => 404, 'urn:li:share:3' => 500],
+            ['urn:li:share:2' => ['status' => 404], 'urn:li:share:5' => ['status' => 500], 'urn:li:share:6' => ['status' => 404]],
+            ['urn:li:share:1', 'urn:li:share:2', 'urn:li:share:3', 'urn:li:share:4'],
+            self::ORGANIZATION,
+        );
+        $this->assertSame(['urn:li:share:1'], array_column($result['posts'], 'urn'));
+        $this->assertSame([
+            ['id' => 'urn:li:share:2', 'reason' => 'LinkedIn reported status 404'],
+            ['id' => 'urn:li:share:3', 'reason' => 'LinkedIn reported status 500'],
+            ['id' => 'urn:li:share:4', 'reason' => 'LinkedIn did not return this post'],
+            ['id' => 'urn:li:share:5', 'reason' => 'LinkedIn reported status 500'],
+            ['id' => 'urn:li:share:6', 'reason' => 'LinkedIn reported status 404'],
+        ], $result['rejected']);
+        $this->assertSame(['urn:li:share:2', 'urn:li:share:6'], $result['not_found']);
+        $without_requested = \pmir_classify_results(
+            ['urn:li:share:1' => self::raw(['id' => 'urn:li:share:1'])],
+            [],
+            [],
+            null,
+            self::ORGANIZATION,
+        );
+        $this->assertCount(1, $without_requested['posts']);
+    }
+
+    #[DataProvider('imageResultProvider')]
+    public function testClassifiesOneImageResult(string $urn, mixed $image, array $expected): void
+    {
+        $this->assertSame($expected, \pmir_classify_image_result($urn, $image, 1000000));
+    }
+
+    public static function imageResultProvider(): array
+    {
+        $urn = 'urn:li:image:Photo_1';
+        $url = 'https://media.licdn.com/a.jpg';
+        $expires = (1000000 + 600) * 1000;
+        return [
+            'valid update' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => $expires, 'altText' => 'A photo'],
+                ['kind' => 'update', 'url' => $url, 'expires' => 1000600, 'alt' => 'A photo'],
+            ],
+            'missing alt' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => $expires],
+                ['kind' => 'update', 'url' => $url, 'expires' => 1000600, 'alt' => null],
+            ],
+            'non-string alt' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => $expires, 'altText' => ['bad']],
+                ['kind' => 'update', 'url' => $url, 'expires' => 1000600, 'alt' => null],
+            ],
+            'null expiry uses default' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => null],
+                ['kind' => 'update', 'url' => $url, 'expires' => 1000600, 'alt' => null],
+            ],
+            'invalid urn' => ['urn:li:share:1', ['id' => $urn], ['kind' => 'invalid']],
+            'non-array image' => [$urn, 'bad', ['kind' => 'invalid']],
+            'empty image' => [$urn, [], ['kind' => 'invalid']],
+            'list image' => [$urn, ['x'], ['kind' => 'invalid']],
+            'id mismatch' => [$urn, ['id' => 'urn:li:image:Other'], ['kind' => 'invalid']],
+            'missing status' => [
+                $urn,
+                ['id' => $urn],
+                ['kind' => 'unavailable_status', 'status' => null, 'reason' => 'LinkedIn reported status UNKNOWN'],
+            ],
+            '503 status' => [
+                $urn,
+                ['id' => $urn, 'status' => 503],
+                ['kind' => 'unavailable_status', 'status' => 503, 'reason' => 'LinkedIn reported status 503'],
+            ],
+            'string status' => [
+                $urn,
+                ['id' => $urn, 'status' => 'PENDING'],
+                ['kind' => 'unavailable_status', 'status' => 'PENDING', 'reason' => 'LinkedIn reported status PENDING'],
+            ],
+            'http url' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => 'http://media.licdn.com/a.jpg', 'downloadUrlExpiresAt' => $expires],
+                ['kind' => 'invalid_url'],
+            ],
+            'non-cdn url' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => 'https://example.org/a.jpg', 'downloadUrlExpiresAt' => $expires],
+                ['kind' => 'invalid_url'],
+            ],
+            'missing url' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrlExpiresAt' => $expires],
+                ['kind' => 'invalid_url'],
+            ],
+            'expired url' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => 1000000000],
+                ['kind' => 'invalid_url'],
+            ],
+            'string expiry' => [
+                $urn,
+                ['id' => $urn, 'status' => 'AVAILABLE', 'downloadUrl' => $url, 'downloadUrlExpiresAt' => (string) $expires],
+                ['kind' => 'invalid_url'],
+            ],
+        ];
+    }
+
+    public function testCollectsImageResultsIntoUpdatesUnavailableTransientAndRejected(): void
+    {
+        $expires = (1000000 + 600) * 1000;
+        $result = \pmir_collect_image_results([
+            'urn:li:image:A' => [
+                'id' => 'urn:li:image:A',
+                'status' => 'AVAILABLE',
+                'downloadUrl' => 'https://media.licdn.com/a.jpg',
+                'downloadUrlExpiresAt' => $expires,
+                'altText' => 'Alt',
+            ],
+            'urn:li:image:B' => ['id' => 'urn:li:image:B', 'status' => 503],
+            'urn:li:image:C' => ['id' => 'urn:li:image:C', 'status' => 429],
+            'urn:li:image:D' => ['id' => 'urn:li:image:D'],
+            'urn:li:image:E' => ['id' => 'urn:li:image:E', 'status' => 404],
+            'urn:li:image:F' => [
+                'id' => 'urn:li:image:F',
+                'status' => 'AVAILABLE',
+                'downloadUrl' => 'https://example.org/f.jpg',
+                'downloadUrlExpiresAt' => $expires,
+            ],
+            'urn:li:image:G' => ['id' => 'urn:li:image:Other'],
+            'urn:li:share:1' => ['id' => 'urn:li:share:1'],
+        ], 1000000);
+        $this->assertSame([
+            ['urn' => 'urn:li:image:A', 'url' => 'https://media.licdn.com/a.jpg', 'expires' => 1000600, 'alt' => 'Alt'],
+        ], $result['updates']);
+        $this->assertSame([
+            ['urn:li:image:E', 404],
+            ['urn:li:image:F', null],
+        ], $result['unavailable']);
+        $this->assertSame([
+            ['urn:li:image:B', 503],
+            ['urn:li:image:C', 429],
+            ['urn:li:image:D', null],
+        ], $result['transient']);
+        $this->assertSame([
+            ['id' => 'urn:li:image:B', 'reason' => 'LinkedIn reported status 503'],
+            ['id' => 'urn:li:image:C', 'reason' => 'LinkedIn reported status 429'],
+            ['id' => 'urn:li:image:D', 'reason' => 'LinkedIn reported status UNKNOWN'],
+            ['id' => 'urn:li:image:E', 'reason' => 'LinkedIn reported status 404'],
+            ['id' => 'urn:li:image:F', 'reason' => 'Image download URL is invalid or expired'],
+            ['id' => 'urn:li:image:G', 'reason' => 'Image result is invalid'],
+            ['id' => 'urn:li:share:1', 'reason' => 'Image result is invalid'],
+        ], $result['rejected']);
+        $this->assertSame(5, $result['unavailable_count']);
+        $this->assertSame(
+            [
+                'urn:li:image:A' => true,
+                'urn:li:image:B' => true,
+                'urn:li:image:C' => true,
+                'urn:li:image:D' => true,
+                'urn:li:image:E' => true,
+                'urn:li:image:F' => true,
+                'urn:li:image:G' => true,
+                'urn:li:share:1' => true,
+            ],
+            $result['answered'],
+        );
+    }
+
+    public function testCollectsImageErrorsForUnansweredImages(): void
+    {
+        $result = \pmir_collect_image_errors([
+            'urn:li:image:A' => ['status' => 500],
+            'urn:li:image:B' => ['status' => 500],
+            'urn:li:image:C' => ['status' => 404],
+            'urn:li:image:D' => [],
+            'urn:li:image:E' => ['status' => 503],
+            'urn:li:image:F' => null,
+            'urn:li:share:1' => ['status' => 500],
+            'urn:li:share:2' => [],
+        ], ['urn:li:image:A' => true]);
+        $this->assertSame([
+            ['urn:li:image:C', 404],
+        ], $result['unavailable']);
+        $this->assertSame([
+            ['urn:li:image:B', 500],
+            ['urn:li:image:D', null],
+            ['urn:li:image:E', 503],
+            ['urn:li:image:F', null],
+        ], $result['transient']);
+        $this->assertSame([
+            ['id' => 'urn:li:image:B', 'reason' => 'LinkedIn reported status 500'],
+            ['id' => 'urn:li:image:C', 'reason' => 'LinkedIn reported status 404'],
+            ['id' => 'urn:li:image:D', 'reason' => 'LinkedIn image lookup failed'],
+            ['id' => 'urn:li:image:E', 'reason' => 'LinkedIn reported status 503'],
+            ['id' => 'urn:li:image:F', 'reason' => 'LinkedIn image lookup failed'],
+            ['id' => 'urn:li:share:1', 'reason' => 'LinkedIn reported status 500'],
+            ['id' => 'urn:li:share:2', 'reason' => 'LinkedIn image lookup failed'],
+        ], $result['rejected']);
+    }
+
+    public function testReadsImageBatchInput(): void
+    {
+        $this->assertSame(
+            ['errors' => [], 'results' => ['urn:li:image:A' => ['id' => 'urn:li:image:A']]],
+            \pmir_images_input(['results' => ['urn:li:image:A' => ['id' => 'urn:li:image:A']]]),
+        );
+        $this->assertSame(
+            ['errors' => ['urn:li:image:A' => ['status' => 500]], 'results' => []],
+            \pmir_images_input(['results' => [], 'errors' => ['urn:li:image:A' => ['status' => 500]]]),
+        );
+        $this->assertSame(['errors' => [], 'results' => []], \pmir_images_input(['results' => [], 'errors' => 'bad']));
+    }
+
+    #[DataProvider('invalidImagesInputProvider')]
+    public function testRejectsInvalidImageBatchInput(mixed $params): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Expected a LinkedIn batch images response with results');
+        \pmir_images_input($params);
+    }
+
+    public static function invalidImagesInputProvider(): array
+    {
+        return [
+            'null' => [null],
+            'string' => ['bad'],
+            'missing results' => [[]],
+            'null results' => [['results' => null]],
+            'string results' => [['results' => 'bad']],
+        ];
+    }
+
+    public function testReadsPrepareBatchInput(): void
+    {
+        $this->assertSame(
+            ['requested' => null, 'statuses' => [], 'errors' => [], 'results' => ['a' => []]],
+            \pmir_prepare_input(['results' => ['a' => []]]),
+        );
+        $this->assertSame(
+            [
+                'requested' => ['urn:li:share:1'],
+                'statuses' => ['urn:li:share:1' => 200],
+                'errors' => ['urn:li:share:2' => ['status' => 404]],
+                'results' => ['urn:li:share:1' => []],
+            ],
+            \pmir_prepare_input([
+                'requested_ids' => ['urn:li:share:1'],
+                'response' => [
+                    'results' => ['urn:li:share:1' => []],
+                    'statuses' => ['urn:li:share:1' => 200],
+                    'errors' => ['urn:li:share:2' => ['status' => 404]],
+                ],
+            ]),
+        );
+        $this->assertSame(
+            ['requested' => ['urn:li:share:1'], 'statuses' => [], 'errors' => [], 'results' => []],
+            \pmir_prepare_input(['requested_ids' => ['urn:li:share:1'], 'response' => ['results' => []]]),
+        );
+    }
+
+    #[DataProvider('invalidPrepareInputProvider')]
+    public function testRejectsInvalidPrepareBatchInput(mixed $params, string $message): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+        \pmir_prepare_input($params);
+    }
+
+    public static function invalidPrepareInputProvider(): array
+    {
+        $expected = 'Expected a LinkedIn batch posts response with results';
+        return [
+            'null' => [null, $expected],
+            'string' => ['bad', $expected],
+            'missing results' => [[], $expected],
+            'non-array results' => [['results' => 'bad'], $expected],
+            'response not array' => [['response' => 'bad', 'requested_ids' => []], $expected],
+            'missing requested ids' => [['response' => ['results' => []]], 'Missing requested LinkedIn post IDs'],
+            'non-array requested ids' => [['response' => ['results' => []], 'requested_ids' => 'bad'], 'Missing requested LinkedIn post IDs'],
+        ];
+    }
+
+    #[DataProvider('optionalJsonMapObjectProvider')]
+    public function testValidatesOptionalJsonMapsAsObjects(stdClass $object, string $name, bool $expected): void
+    {
+        $this->assertSame($expected, \pmir_valid_optional_json_map($object, $name));
+    }
+
+    public static function optionalJsonMapObjectProvider(): array
+    {
+        return [
+            'missing' => [(object) ['results' => (object) []], 'errors', true],
+            'null' => [(object) ['errors' => null], 'errors', true],
+            'false' => [(object) ['errors' => false], 'errors', true],
+            'zero' => [(object) ['errors' => 0], 'errors', true],
+            'zero float' => [(object) ['errors' => 0.0], 'errors', true],
+            'empty string' => [(object) ['errors' => ''], 'errors', true],
+            'empty array' => [(object) ['errors' => []], 'errors', true],
+            'object' => [(object) ['errors' => (object) ['a' => 1]], 'errors', true],
+            'non-empty array' => [(object) ['errors' => [1]], 'errors', false],
+            'string' => [(object) ['errors' => 'bad'], 'errors', false],
+            'true' => [(object) ['errors' => true], 'errors', false],
+            'integer' => [(object) ['errors' => 1], 'errors', false],
+        ];
+    }
+
+    #[DataProvider('requestedIdsValidProvider')]
+    public function testValidatesRequestedPostIds(mixed $requested, bool $expected): void
+    {
+        $this->assertSame($expected, \pmir_requested_ids_valid($requested));
+    }
+
+    public static function requestedIdsValidProvider(): array
+    {
+        return [
+            'list of strings' => [['urn:li:share:1', 'urn:li:share:2'], true],
+            'empty list' => [[], true],
+            'non-list' => [['a' => 'urn:li:share:1'], false],
+            'integer item' => [[1], false],
+            'null item' => [[null], false],
+            'array item' => [[[]], false],
+            'string' => ['urn:li:share:1', false],
+            'null' => [null, false],
+        ];
+    }
+
+    public function testBatchesRequestIdsInGroupsOfTwenty(): void
+    {
+        $this->assertSame([], \pmir_request_batches([]));
+        $one = \pmir_request_batches(['urn:li:share:1']);
+        $this->assertSame([[
+            'ids_query' => 'List(urn%3Ali%3Ashare%3A1)',
+            'ids' => ['urn:li:share:1'],
+        ]], $one);
+        $twenty = range(1, 20);
+        $this->assertCount(1, \pmir_request_batches($twenty));
+        $twenty_one = \pmir_request_batches(range(1, 21));
+        $this->assertCount(2, $twenty_one);
+        $this->assertCount(20, $twenty_one[0]['ids']);
+        $this->assertSame(['21'], $twenty_one[1]['ids']);
+        $this->assertSame('List(1,2,3)', \pmir_request_batches([1, 2, 3])[0]['ids_query']);
+        $this->assertSame([], array_keys(\pmir_image_batches([])));
+        $image = \pmir_image_batches(['urn:li:image:A', 'urn:li:image:B']);
+        $this->assertSame([['ids_query' => 'List(urn%3Ali%3Aimage%3AA,urn%3Ali%3Aimage%3AB)']], $image);
+    }
+
+    #[DataProvider('validationMessageProvider')]
+    public function testTurnsWordPressValidationErrorsIntoMessages(
+        WP_Error $error,
+        bool $posts,
+        mixed $data,
+        ?string $expected,
+    ): void {
+        $this->assertSame($expected, \pmir_rest_validation_message($error, $posts, $data));
+    }
+
+    public static function validationMessageProvider(): array
+    {
+        return [
+            'invalid json' => [new WP_Error('rest_invalid_json', 'Invalid JSON'), true, null, 'Invalid JSON payload'],
+            'missing posts param' => [
+                new WP_Error('rest_missing_callback_param', 'Missing'),
+                true,
+                null,
+                'Expected a LinkedIn batch posts response with results',
+            ],
+            'missing images param' => [
+                new WP_Error('rest_missing_callback_param', 'Missing'),
+                false,
+                null,
+                'Expected a LinkedIn batch images response with results',
+            ],
+            'bad request' => [new WP_Error('pmir_bad_request', 'Bad body'), true, null, 'Bad body'],
+            'invalid param first message' => [
+                new WP_Error('rest_invalid_param', 'Generic'),
+                true,
+                ['params' => ['a' => '', 'b' => 'First real message', 'c' => 'Later']],
+                'First real message',
+            ],
+            'invalid param fallback' => [
+                new WP_Error('rest_invalid_param', 'Generic'),
+                true,
+                ['params' => ['a' => '', 'b' => ['not-string']]],
+                'Generic',
+            ],
+            'invalid param no data' => [new WP_Error('rest_invalid_param', 'Generic'), true, null, 'Generic'],
+            'other error' => [new WP_Error('other', 'Other'), true, null, null],
+        ];
+    }
+}

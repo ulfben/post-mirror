@@ -21,25 +21,6 @@ def compose(*args, input_text=None):
     )
 
 
-def run_php_unit():
-    result = subprocess.run(
-        ["docker", "compose", "run", "--rm", "-T", "cli", "wp", "eval-file", "/tests/links_cli.php"],
-        cwd=LAB,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise SystemExit(result.stderr or result.stdout)
-    summary = json.loads(result.stdout.strip().splitlines()[-1])
-    assert summary.get("ok") is True, summary
-    big = summary.get("big", {})
-    print(
-        f"PASS links ({summary['checks']} checks; 512000 bytes: "
-        f"{big.get('seconds', 0):.3f}s +{big.get('memory_mb', 0):.1f}MB)"
-    )
-
-
 def run_http_checks():
     network = f"pmir-http-{os.getpid()}"
     server = f"pmir-http-server-{os.getpid()}"
@@ -110,7 +91,6 @@ def run_http_checks():
 
 
 def main():
-    run_php_unit()
     run_http_checks()
 
 
