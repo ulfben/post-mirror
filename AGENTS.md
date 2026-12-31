@@ -32,7 +32,17 @@ WordPress for what you can find yourself, and confirm it. Don't guess.
   `example.org`-style addresses in files, commits, issues and pull requests.
   Do not include real posts, names, URNs, hosts or server paths.
 - **Before pushing,** run `bash scripts/check.sh` from the repository root and
-  fix any failures. CI runs the same quick checks.
+  fix any failures. CI runs the same quick checks, including the fast PHPUnit
+  suite.
+- **Put tests where they run fastest.** Pure rules that need no database, web
+  server or network go in `tests/phpunit/Fast` with data providers and real
+  WordPress functions. WordPress behaviour that needs the database or
+  WordPress APIs goes in `tests/phpunit/Lab`, which is part of the `unit`
+  group. Parity, HTTP, web-server and killed-process cases stay in the Python
+  tests. Run the fast suite with
+  `php vendor/bin/phpunit --configuration phpunit.xml.dist`; run the lab suite
+  with `bash scripts/run_tests.sh unit` against a running lab, or
+  `bash scripts/ci_run.sh apache 8.3 latest unit`.
 
 ## Check each step
 
