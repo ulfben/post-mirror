@@ -37,11 +37,16 @@ run_unit() {
     python3 tests/test_blueprints.py
 }
 
-run_web() {
-    for test in admin_test admin_commands_test work_test blueprints_replay_test; do
+run_admin() {
+    for test in admin_test admin_commands_test work_test; do
         echo "=== $test"
         python3 "tests/$test.py"
     done
+}
+
+run_make() {
+    echo "=== blueprints_replay_test"
+    python3 tests/blueprints_replay_test.py
     echo "=== poc fast"
     python3 tests/poc_test.py contract parity expired noloopback quiet
 }
@@ -63,18 +68,20 @@ run_import() {
 
 case "$group" in
     unit) run_unit ;;
-    web) run_web ;;
+    admin) run_admin ;;
+    make) run_make ;;
     bulk) run_bulk ;;
     killed) run_killed ;;
     import) run_import ;;
     all)
         run_unit
-        run_web
+        run_admin
+        run_make
         run_bulk
         run_killed
         ;;
     *)
-        echo "Usage: scripts/run_tests.sh [unit|web|bulk|killed|import|all]" >&2
+        echo "Usage: scripts/run_tests.sh [unit|admin|make|bulk|killed|import|all]" >&2
         exit 2
         ;;
 esac

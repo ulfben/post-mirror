@@ -113,18 +113,19 @@ and removes them afterwards. `scripts/run_tests.sh` runs one group of tests:
 
 ```sh
 bash scripts/ci_run.sh apache 8.3 latest all
-bash scripts/ci_run.sh apache 8.1 latest web
+bash scripts/ci_run.sh apache 8.1 latest admin
 bash scripts/ci_run.sh nginx 8.3 latest import
 ```
 
 The groups are `unit` (the database-backed PHPUnit suite, parity, links,
 images, link steps, link budget, reshares, post lookup rules, request
 validation, commands and Site Health, schema, uninstall, database errors,
-time limits, interrupted imports and the Make blueprints), `web`
-(admin, admin commands, work, Make scenario replays, then the fast import
-scenarios), `bulk` (three posts with 21 images), `killed` (workers killed
-during an import) and `import` (the `contract` and `expired` scenarios alone,
-for a quick check). `all` runs `unit`, `web`, `bulk` and `killed`.
+time limits, interrupted imports and the Make blueprints), `admin` (the admin
+page, its commands and the worker), `make` (Make scenario replays, then the
+fast import scenarios), `bulk` (three posts with 21 images), `killed` (workers
+killed during an import) and `import` (the `contract` and `expired` scenarios
+alone, for a quick check). `all` runs every group except `import`, whose
+scenarios are in `make`.
 
 `scripts/select_wordpress.py` chooses the WordPress release. `latest` is the
 newest stable release, `6.9` is the oldest supported line, and `coming` is the
@@ -137,14 +138,15 @@ and `scripts/print_coverage.py` prints statement coverage for the fast suite
 and the files it covers, not for the whole plugin; there is no required
 percentage. The jobs that start WordPress wait for the quick
 checks.
-A pull request runs everything: `unit`, `web`, `bulk` and `killed` on PHP 8.1
-and 8.6 against the newest WordPress and 6.9; `import` on PHP 8.2 to 8.5;
-nginx with PHP-FPM on PHP 8.3; and Plugin Check. A push to `main` runs only the
-quick checks. A manual run has a `full` choice, off by default: without it, it
-runs the quick checks, Plugin Check, and `unit` and `web` on PHP 8.1 with the
-newest WordPress. Every week the full test matrix also runs against the coming
-WordPress version, with `composer audit` and the fast PHPUnit suite on PHP 8.1
-and 8.6. A selected test group that cannot run fails; it is never skipped.
+A pull request, or a manual run, tests the groups in `all` on two pairs: PHP 8.1
+with WordPress 6.9, the oldest we support, and PHP 8.6 with the newest
+WordPress. It also runs `import` on nginx with PHP-FPM and PHP 8.3, and Plugin
+Check. A push to `main` runs only the quick checks. Every week, PHP 8.1 and 8.6 are tested in
+every combination with WordPress 6.9, the newest and the coming version, and
+`import` runs on PHP 8.2 to 8.5 and on nginx, with `composer audit` and the fast
+PHPUnit suite on PHP 8.1 and 8.6. A fault that needs an old PHP and a new
+WordPress, or the reverse, can therefore first show up there. A selected test
+group that cannot run fails; it is never skipped.
 GitHub turns the weekly schedule off after 60 days without activity; turn it
 on again in the Actions tab.
 

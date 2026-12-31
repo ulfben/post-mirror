@@ -5,11 +5,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      full:
-        description: Run the full test matrix
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -95,7 +90,7 @@ jobs:
   plugin:
     name: Plugin zip and Plugin Check
     needs: [static, php-lint, secrets]
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -109,17 +104,19 @@ jobs:
         run: bash scripts/check_plugin.sh
 
   tests:
-    name: Apache PHP ${{ matrix.php }}, WordPress ${{ matrix.wordpress }}, ${{ matrix.group }}
+    name: Apache PHP ${{ matrix.versions.php }}, WordPress ${{ matrix.versions.wordpress }}, ${{ matrix.group }}
     needs: [static, php-lint, secrets]
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.full == true)
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        php: ["8.1", "8.6"]
-        wordpress: [latest, "6.9"]
-        group: [unit, web, bulk, killed]
+        # The oldest supported pair and the newest. The weekly run tests every combination.
+        versions:
+          - { php: "8.1", wordpress: "6.9" }
+          - { php: "8.6", wordpress: latest }
+        group: [unit, admin, make, bulk, killed]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download the reference at v1.0.0
@@ -130,53 +127,12 @@ jobs:
       - name: Run tests
         env:
           LWM_REFERENCE: /tmp/lwm-reference
-        run: bash scripts/ci_run.sh apache "${{ matrix.php }}" "${{ matrix.wordpress }}" "${{ matrix.group }}"
-
-  tests-quick:
-    name: Apache PHP 8.1, WordPress latest, ${{ matrix.group }}
-    needs: [static, php-lint, secrets]
-    if: github.event_name == 'workflow_dispatch' && inputs.full == false
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [unit, web]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Download the reference at v1.0.0
-        run: git clone --depth 1 --branch v1.0.0 https://github.com/ulfben/linkedin-wordpress-mirror.git /tmp/lwm-reference
-      - name: Install PHP tools
-        if: matrix.group == 'unit'
-        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" composer:2 composer install --no-interaction --no-progress
-      - name: Run tests
-        env:
-          LWM_REFERENCE: /tmp/lwm-reference
-        run: bash scripts/ci_run.sh apache 8.1 latest "${{ matrix.group }}"
-
-  tests-import:
-    name: Apache PHP ${{ matrix.php }} import
-    needs: [static, php-lint, secrets]
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.full == true)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        php: ["8.2", "8.3", "8.4", "8.5"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Download the reference at v1.0.0
-        run: git clone --depth 1 --branch v1.0.0 https://github.com/ulfben/linkedin-wordpress-mirror.git /tmp/lwm-reference
-      - name: Run import tests
-        env:
-          LWM_REFERENCE: /tmp/lwm-reference
-        run: bash scripts/ci_run.sh apache "${{ matrix.php }}" latest import
+        run: bash scripts/ci_run.sh apache "${{ matrix.versions.php }}" "${{ matrix.versions.wordpress }}" "${{ matrix.group }}"
 
   tests-nginx:
     name: nginx PHP-FPM import
     needs: [static, php-lint, secrets]
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.full == true)
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -191,43 +147,18 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [static, php-lint, phpunit, secrets, plugin, tests, tests-quick, tests-import, tests-nginx]
+    needs: [static, php-lint, phpunit, secrets, plugin, tests, tests-nginx]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A push to main runs only the quick checks, so the other jobs are skipped there.
       - name: Check that every required job succeeded
+        if: >-
+          contains(needs.*.result, 'failure')
+          || contains(needs.*.result, 'cancelled')
+          || (github.event_name != 'push' && contains(needs.*.result, 'skipped'))
         env:
           NEEDS: ${{ toJSON(needs) }}
-          EVENT: ${{ github.event_name }}
-          FULL: ${{ github.event.inputs.full }}
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          needs = json.loads(os.environ["NEEDS"])
-          event = os.environ["EVENT"]
-          full = os.environ.get("FULL") == "true"
-          expected = {"static", "php-lint", "phpunit", "secrets"}
-          if event == "pull_request":
-              expected |= {"plugin", "tests", "tests-import", "tests-nginx"}
-          elif event == "workflow_dispatch":
-              expected.add("plugin")
-              if full:
-                  expected |= {"tests", "tests-import", "tests-nginx"}
-              else:
-                  expected.add("tests-quick")
-          problems = []
-          for name, job in needs.items():
-              result = job["result"]
-              if result == "success":
-                  continue
-              if result == "skipped" and name not in expected:
-                  continue
-              problems.append((name, result))
-          if problems:
-              print("Required jobs did not succeed:", problems)
-              sys.exit(1)
-          print("All required jobs succeeded.")
-          PY
+          echo "Required jobs did not succeed: $NEEDS"
+          exit 1
