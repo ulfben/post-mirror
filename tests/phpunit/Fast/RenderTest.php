@@ -193,6 +193,55 @@ final class RenderTest extends TestCase
         $this->assertSame([\pmir_youtube_embed_block($url), \pmir_paragraph_block('After')], $blocks);
     }
 
+    #[DataProvider('severalLinksProvider')]
+    public function testEmbedsEveryVideoInAParagraph(string $text, array $expected): void
+    {
+        $blocks = \pmir_paragraph_blocks([$text], static fn(string $link): array => [$link, $link]);
+        $this->assertSame($expected, $blocks);
+    }
+
+    public static function severalLinksProvider(): array
+    {
+        $one = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+        $two = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+        $link = static fn(string $url): string => '<a href="' . $url . '">' . $url . '</a>';
+        return [
+            'text between two videos' => [
+                "Before\n$one\nBetween\n$two\nAfter",
+                [
+                    \pmir_paragraph_block('Before'),
+                    \pmir_youtube_embed_block($one),
+                    \pmir_paragraph_block('Between'),
+                    \pmir_youtube_embed_block($two),
+                    \pmir_paragraph_block('After'),
+                ],
+            ],
+            'another link before the video' => [
+                "See https://example.org/page now\n$one",
+                [
+                    \pmir_paragraph_block('See ' . $link('https://example.org/page') . ' now'),
+                    \pmir_youtube_embed_block($one),
+                ],
+            ],
+            'a video in the text before one at the end of a line' => [
+                "See $one first\n$two",
+                [
+                    \pmir_paragraph_block('See ' . $link($one) . ' first'),
+                    \pmir_youtube_embed_block($two),
+                    \pmir_youtube_embed_block($one),
+                ],
+            ],
+            'the same video twice in the text, then another' => [
+                "See $one and $one and $two today",
+                [
+                    \pmir_paragraph_block('See ' . $link($one) . ' and ' . $link($one) . ' and ' . $link($two) . ' today'),
+                    \pmir_youtube_embed_block($one),
+                    \pmir_youtube_embed_block($two),
+                ],
+            ],
+        ];
+    }
+
     #[DataProvider('lineEndProvider')]
     public function testFindsWhetherALinkEndsItsLine(string $html, int $offset, ?int $expected): void
     {

@@ -116,6 +116,8 @@ final class LinksTest extends TestCase
             'og fallback' => ['<meta property="og:title" content="Shared &amp; useful">', 'Shared & useful'],
             'title fallback' => ['<title>Document   title</title>', 'Document title'],
             'first non-empty h1' => ['<h1></h1><h1>Second</h1>', 'Second'],
+            'first of two h1' => ['<h1>First</h1><h1>Second</h1>', 'First'],
+            'first of two titles' => ['<title>First</title><title>Second</title>', 'First'],
             'h1 whitespace normalized' => ['<h1>  Hello   <span>World</span>  </h1>', 'Hello World'],
             'overlong h1 falls through' => [
                 '<h1>' . str_repeat('a', 301) . '</h1><title>Short title</title>',
@@ -605,6 +607,39 @@ final class LinksTest extends TestCase
         $this->assertSame('https://lnkd.in/creds', \pmir_resolve_url('https://lnkd.in/creds', $redirect_fetch));
     }
 
+    #[DataProvider('redirectTargetProvider')]
+    public function testFollowsOnlyLinkedInRedirectAddresses(string $target, string $expected): void
+    {
+        $fetch = static fn(string $url): array => [$url === 'https://lnkd.in/start' ? $target : 'https://example.test/end', ''];
+        $this->assertSame($expected, \pmir_resolve_url('https://lnkd.in/start', $fetch));
+    }
+
+    public static function redirectTargetProvider(): array
+    {
+        return [
+            'standard https port' => ['https://lnkd.in:443/next', 'https://example.test/end'],
+            'standard http port' => ['http://lnkd.in:80/next', 'https://example.test/end'],
+            'other LinkedIn page' => ['https://www.linkedin.com/posts/one?url=x', 'https://www.linkedin.com/posts/one?url=x'],
+            'same path on another site' => ['https://example.test/safety/go?url=x', 'https://example.test/safety/go?url=x'],
+        ];
+    }
+
+    public function testReadsThePageTitleWithinTheTimeThatIsLeft(): void
+    {
+        $timeout = null;
+        \pmir_resolve_link(
+            'https://lnkd.in/one',
+            static fn(): array => ['https://example.test/one', ''],
+            static function (string $url, float $seconds) use (&$timeout): array {
+                $timeout = $seconds;
+                return [$url, ''];
+            },
+            microtime(true) + 2,
+        );
+        $this->assertGreaterThan(0.0, $timeout);
+        $this->assertLessThanOrEqual(2.0, $timeout);
+    }
+
     public function testResolveUrlDoesNotFetchAfterTheDeadline(): void
     {
         $calls = 0;
@@ -732,6 +767,10 @@ final class LinksTest extends TestCase
         $this->assertSame(
             ['https://example.org/one', 'https://example.org/two'],
             \pmir_extract_links("_https://example.org/under\nhttps://example.org/one, https://example.org/two; https://example.org/one"),
+        );
+        $this->assertSame(
+            ['https://example.org/after'],
+            \pmir_extract_links('With @[Company](urn:li:organization:123456): https://example.org/after'),
         );
         $this->assertSame([], \pmir_extract_links('No links here.'));
         $this->assertSame([], \pmir_extract_links(null));

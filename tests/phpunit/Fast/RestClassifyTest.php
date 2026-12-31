@@ -306,6 +306,30 @@ final class RestClassifyTest extends TestCase
         $this->assertSame(['urn:li:share:1002' => true], $returned['rejected_ids']);
     }
 
+    public function testKeepsARequestedPostThatComesAfterAnUnrequestedOne(): void
+    {
+        $raw = self::raw();
+        $returned = \pmir_classify_returned_results(
+            ['urn:li:share:1002' => self::raw(['id' => 'urn:li:share:1002']), 'urn:li:share:1001' => $raw],
+            [],
+            [],
+            ['urn:li:share:1001'],
+            self::ORGANIZATION,
+        );
+        $this->assertSame(['urn:li:share:1001'], array_column($returned['posts'], 'urn'));
+        $this->assertSame($raw, $returned['posts'][0]['raw']);
+        $this->assertSame('Synthetic post', $returned['posts'][0]['parsed']['commentary']);
+    }
+
+    public function testAsksForAtMostTwentyImagesAtATime(): void
+    {
+        $urns = array_map(static fn(int $number): string => 'urn:li:image:Photo_' . $number, range(1, 21));
+        $batches = \pmir_image_batches($urns);
+        $this->assertCount(2, $batches);
+        $this->assertSame(20, substr_count($batches[0]['ids_query'], 'Photo_'));
+        $this->assertSame('List(urn%3Ali%3Aimage%3APhoto_21)', $batches[1]['ids_query']);
+    }
+
     public function testRejectsMissingRequestedPostsAndUsesTheirStatuses(): void
     {
         $result = \pmir_reject_missing_requested(
