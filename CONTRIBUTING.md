@@ -42,7 +42,7 @@ install it. The PHP tools and Composer run with local PHP 8.1 or newer, else
 in Docker. The checks are:
 
 - `composer validate --strict` and `composer audit`.
-- PHP-CS-Fixer, PHPStan and PHPCS.
+- PHP-CS-Fixer, PHPStan, PHPCS and PHPUnit.
 - `ruff format --check .`, `ruff check .`, `mypy`, `shellcheck` and
   `actionlint`.
 - The plugin zip build and check.
@@ -57,6 +57,12 @@ in Docker. The checks are:
 - **PHPCS** checks the WordPress security, database and internationalisation
   sniffs and PHPCompatibilityWP for PHP 8.1 and newer. Layout rules are left
   to PHP-CS-Fixer.
+- **PHPUnit** runs the fast suite in `tests/phpunit/Fast` with the real
+  WordPress functions and no database. It takes about a second once WordPress
+  is cached. The bootstrap downloads the newest WordPress into `.wp-cache/`;
+  set `PMIR_WORDPRESS_DIR` to an existing WordPress directory, or
+  `PMIR_WORDPRESS_URL` to another archive. Run it alone with
+  `php vendor/bin/phpunit --configuration phpunit.xml.dist`.
 - **PHP syntax** is checked with `php -l` on every PHP version CI tests:
   8.1, 8.2, 8.3, 8.4, 8.5 and 8.6. Run `bash scripts/check_php.sh` to check
   all six, or pass versions to check only those.
@@ -76,6 +82,24 @@ network access to LinkedIn. `db_errors_test.py` breaks each queue write and
 deciding read in turn, then forces a real deadlock and a lost connection
 with a second database connection.
 
+The PHPUnit suites cover the rules that do not need a browser:
+
+- `tests/phpunit/Fast` checks text and titles, post parsing, rendering, links
+  and page titles, image answers and addresses, LinkedIn result
+  classification, and the rules for finding existing posts. Each case decides
+  something from its input without a database, web server or network. Most
+  use data providers, and the tests load the real WordPress functions without
+  mocking them. Run them with
+  `php vendor/bin/phpunit --configuration phpunit.xml.dist`.
+- `tests/phpunit/Lab` checks post and media lookup against a real WordPress
+  database and Media Library. It is part of the `unit` group and runs inside
+  the lab's `cli` container.
+
+Put a pure decision in the fast suite, and WordPress behaviour that needs the
+database or WordPress APIs in the lab suite. Parity, HTTP, web-server,
+killed-process and link-budget cases stay in the Python tests, so a pure case
+is checked in one place.
+
 The parity tests compare the plugin with `linkedin-wordpress-mirror` at tag
 `v1.0.0`. Clone it once:
 
@@ -93,10 +117,10 @@ bash scripts/ci_run.sh apache 8.1 latest web
 bash scripts/ci_run.sh nginx 8.3 latest import
 ```
 
-The groups are `unit` (parity, links, images, link steps, link budget,
-reshares, post and media lookup, prepare rules, commands and Site Health,
-schema, uninstall, database errors, time limits, interrupted imports and the Make
-blueprints), `web`
+The groups are `unit` (the database-backed PHPUnit suite, parity, links,
+images, link steps, link budget, reshares, post lookup rules, request
+validation, commands and Site Health, schema, uninstall, database errors,
+time limits, interrupted imports and the Make blueprints), `web`
 (admin, admin commands, work, Make scenario replays, then the fast import
 scenarios), `bulk` (three posts with 21 images), `killed` (workers killed
 during an import) and `import` (the `contract` and `expired` scenarios alone,
@@ -106,17 +130,22 @@ for a quick check). `all` runs `unit`, `web`, `bulk` and `killed`.
 newest stable release, `6.9` is the oldest supported line, and `coming` is the
 next beta, release candidate or nightly.
 
-CI runs the quick checks first: `scripts/check.sh`, PHP syntax on PHP 8.1 to
-8.6, and the gitleaks secret scan. The jobs that start WordPress wait for them.
+CI runs the quick checks first: `scripts/check.sh` (which includes the fast
+PHPUnit suite), the fast PHPUnit suite on PHP 8.1 and 8.6, PHP syntax on PHP
+8.1 to 8.6, and the gitleaks secret scan. The PHP 8.1 PHPUnit job uses PCOV
+and `scripts/print_coverage.py` prints statement coverage per file; there is
+no required percentage. The jobs that start WordPress wait for the quick
+checks.
 A pull request runs everything: `unit`, `web`, `bulk` and `killed` on PHP 8.1
 and 8.6 against the newest WordPress and 6.9; `import` on PHP 8.2 to 8.5;
 nginx with PHP-FPM on PHP 8.3; and Plugin Check. A push to `main` runs only the
 quick checks. A manual run has a `full` choice, off by default: without it, it
 runs the quick checks, Plugin Check, and `unit` and `web` on PHP 8.1 with the
 newest WordPress. Every week the full test matrix also runs against the coming
-WordPress version, with `composer audit`. A selected test group that cannot
-run fails; it is never skipped. GitHub turns the weekly schedule off after 60
-days without activity; turn it on again in the Actions tab.
+WordPress version, with `composer audit` and the fast PHPUnit suite on PHP 8.1
+and 8.6. A selected test group that cannot run fails; it is never skipped.
+GitHub turns the weekly schedule off after 60 days without activity; turn it
+on again in the Actions tab.
 
 ## Layout
 
@@ -146,9 +175,11 @@ days without activity; turn it on again in the Actions tab.
   nginx and PHP-FPM. Set `SITE_HOST`, `BIND_IP`, `LAB_PORT`,
   `LAB_TUNNEL_PORT`, `WEB_SERVER`, `WEB_IMAGE`, `CLI_IMAGE` or
   `COMPOSE_PROJECT_NAME` to run it elsewhere.
-- `scripts/`: the hook, the zip builder and checks, and the test runner.
-- `tests/`: the automated checks. `tests/poc_test.py` drives the site as Make
-  would; run a scenario by name, for example
+- `scripts/`: the hook, the zip builder and checks, the coverage printer and
+  the test runner.
+- `tests/`: the automated checks. `tests/phpunit/Fast` holds the fast PHPUnit
+  suite and `tests/phpunit/Lab` the database-backed one. `tests/poc_test.py`
+  drives the site as Make would; run a scenario by name, for example
   `python3 tests/poc_test.py contract parity expired`. The other Python files
   cover text parity, links, link steps, link budgets, images, reshares, work
   notices, schema upgrades, the admin page and uninstall. `commands_test.py`

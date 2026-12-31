@@ -86,6 +86,10 @@ check_phpcs() {
     run_php vendor/bin/phpcs --standard=phpcs.xml.dist -s
 }
 
+check_phpunit() {
+    run_php vendor/bin/phpunit --configuration phpunit.xml.dist
+}
+
 check_ruff_format() {
     need_command ruff 'Install it with: python3 -m pip install -r requirements-dev.txt' || return 127
     ruff format --check .
@@ -121,6 +125,7 @@ run_check "composer audit" check_composer_audit
 run_check "php-cs-fixer" check_php_cs_fixer
 run_check "phpstan" check_phpstan
 run_check "phpcs" check_phpcs
+run_check "phpunit" check_phpunit
 run_check "ruff format" check_ruff_format
 run_check "ruff check" check_ruff_check
 run_check "mypy" check_mypy

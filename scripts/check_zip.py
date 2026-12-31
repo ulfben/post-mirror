@@ -14,7 +14,7 @@ REQUIRED = {
     "post-mirror/readme.txt",
     "post-mirror/LICENSE",
 }
-FORBIDDEN_PARTS = {"tests", "lab", "vendor", "node_modules", ".git", "dist"}
+FORBIDDEN_PARTS = {"tests", "lab", "vendor", "node_modules", ".git", "dist", ".wp-cache", ".phpunit.cache"}
 FORBIDDEN_NAMES = {
     "composer.json",
     "composer.lock",
@@ -27,6 +27,10 @@ FORBIDDEN_NAMES = {
     "AGENTS.md",
     "phpcs.xml.dist",
     "phpstan.neon.dist",
+    "phpunit.xml.dist",
+    "phpunit-lab.xml",
+    "coverage.xml",
+    "infection.json",
     ".php-cs-fixer.dist.php",
 }
 

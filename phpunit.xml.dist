@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/phpunit/bootstrap-fast.php"
+         cacheDirectory=".phpunit.cache"
+         colors="true"
+         failOnRisky="true"
+         failOnWarning="true"
+         displayDetailsOnTestsThatTriggerWarnings="true"
+         displayDetailsOnTestsThatTriggerErrors="true"
+         displayDetailsOnTestsThatTriggerNotices="true"
+         displayDetailsOnTestsThatTriggerDeprecations="true"
+         beStrictAboutOutputDuringTests="true">
+    <testsuites>
+        <testsuite name="fast">
+            <directory>tests/phpunit/Fast</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <file>plugin/post-mirror/includes/text.php</file>
+            <file>plugin/post-mirror/includes/model.php</file>
+            <file>plugin/post-mirror/includes/render.php</file>
+            <file>plugin/post-mirror/includes/links.php</file>
+            <file>plugin/post-mirror/includes/media.php</file>
+            <file>plugin/post-mirror/includes/rest.php</file>
+            <file>plugin/post-mirror/includes/post.php</file>
+        </include>
+    </source>
+</phpunit>
