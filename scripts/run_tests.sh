@@ -13,7 +13,22 @@ set -a
 set +a
 export LWM_REFERENCE="${LWM_REFERENCE:-$PWD/reference}"
 
+run_phpunit_lab() {
+    local root=$PWD
+    (
+        cd "$root/lab"
+        docker compose run --rm -T --entrypoint php \
+            -v "$root/vendor:/repo/vendor:ro" \
+            -v "$root/phpunit-lab.xml:/repo/phpunit-lab.xml:ro" \
+            -v "$root/tests/phpunit:/repo/tests/phpunit:ro" \
+            -w /repo \
+            cli /repo/vendor/bin/phpunit --configuration /repo/phpunit-lab.xml
+    )
+}
+
 run_unit() {
+    echo "=== phpunit lab"
+    run_phpunit_lab
     for test in parity_test links_test images_test link_steps_test link_budget_test reshare_test find_rules_test prepare_test refetch_test commands_test schema_test uninstall_test db_errors_test round_test interrupted_test; do
         echo "=== $test"
         python3 "tests/$test.py"

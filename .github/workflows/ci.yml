@@ -44,6 +44,31 @@ jobs:
       - name: Lint every PHP file on PHP 8.1 to 8.6
         run: bash scripts/check_php.sh
 
+  phpunit:
+    name: PHPUnit PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.6"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install PHP tools
+        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" composer:2 composer install --no-interaction --no-progress
+      - name: Run fast PHPUnit with PCOV coverage
+        if: matrix.php == '8.1'
+        run: |
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" php:8.1-cli sh -eu -c '
+            pecl install pcov-1.0.12 >/dev/null
+            docker-php-ext-enable pcov
+            php -d pcov.enabled=1 -d pcov.directory="$PWD/plugin/post-mirror" vendor/bin/phpunit --configuration phpunit.xml.dist --coverage-clover coverage.xml
+          '
+          python3 scripts/print_coverage.py coverage.xml
+      - name: Run fast PHPUnit
+        if: matrix.php != '8.1'
+        run: docker run --rm --user 0 --entrypoint php -v "$PWD:$PWD" -w "$PWD" "wordpress:cli-php${{ matrix.php }}" vendor/bin/phpunit --configuration phpunit.xml.dist
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
@@ -97,6 +122,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download the reference at v1.0.0
         run: git clone --depth 1 --branch v1.0.0 https://github.com/ulfben/linkedin-wordpress-mirror.git /tmp/lwm-reference
+      - name: Install PHP tools
+        if: matrix.group == 'unit'
+        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" composer:2 composer install --no-interaction --no-progress
       - name: Run tests
         env:
           LWM_REFERENCE: /tmp/lwm-reference
@@ -116,6 +144,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download the reference at v1.0.0
         run: git clone --depth 1 --branch v1.0.0 https://github.com/ulfben/linkedin-wordpress-mirror.git /tmp/lwm-reference
+      - name: Install PHP tools
+        if: matrix.group == 'unit'
+        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" composer:2 composer install --no-interaction --no-progress
       - name: Run tests
         env:
           LWM_REFERENCE: /tmp/lwm-reference
@@ -158,7 +189,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [static, php-lint, secrets, plugin, tests, tests-quick, tests-import, tests-nginx]
+    needs: [static, php-lint, phpunit, secrets, plugin, tests, tests-quick, tests-import, tests-nginx]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -176,7 +207,7 @@ jobs:
           needs = json.loads(os.environ["NEEDS"])
           event = os.environ["EVENT"]
           full = os.environ.get("FULL") == "true"
-          expected = {"static", "php-lint", "secrets"}
+          expected = {"static", "php-lint", "phpunit", "secrets"}
           if event == "pull_request":
               expected |= {"plugin", "tests", "tests-import", "tests-nginx"}
           elif event == "workflow_dispatch":
