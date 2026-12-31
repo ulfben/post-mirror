@@ -120,10 +120,25 @@ function pmir_rest_validation_response(mixed $response, mixed $handler, mixed $r
 {
     if (!$response instanceof WP_Error || $response->get_error_code() !== 'rest_invalid_json'
         || !$request instanceof WP_REST_Request
-        || !in_array($request->get_route(), ['/post-mirror/v1/prepare', '/post-mirror/v1/images'], true)) {
+        || pmir_make_route($request->get_route()) === null) {
         return $response;
     }
     return new WP_REST_Response(['error' => __('Invalid JSON payload', 'post-mirror')], 400);
+}
+
+/** Which Make endpoint a REST route names, matched case-insensitively like WordPress routes. */
+function pmir_make_route(mixed $route): ?string
+{
+    if (!is_string($route)) {
+        return null;
+    }
+    if (preg_match('@^/post-mirror/v1/prepare$@i', $route) === 1) {
+        return 'prepare';
+    }
+    if (preg_match('@^/post-mirror/v1/images$@i', $route) === 1) {
+        return 'images';
+    }
+    return null;
 }
 
 function pmir_status_text(mixed $value): string
@@ -198,9 +213,7 @@ function pmir_rest_pre_dispatch(mixed $result, mixed $server, mixed $request): m
     if (!$request instanceof WP_REST_Request) {
         return $result;
     }
-    $route = (string) $request->get_route();
-    if (!in_array($route, ['/post-mirror/v1/prepare', '/post-mirror/v1/images'], true)
-        || $request->get_method() !== 'POST') {
+    if (pmir_make_route($request->get_route()) === null || $request->get_method() !== 'POST') {
         return $result;
     }
     if (pmir_authorized($request) !== true) {
@@ -214,12 +227,6 @@ function pmir_rest_pre_dispatch(mixed $result, mixed $server, mixed $request): m
     }
     if (strlen((string) $request->get_body()) > 4 * 1024 * 1024) {
         return new WP_REST_Response(['error' => __('Invalid request size', 'post-mirror')], 413);
-    }
-    if ($route === '/post-mirror/v1/prepare') {
-        $setup = pmir_setup_message();
-        if ($setup !== '') {
-            return new WP_REST_Response(['error' => $setup], 503);
-        }
     }
     return $result;
 }

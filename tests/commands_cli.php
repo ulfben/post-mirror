@@ -838,6 +838,27 @@ $images_request->set_body('{}');
 pmir_rest_pre_dispatch(null, null, $images_request);
 pmir_check(is_int(get_option('pmir_last_make_contact', null)) || ctype_digit((string) get_option('pmir_last_make_contact', '')), 'an authorised images request records Make contact');
 
+// WordPress matches routes case-insensitively, so the Make checks apply to any case.
+delete_option('pmir_last_make_contact');
+$upper_contact = new WP_REST_Request('POST', '/post-mirror/v1/PREPARE');
+$upper_contact->set_header('content-type', 'application/json');
+$upper_contact->set_header('authorization', 'Bearer ' . $secret_token);
+$upper_contact->set_body('{}');
+pmir_rest_pre_dispatch(null, null, $upper_contact);
+pmir_check(get_option('pmir_last_make_contact', null) !== null, 'an uppercase make route records Make contact');
+$upper_type = new WP_REST_Request('POST', '/post-mirror/v1/PREPARE');
+$upper_type->set_header('content-type', 'text/plain');
+$upper_type->set_header('authorization', 'Bearer ' . $secret_token);
+$upper_type->set_body('{}');
+$upper_type_response = pmir_rest_pre_dispatch(null, null, $upper_type);
+pmir_check($upper_type_response instanceof WP_REST_Response && $upper_type_response->get_status() === 415, 'an uppercase make route still checks the content type');
+$upper_size = new WP_REST_Request('POST', '/post-mirror/v1/IMAGES');
+$upper_size->set_header('content-type', 'application/json');
+$upper_size->set_header('authorization', 'Bearer ' . $secret_token);
+$upper_size->set_body(str_repeat(' ', 4 * 1024 * 1024 + 1));
+$upper_size_response = pmir_rest_pre_dispatch(null, null, $upper_size);
+pmir_check($upper_size_response instanceof WP_REST_Response && $upper_size_response->get_status() === 413, 'an uppercase make route still checks the size limit');
+
 update_option('pmir_last_make_contact', 1700000000, false);
 update_option('pmir_last_run', ['at' => 1700000000, 'steps' => 2, 'seconds' => 0.3], false);
 $debug = pmir_debug_information([])['post-mirror'] ?? null;

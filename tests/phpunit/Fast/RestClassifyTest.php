@@ -777,6 +777,8 @@ final class RestClassifyTest extends TestCase
         return [
             'prepare' => [$malformed, '/post-mirror/v1/prepare', true],
             'images' => [$malformed, '/post-mirror/v1/images', true],
+            'uppercase prepare' => [$malformed, '/post-mirror/v1/PREPARE', true],
+            'uppercase images' => [$malformed, '/post-mirror/v1/IMAGES', true],
             'another route' => [$malformed, '/wp/v2/posts', false],
             'another error' => [new WP_Error('other', 'Other'), '/post-mirror/v1/prepare', false],
             'not an error' => [['accepted' => 1], '/post-mirror/v1/prepare', false],
