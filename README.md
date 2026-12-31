@@ -36,7 +36,7 @@ small saved steps: download one image, resolve one link, or create the post.
    `Authorization: Bearer <token>`. Some hosts drop the `Authorization` header
    before PHP sees it, so the same token is also accepted in
    `X-Post-Mirror-Token`.
-   The three Make scenarios are in [`make/`](make/) and
+   The two Make scenarios are in [`make/`](make/) and
    [docs/make.md](docs/make.md) explains how to import and connect them.
 5. Open **Tools > Site Health** and check that **Your site can perform
    loopback requests** passes. The plugin starts work through WP-Cron's
@@ -66,13 +66,15 @@ hours.
   returns `accepted`, `duplicates`, `skipped`, `rejected`, `not_found`,
   `image_batches` and `post_batches`. Each image batch is a `List(...)` of
   LinkedIn image IDs that Make should ask LinkedIn about. Each post batch in
-  `post_batches` holds requested post IDs for the fetch scenario.
+  `post_batches` holds requested post IDs for the recovery scenario, whether a
+  person asked or LinkedIn answered 429 or 5xx for the post.
 - `POST /wp-json/post-mirror/v1/images` accepts the LinkedIn batch images
   response with download addresses. It returns `supplied_references`,
   `unavailable_images` and `rejected`.
 - `GET /wp-json/post-mirror/v1/status` returns queue `counts`,
   `images_waiting`, `problems`, `last_run`, `last_asked`, `health`, `rejected`,
-  `skipped_reshares` and `requests`.
+  `skipped_reshares` and `requests` (each request has `urn`, `requested_at` and
+  `requested_by`: `person` or `automatic`).
 
 Prepare and Images require `Content-Type: application/json` (415 otherwise),
 valid JSON (400 otherwise) and a body of at most 4 MB (413 otherwise). They
@@ -99,18 +101,20 @@ one step and creates no duplicate.
   asked for, with a link to the lists.
 - **Fetch post** takes a post's URN (`urn:li:share:...` or
   `urn:li:ugcPost:...`) or its LinkedIn address and asks Make to collect it on
-  its next fetch run. An `activity` number is refused with a note saying where
+  its next recovery run. An `activity` number is refused with a note saying where
   to find the post URN. A **Fetch** link sits beside each skipped, rejected
-  and missing post.
+  and missing post, and in the requested list.
 - **Post Mirror Lists** shows one list at a time, chosen with `WP_List_Table`
-  views that carry counts: **Failed and blocked**, **Skipped** and
-  **Rejected**. Each is a paged, sortable, searchable table with its reason
-  and first and last sightings. Failed and blocked posts have a **Retry**
-  link, a **Retry selected** bulk action and a **Retry all failed and blocked
-  posts** button; retrying resets attempts, errors and image unavailable
-  counts. Skipped posts have a **Fetch** link and bulk fetch action, and
-  skipped reshares also link to the post on LinkedIn. Lists show 20 rows per
-  page and page in SQL, so 2,000 posts do not slow the page down.
+  views that carry counts: **Failed and blocked**, **Skipped**, **Rejected**
+  and **Requested**. Each is a paged, sortable, searchable table
+  with its reason and first and last sightings. Failed and blocked posts have a
+  **Retry** link, a **Retry selected** bulk action and a **Retry all failed and
+  blocked posts** button; retrying resets attempts, errors and image
+  unavailable counts. Skipped posts have a **Fetch** link and bulk fetch
+  action, and skipped reshares also link to the post on LinkedIn. **Requested**
+  shows the post, whether a **Person** or an **Automatic** retry asked, and
+  when, with a **Fetch** link and **Fetch selected** bulk action. Lists show
+  20 rows per page and page in SQL, so 2,000 posts do not slow the page down.
 - **Reconcile with WordPress** shows one of the four differences at a time,
   chosen with views that carry counts, without changing anything: posts
   missing from WordPress, in the trash, whose WordPress ID now belongs to
@@ -185,7 +189,8 @@ A public organisation reshare is imported when its own visible text is 200
 characters or more. Its title starts with `Reshare: ` and a note at the top
 tells the editor to remove the prefix and note before publishing. Shorter
 reshares, posts from another author, and posts that are no longer public and
-published are skipped.
+published are skipped. A person's request imports a short reshare; an
+automatic request does not.
 
 Skipped and rejected posts are recorded with their reason and first and last
 sightings. A post that was skipped or rejected is removed from that list and
@@ -199,12 +204,14 @@ A download that is refused asks Make for a fresh image address before retrying.
 A download cut short because the round ran out of time keeps its image address
 and counts as one attempt.
 A missing image status, 429 or 5xx answer is treated as temporary: the post
-waits and retries later without counting towards blocking. Images answered only
-in LinkedIn's error map are handled like other unavailable results and listed in
-the response. If LinkedIn keeps reporting an image as unavailable three times,
-the post is marked blocked. Signed query strings are redacted from stored error messages.
-Administrators can see the reason and retry a failed or blocked post from the
-**Post Mirror Lists** page.
+waits and retries later without counting towards blocking. A post whose
+Prepare answer is 429 or 5xx becomes an automatic request and stays visible
+with its reason until it arrives; a post with no status at all stays rejected.
+Images answered only in LinkedIn's error map are handled like other unavailable
+results and listed in the response. If LinkedIn keeps reporting an image as
+unavailable three times, the post is marked blocked. Signed query strings are
+redacted from stored error messages. Administrators can see the reason and
+retry a failed or blocked post from the **Post Mirror Lists** page.
 
 ### Get one post again
 
@@ -216,11 +223,23 @@ number cannot be used; open the post
 on LinkedIn and copy its address or URN instead, or find the URN in the
 `Watch organization posts` output in Make.
 
-Fetching records a request that the next fetch scenario run collects from
-LinkedIn. A post that is already queued is refused, a failed or blocked post
+Fetching records a person's request for the next recovery run. A post that is
+already queued is refused, a failed or blocked post
 must be retried first, and an imported post is only requested again when its
 WordPress post is gone, in the trash, or no longer carries its source metadata.
-The result says which of these applies.
+The result says which of these applies. A requested post arrives with the next
+recovery run, or at once with **Run once** in Make.
+
+A request is made by a person or recorded automatically when LinkedIn answers
+429 or 5xx for a post. A person's request replaces an automatic one, never the
+reverse. A person's request imports a short reshare that would otherwise be
+skipped and replaces a post that is already imported; an automatic request
+does neither.
+
+A request ends when the post arrives, is skipped, is rejected for a lasting
+reason, or is reported as not found. The next Prepare answers at most 200
+requests, oldest first, so a post that fails again moves behind the rest. The
+**Requested** list shows whether a person or an automatic retry asked.
 
 ### Posts already on the site
 
