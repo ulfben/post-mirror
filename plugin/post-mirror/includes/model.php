@@ -88,7 +88,7 @@ function pmir_parse_post_commentary(array $raw): string
 function pmir_parse_post_media(array $raw): array
 {
     $content = array_key_exists('content', $raw) ? $raw['content'] : [];
-    if (pmir_is_falsy($content)) {
+    if (in_array($content, [null, false, 0, 0.0, '', '0'], true)) {
         $content = [];
     }
     if (!is_array($content) || (array_is_list($content) && $content !== [])) {
@@ -138,7 +138,7 @@ function pmir_parse_post_images(array $media): array
             continue;
         }
         $alt = $item['altText'] ?? '';
-        if (pmir_is_falsy($alt)) {
+        if (in_array($alt, [null, false, 0, 0.0, '', '0', []], true)) {
             $alt = '';
         }
         if (!is_string($alt)) {

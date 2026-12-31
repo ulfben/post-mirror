@@ -196,7 +196,8 @@ function pmir_health_waiting_messages(array $waiting): array
 function pmir_schedule_work(): void
 {
     update_option('pmir_last_asked', time(), false);
-    if (pmir_is_falsy(wp_next_scheduled('pmir_worker'))) {
+    $next = wp_next_scheduled('pmir_worker');
+    if ($next === false || $next === 0) {
         wp_schedule_single_event(time(), 'pmir_worker');
     }
     if (!wp_installing() && !(defined('DISABLE_WP_CRON') && DISABLE_WP_CRON)) {
@@ -423,7 +424,7 @@ function pmir_step(stdClass $job, ?float $deadline = null): void
     $image = null;
     try {
         $found = pmir_find_post((string) $job->urn, pmir_post_slug((string) $job->urn));
-        if (!pmir_is_falsy($found['id']) && $found['complete']) {
+        if ($found['id'] !== null && $found['complete']) {
             pmir_finish_existing_import((string) $job->urn, (int) $found['id']);
             return;
         }

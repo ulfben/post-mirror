@@ -8,21 +8,6 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/**
- * PHP's falsy values, written out because options, meta and JSON can hold any type.
- * Includes "0" and [] exactly as empty() and loose checks did.
- */
-function pmir_is_falsy(mixed $value): bool
-{
-    return $value === null
-        || $value === false
-        || $value === 0
-        || $value === 0.0
-        || $value === ''
-        || $value === '0'
-        || $value === [];
-}
-
 function pmir_html_text(mixed $value): string
 {
     $escaped = htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

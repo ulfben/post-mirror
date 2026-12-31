@@ -39,7 +39,10 @@ function pmir_authorized(mixed $request): bool|WP_Error
     // so the same value is accepted in a header of our own.
     $stored = (string) get_option('pmir_token_hash');
     $auth = $request->get_header('authorization');
-    $sent = (string) (pmir_is_falsy($auth) ? $request->get_header('x_post_mirror_token') : $auth);
+    if ($auth === null || $auth === '' || $auth === '0') {
+        $auth = $request->get_header('x_post_mirror_token');
+    }
+    $sent = (string) $auth;
     $token = (string) preg_replace('/^Bearer\s+/i', '', $sent);
     $valid = false;
     if ($stored !== '' && $token !== '') {
@@ -838,13 +841,13 @@ function pmir_route_status(): array
             'requested_by' => (string) $row->requested_by,
         ];
     }
-    $asked = get_option('pmir_last_asked', null);
+    $asked = (int) get_option('pmir_last_asked', 0);
     return [
         'counts' => (object) $counts,
         'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE attachment_id IS NULL"),
         'problems' => $wpdb->get_results("SELECT urn, state, attempts, error FROM {$wpdb->prefix}pmir_jobs WHERE error IS NOT NULL ORDER BY urn"),
         'last_run' => get_option('pmir_last_run', null),
-        'last_asked' => !pmir_is_falsy($asked) ? pmir_iso_time($asked) : null,
+        'last_asked' => $asked > 0 ? pmir_iso_time($asked) : null,
         'health' => pmir_health(),
         'rejected' => $rejected,
         'skipped_reshares' => $skipped_reshares,

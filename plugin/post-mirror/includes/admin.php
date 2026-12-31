@@ -420,7 +420,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
         <p>
             <?php
     $last_asked = $status['last_asked'];
-    echo !pmir_is_falsy($last_asked)
+    echo $last_asked !== null && $last_asked !== '' && $last_asked !== '0'
         ? esc_html(sprintf(
             /* translators: %s: date and time. */
             __('Work last asked for: %s.', 'post-mirror'),
@@ -477,7 +477,7 @@ function pmir_queue_rows(array $status, array $list_counts, array $state_labels)
 
 function pmir_last_run_message(mixed $last_run): string
 {
-    if (is_array($last_run) && !pmir_is_falsy($last_run['at'] ?? null)) {
+    if (is_array($last_run) && (int) ($last_run['at'] ?? 0) > 0) {
         return sprintf(
             /* translators: 1: date and time, 2: number of steps, 3: seconds taken. */
             __('Last worker run: %1$s (%2$d steps, %3$ss).', 'post-mirror'),

@@ -67,7 +67,7 @@ function pmir_results_kind(array $results): string
 {
     $any_bad = false;
     foreach ($results as $result) {
-        if (pmir_is_falsy($result['ok'])) {
+        if ($result['ok'] === false) {
             $any_bad = true;
         }
     }
@@ -81,10 +81,11 @@ function pmir_results_kind(array $results): string
 function pmir_referer_url(): string
 {
     // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Presence check; sanitize_url(wp_unslash()) runs below.
-    if (pmir_is_falsy($_SERVER['REQUEST_URI'] ?? null)) {
+    $uri = $_SERVER['REQUEST_URI'] ?? null;
+    if (!is_string($uri) || $uri === '' || $uri === '0') {
         return '';
     }
-    return remove_query_arg('_wp_http_referer', home_url(sanitize_url(wp_unslash($_SERVER['REQUEST_URI']))));
+    return remove_query_arg('_wp_http_referer', home_url(sanitize_url(wp_unslash($uri))));
 }
 
 /** Redirect back to the page that made the request, within wp-admin. */
@@ -92,7 +93,7 @@ function pmir_redirect_back(): void
 {
     $target = wp_get_referer();
     $admin_path = (string) wp_parse_url(admin_url(), PHP_URL_PATH);
-    if (!is_string($target) || pmir_is_falsy($target)
+    if (!is_string($target) || $target === '' || $target === '0'
         || (strpos($target, admin_url()) !== 0 && ($admin_path === '' || strpos($target, $admin_path) !== 0))) {
         $target = pmir_admin_url();
     }
@@ -117,7 +118,7 @@ function pmir_render_fetch_result(): void
 {
     $key = 'pmir_fetch_results_' . get_current_user_id();
     $flash = get_transient($key);
-    if (!is_array($flash) || pmir_is_falsy($flash['messages'] ?? null)) {
+    if (!is_array($flash) || !is_array($flash['messages'] ?? null) || $flash['messages'] === []) {
         return;
     }
     delete_transient($key);
@@ -183,13 +184,14 @@ function pmir_handle_list_bulk(): void
 {
     $method = sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? ''));
     // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Presence check; sanitize_key(wp_unslash()) runs after the capability check.
-    if ($method !== 'POST' || pmir_is_falsy($_POST['pmir_table'] ?? null)) {
+    $pmir_table = $_POST['pmir_table'] ?? null;
+    if ($method !== 'POST' || !is_string($pmir_table) || $pmir_table === '' || $pmir_table === '0') {
         return;
     }
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You are not allowed to do that.', 'post-mirror'), '', ['response' => 403]);
     }
-    $which = sanitize_key(wp_unslash($_POST['pmir_table']));
+    $which = sanitize_key(wp_unslash($pmir_table));
     pmir_require_list_tables();
     $table = pmir_list_table_for($which);
     if ($table === null) {

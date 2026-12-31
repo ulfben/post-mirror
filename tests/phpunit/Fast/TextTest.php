@@ -4,38 +4,9 @@ namespace PostMirror\Tests\Fast;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use stdClass;
 
 final class TextTest extends TestCase
 {
-    #[DataProvider('falsyProvider')]
-    public function testRecognisesPhpFalsyValues(mixed $value, bool $expected): void
-    {
-        $this->assertSame($expected, \pmir_is_falsy($value));
-    }
-
-    public static function falsyProvider(): array
-    {
-        return [
-            'null' => [null, true],
-            'false' => [false, true],
-            'zero' => [0, true],
-            'zero float' => [0.0, true],
-            'empty string' => ['', true],
-            'zero string' => ['0', true],
-            'empty array' => [[], true],
-            'true' => [true, false],
-            'one' => [1, false],
-            'one float' => [1.0, false],
-            'one string' => ['1', false],
-            'zero padded string' => ['00', false],
-            'space string' => [' ', false],
-            'false string' => ['false', false],
-            'non-empty array' => [[0], false],
-            'object' => [new stdClass(), false],
-        ];
-    }
-
     #[DataProvider('htmlTextProvider')]
     public function testEscapesTextForHtml(mixed $value, string $expected): void
     {

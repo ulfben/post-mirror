@@ -85,7 +85,9 @@ function pmir_content_has_attribution(string $content, string $url, string $urn)
     foreach (array_reverse(parse_blocks($content)) as $block) {
         $block_name = $block['blockName'] ?? null;
         $inner = $block['innerHTML'];
-        if (pmir_is_falsy($block_name) && pmir_is_falsy(trim($inner))) {
+        $trimmed = trim($inner);
+        if (($block_name === null || $block_name === '' || $block_name === '0')
+            && ($trimmed === '' || $trimmed === '0')) {
             continue;
         }
         // Older importers placed the attribution immediately before their media.
@@ -139,7 +141,7 @@ function pmir_save_post(
     }
     $found = pmir_find_post($urn, pmir_post_slug($urn));
     $existing = $found['id'];
-    if (!pmir_is_falsy($existing) && $found['complete']) {
+    if ($existing !== null && $found['complete']) {
         return (int) $existing;
     }
     $author = (int) $author;
@@ -154,7 +156,7 @@ function pmir_save_post(
         'post_name' => pmir_pending_slug($urn),
         'meta_input' => ['_linkedin_mirror_source' => $urn],
     ];
-    if (!pmir_is_falsy($existing)) {
+    if ($existing !== null) {
         // Keep the existing row; its placeholder (or, from an older version,
         // its final slug) is cleared when the draft is marked complete.
         $data['ID'] = (int) $existing;
@@ -289,7 +291,7 @@ function pmir_create_post(stdClass $job): int
 {
     $urn = (string) $job->urn;
     $found = pmir_find_post($urn, pmir_post_slug($urn));
-    if (!pmir_is_falsy($found['id']) && $found['complete']) {
+    if ($found['id'] !== null && $found['complete']) {
         return (int) $found['id'];
     }
     $raw = pmir_decode_job_payload($job->payload);
@@ -350,7 +352,7 @@ function pmir_job_images(string $urn, PmirParsedPost $post): array
     $attachments = [];
     foreach ($rows as $index => $row) {
         $url = wp_get_attachment_url((int) $row->attachment_id);
-        if (!is_string($url) || pmir_is_falsy($url)) {
+        if (!is_string($url) || $url === '' || $url === '0') {
             throw new RuntimeException(sprintf(
                 /* translators: %d: attachment ID. */
                 __('Attachment %d is missing', 'post-mirror'),

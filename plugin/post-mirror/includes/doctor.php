@@ -265,7 +265,8 @@ function pmir_uploads_directory(): ?string
 {
     $uploads = wp_get_upload_dir();
     $basedir = (string) $uploads['basedir'];
-    if (!pmir_is_falsy($uploads['error']) || pmir_is_falsy($basedir)) {
+    $error = $uploads['error'];
+    if (($error !== false && $error !== '0') || $basedir === '0') {
         return null;
     }
     return $basedir;
@@ -592,7 +593,7 @@ function pmir_debug_activity_fields(array $counts, mixed $last_run): array
         ],
         'last_run' => [
             'label' => __('Last worker run', 'post-mirror'),
-            'value' => is_array($last_run) && !pmir_is_falsy($last_run['at'] ?? null)
+            'value' => is_array($last_run) && (int) ($last_run['at'] ?? 0) > 0
                 ? pmir_admin_time((int) $last_run['at']) : __('Never', 'post-mirror'),
         ],
     ];
