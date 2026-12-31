@@ -179,6 +179,36 @@ pmir_check($again['ok'] && strpos($again['message'], 'already requested') !== fa
 $invalid = pmir_fetch_post('urn:li:activity:1');
 pmir_check(!$invalid['ok'] && strpos($invalid['message'], 'Not a LinkedIn post URN') !== false, 'fetch refuses a non-post URN');
 
+// Request sources: automatic failures never replace a person, a person replaces an automatic one.
+pmir_check_same(pmir_request_source($unknown), 'person', 'a fetch request belongs to a person');
+$auto_urn = pmir_test_urn(40);
+pmir_check(pmir_request_post($auto_urn, 'automatic'), 'an automatic request is stored');
+pmir_check_same(pmir_request_source($auto_urn), 'automatic', 'the automatic request says who asked');
+$wpdb->update($requests, ['requested_at' => time() - 100], ['urn' => $auto_urn]);
+pmir_check(pmir_request_post($auto_urn, 'automatic'), 'a repeated automatic failure changes the request');
+$auto_row = $wpdb->get_row($wpdb->prepare("SELECT requested_at, requested_by FROM $requests WHERE urn = %s", $auto_urn));
+pmir_check((int) $auto_row->requested_at > time() - 50, 'a repeated automatic failure moves the request to the end of the queue');
+pmir_check_same($auto_row->requested_by, 'automatic', 'a repeated automatic failure stays automatic');
+pmir_check(pmir_request_post($auto_urn), 'a person can take over an automatic request');
+$auto_row = $wpdb->get_row($wpdb->prepare("SELECT requested_by FROM $requests WHERE urn = %s", $auto_urn));
+pmir_check_same($auto_row->requested_by, 'person', 'a person owns the request after taking over');
+pmir_check(!pmir_request_post($auto_urn), 'a repeated person request changes nothing');
+$wpdb->update($requests, ['requested_at' => time() - 100], ['urn' => $auto_urn]);
+pmir_check(pmir_request_post($auto_urn, 'automatic'), 'an automatic failure on a person request updates the queue position');
+$auto_row = $wpdb->get_row($wpdb->prepare("SELECT requested_at, requested_by FROM $requests WHERE urn = %s", $auto_urn));
+pmir_check((int) $auto_row->requested_at > time() - 50, 'an automatic failure moves a person request to the end');
+pmir_check_same($auto_row->requested_by, 'person', 'an automatic failure never takes a person request');
+$odd_urn = pmir_test_urn(41);
+pmir_check(pmir_request_post($odd_urn, 'robot'), 'an unknown source is accepted');
+pmir_check_same(pmir_request_source($odd_urn), 'person', 'an unknown source counts as a person');
+$auto_fetch_urn = pmir_test_urn(42);
+pmir_request_post($auto_fetch_urn, 'automatic');
+$promoted = pmir_fetch_post($auto_fetch_urn);
+pmir_check($promoted['ok'] && strpos($promoted['message'], 'next recovery run') !== false, 'fetching an automatic request names the recovery run');
+pmir_check_same(pmir_request_source($auto_fetch_urn), 'person', 'fetching an automatic request makes it a person request');
+$promoted_again = pmir_fetch_post($auto_fetch_urn);
+pmir_check(strpos($promoted_again['message'], 'already requested') !== false, 'a fetched person request stays requested');
+
 foreach (['pending', 'ready', 'processing'] as $state) {
     $urn = pmir_test_urn(11 + array_search($state, ['pending', 'ready', 'processing'], true));
     pmir_test_insert_job($urn, $state);
@@ -550,6 +580,57 @@ pmir_check_same(count($big_table->items), 20, 'the large list returns only 20 ro
 pmir_check(strpos((string) $wpdb->last_query, 'LIMIT 20') !== false, 'the large list pages in SQL with LIMIT 20');
 pmir_check($elapsed < 3.0, 'a 2,000-row list prepares and renders quickly (' . round($elapsed, 3) . 's)');
 pmir_check(strlen($big_html) > 1000, 'the large list renders its page');
+
+global $wpdb;
+$wpdb->query("DELETE FROM $requests");
+$_REQUEST = [];
+$empty_requests = new Pmir_Requests_Table();
+$empty_requests->prepare_items();
+ob_start();
+$empty_requests->display();
+$empty_html = ob_get_clean();
+pmir_check(strpos($empty_html, 'No open requests.') !== false, 'the requests table explains an empty list');
+for ($i = 1; $i <= 25; $i++) {
+    $wpdb->insert($requests, [
+        'urn' => 'urn:li:share:' . ($list_base + 500 + $i),
+        'requested_at' => $list_base + $i,
+        'requested_by' => $i % 2 ? 'person' : 'automatic',
+    ]);
+}
+$_REQUEST = ['paged' => 1];
+$requests_table = new Pmir_Requests_Table();
+$requests_table->prepare_items();
+pmir_check_same($requests_table->get_pagination_arg('total_items'), 25, 'the requests table counts open requests');
+pmir_check_same($requests_table->get_pagination_arg('per_page'), 20, 'the requests table uses 20 rows per page');
+pmir_check_same(count($requests_table->items), 20, 'the first requests page has 20 rows');
+pmir_check_same((string) $requests_table->items[0]->urn, 'urn:li:share:' . ($list_base + 501), 'the requests table lists the oldest request first');
+pmir_check(array_key_exists('fetch', $requests_table->get_bulk_actions()), 'the requests table has a bulk fetch action');
+pmir_check_same($requests_table->pmir_plural(), 'post-mirror-requests', 'the requests table uses its own bulk nonce name');
+pmir_check_same(pmir_list_view_counts()['requests'], 25, 'the list view counts the open requests');
+pmir_check(pmir_list_table_for('requests') instanceof Pmir_Requests_Table, 'the requests view uses the requests table');
+$_REQUEST = ['paged' => 2];
+$requests_page2 = new Pmir_Requests_Table();
+$requests_page2->prepare_items();
+pmir_check_same(count($requests_page2->items), 5, 'the second requests page has the remaining rows');
+$_REQUEST = ['s' => 'automatic'];
+$requests_search = new Pmir_Requests_Table();
+$requests_search->prepare_items();
+pmir_check_same($requests_search->get_pagination_arg('total_items'), 12, 'the requests table searches the source');
+$_REQUEST = ['orderby' => 'requested_at', 'order' => 'desc'];
+$requests_sorted = new Pmir_Requests_Table();
+$requests_sorted->prepare_items();
+pmir_check_same((string) $requests_sorted->items[0]->urn, 'urn:li:share:' . ($list_base + 525), 'the requests table sorts by requested date');
+$_REQUEST = ['paged' => 1];
+ob_start();
+$requests_table->display();
+$requests_html = ob_get_clean();
+pmir_check(strpos($requests_html, 'Person') !== false && strpos($requests_html, 'Automatic') !== false, 'the requests table shows who asked');
+pmir_check(strpos($requests_html, 'Fetch selected') !== false && strpos($requests_html, 'action=pmir_fetch_urn') !== false, 'the requests table renders its bulk action and fetch link');
+pmir_check(strpos($requests_html, 'urn:li:share:' . ($list_base + 501)) !== false, 'the requests table renders its rows');
+ob_start();
+$requests_table->views();
+$requests_views = ob_get_clean();
+pmir_check(strpos($requests_views, 'Requested <span class="count">(25)</span>') !== false, 'the requests view tab shows its count');
 
 // Site Health tests and debug information.
 $tests = pmir_site_status_tests([]);

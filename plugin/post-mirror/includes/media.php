@@ -68,11 +68,11 @@ function pmir_image_expiry(mixed $value, int $now): ?int
     return $expires;
 }
 
-/** Whether an image status asks for a later retry rather than blocking the post. */
-function pmir_transient_image_status(mixed $status): bool
+/** Whether a status asks for a later retry: 429 and 5xx, with null decided by the caller. */
+function pmir_transient_status(mixed $status, bool $null_is_transient): bool
 {
     if ($status === null) {
-        return true;
+        return $null_is_transient;
     }
     if (is_int($status)) {
         $code = $status;
@@ -84,6 +84,18 @@ function pmir_transient_image_status(mixed $status): bool
         return false;
     }
     return $code === 429 || ($code >= 500 && $code <= 599);
+}
+
+/** Whether an image status asks for a later retry rather than blocking the post. */
+function pmir_transient_image_status(mixed $status): bool
+{
+    return pmir_transient_status($status, true);
+}
+
+/** Whether a post status asks for a later retry; no status at all stays rejected. */
+function pmir_transient_post_status(mixed $status): bool
+{
+    return pmir_transient_status($status, false);
 }
 
 /** Defer every pending post waiting for this image instead of counting a strike. */

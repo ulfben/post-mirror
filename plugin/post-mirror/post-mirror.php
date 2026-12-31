@@ -23,6 +23,7 @@ if (!defined('ABSPATH')) {
 }
 
 const PMIR_MAX_ATTEMPTS = 5;
+const PMIR_REQUEST_ATTEMPTS = 14; // Failed fetches before a request ends: two weeks of nightly runs.
 const PMIR_ROUND_BUDGET = 25.0;  // Seconds one worker round may take, in all.
 const PMIR_IMAGE_TIMEOUT = 20.0; // Longest wait for one image download.
 const PMIR_IMAGE_LIMIT = 25 * 1024 * 1024;

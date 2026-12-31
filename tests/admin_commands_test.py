@@ -189,6 +189,7 @@ function pmir_admin_test_post($source, $status = 'publish', $complete = false) {
 $jobs = pmir_table('jobs');
 $images = pmir_table('images');
 $seen = pmir_table('seen_posts');
+$requests = pmir_table('requests');
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:772000001', 'published_ms' => 1, 'state' => 'failed',
     'attempts' => 3, 'error' => 'Special failure for search', 'retry_at' => 60, 'links_ready' => 1]);
 $wpdb->insert($images, ['post_urn' => 'urn:li:share:772000001', 'position' => 1,
@@ -217,6 +218,10 @@ $reassigned = pmir_admin_test_post('urn:li:share:772000011', 'publish');
 $wpdb->insert($jobs, ['urn' => 'urn:li:share:772000010', 'published_ms' => 10, 'state' => 'imported',
     'wp_id' => $reassigned, 'links_ready' => 1]);
 pmir_admin_test_post('urn:li:share:772000012', 'publish', true);
+$wpdb->insert($requests, ['urn' => 'urn:li:share:772000014', 'requested_at' => 1700000200,
+    'requested_by' => 'person']);
+$wpdb->insert($requests, ['urn' => 'urn:li:share:772000015', 'requested_at' => 1700000100,
+    'requested_by' => 'automatic']);
 echo json_encode(['ok' => true]);
 """
     )
@@ -335,6 +340,8 @@ echo json_encode(['ok' => true]);
         assert "page=post-mirror-reconcile" in page and "page=post-mirror-report" in page
         assert "site-health.php" in page
         assert "Failed" in page and "Blocked" in page and "Skipped" in page and "Rejected" in page
+        assert "Requested" in page
+        assert "Open the failed, skipped, rejected and requested lists" in page
 
         # The lists page shows one list at a time, picked by WP_List_Table's views.
         lists_page = opener.open(lists_url, timeout=20).read().decode()
@@ -343,6 +350,7 @@ echo json_encode(['ok' => true]);
         assert 'Failed and blocked <span class="count">(2)</span>' in lists_page
         assert 'Skipped <span class="count">(4)</span>' in lists_page
         assert 'Rejected <span class="count">(2)</span>' in lists_page
+        assert 'Requested <span class="count">(2)</span>' in lists_page
         assert 'type="search"' in lists_page and 'name="s"' in lists_page
         assert "Retry all failed and blocked posts" in lists_page
         assert urn(1) in lists_page and urn(2) in lists_page
@@ -363,6 +371,19 @@ echo json_encode(['ok' => true]);
         assert urn(6) in rejected_page and urn(7) in rejected_page
         assert link_for(rejected_page, "pmir_fetch_urn", urn(7))
         assert bulk_nonce_for(rejected_page, "rejected")
+
+        requests_page = opener.open(lists_url + "&view=requests", timeout=20).read().decode()
+        assert_no_nested_forms(requests_page, "requests list")
+        assert requests_page.count('class="wp-list-table') == 1
+        assert urn(14) in requests_page and urn(15) in requests_page
+        assert "Person" in requests_page and "Automatic" in requests_page
+        assert link_for(requests_page, "pmir_fetch_urn", urn(15))
+        assert bulk_nonce_for(requests_page, "requests")
+
+        # The Fetch link beside an automatic request makes it a person's request.
+        response = opener.open(link_for(requests_page, "pmir_fetch_urn", urn(15)), timeout=20).read().decode()
+        assert f"Requested {urn(15)}" in response
+        assert php("global $wpdb; echo json_encode(pmir_request_source(" + json.dumps(urn(15)) + "));") == "person"
 
         # Search, sorting and paging controls stay in the selected view.
         searched = (

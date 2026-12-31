@@ -4,11 +4,11 @@ import json
 from pathlib import Path
 
 HERE = Path(__file__).parent
-API_VERSION = "202605"  # Select a currently supported version when configuring Make.
+API_VERSION = "202611"  # LinkedIn retires each monthly version after about a year.
 BASE_URL = "https://example.invalid/wp-json/post-mirror/v1"
 
 
-def module(number, app, version, name, parameters=None, mapper=None, filter=None):
+def module(number, app, version, name, parameters=None, mapper=None, filter=None, onerror=None):
     result = {
         "id": number,
         "module": app,
@@ -19,10 +19,33 @@ def module(number, app, version, name, parameters=None, mapper=None, filter=None
     }
     if filter:
         result["filter"] = filter
+    if onerror:
+        result["onerror"] = onerror
     return result
 
 
-def linkedin_batch(number, name, resource, ids, filter=None):
+def router(number, name, routes):
+    return {
+        "id": number,
+        "module": "builtin:BasicRouter",
+        "version": 1,
+        "parameters": {},
+        "mapper": None,
+        "metadata": {"designer": {"x": 300 * number, "y": 0, "name": name}},
+        "routes": routes,
+    }
+
+
+def ignore(number, name="Ignore a failed post batch"):
+    return {
+        "id": number,
+        "module": "builtin:Ignore",
+        "version": 1,
+        "metadata": {"designer": {"x": 300 * number, "y": 150, "name": name}},
+    }
+
+
+def linkedin_batch(number, name, resource, ids, filter=None, onerror=None):
     return module(
         number,
         "linkedin:MakeAPICall",
@@ -40,14 +63,15 @@ def linkedin_batch(number, name, resource, ids, filter=None):
             ],
         },
         filter=filter,
+        onerror=onerror,
     )
 
 
-def stringify(number, expression, name="Serialize LinkedIn response"):
-    return module(number, "json:TransformToJSON", 1, name, {"space": ""}, {"object": expression})
+def stringify(number, expression, name="Serialize LinkedIn response", onerror=None):
+    return module(number, "json:TransformToJSON", 1, name, {"space": ""}, {"object": expression}, onerror=onerror)
 
 
-def send(number, name, endpoint, body):
+def send(number, name, endpoint, body, filter=None, onerror=None):
     # The body is a JSON string built from earlier modules' JSON output. The
     # parsed response is available as `data`. Redirects are refused, so the
     # token only goes to the configured address.
@@ -72,6 +96,8 @@ def send(number, name, endpoint, body):
             "shareCookies": False,
             "requestCompressedContent": True,
         },
+        filter=filter,
+        onerror=onerror,
     )
 
 
@@ -88,6 +114,62 @@ def supply_images(prepare_id, start):
         stringify(start + 2, f"{{{{{start + 1}.body}}}}"),
         send(start + 3, "Supply image download URLs", "/images", f"{{{{{start + 2}.json}}}}"),
     ]
+
+
+def post_batches_route(first_id):
+    feeder = module(
+        first_id,
+        "builtin:BasicFeeder",
+        1,
+        "Iterate requested post batches",
+        mapper={"array": "{{1.data.post_batches}}"},
+        filter={
+            "name": "There are posts to fetch",
+            "conditions": [[{"a": "{{length(1.data.post_batches)}}", "o": "number:greater", "b": "0"}]],
+        },
+        onerror=[ignore(13)],
+    )
+    posts = linkedin_batch(
+        first_id + 1,
+        "Get requested posts",
+        "posts",
+        f"{{{{{first_id}.ids_query}}}}",
+        onerror=[ignore(14)],
+    )
+    response_json = stringify(first_id + 2, f"{{{{{first_id + 1}.body}}}}", onerror=[ignore(15)])
+    ids_json = stringify(
+        first_id + 3,
+        f"{{{{{first_id}.ids}}}}",
+        name="Serialize requested post IDs",
+        onerror=[ignore(16)],
+    )
+    send_posts = send(
+        first_id + 4,
+        "Queue requested posts",
+        "/prepare",
+        f'{{"requested_ids":{{{{{first_id + 3}.json}}}},"response":{{{{{first_id + 2}.json}}}}}}',
+        onerror=[ignore(17)],
+    )
+    return {
+        "flow": [feeder, posts, response_json, ids_json, send_posts],
+    }
+
+
+def image_recovery_route(first_id):
+    prepare = send(
+        first_id,
+        "Find missing image downloads",
+        "/prepare",
+        '{"results":{}}',
+        filter={
+            "name": "There was work in the first answer",
+            "conditions": [
+                [{"a": "{{length(1.data.post_batches)}}", "o": "number:greater", "b": "0"}],
+                [{"a": "{{length(1.data.image_batches)}}", "o": "number:greater", "b": "0"}],
+            ],
+        },
+    )
+    return {"flow": [prepare, *supply_images(first_id, first_id + 1)]}
 
 
 def blueprint(name, flow):
@@ -150,36 +232,14 @@ def main_bridge():
 
 def recovery_bridge():
     return blueprint(
-        "Post Mirror - refresh pending image URLs",
+        "Post Mirror - recovery",
         [
-            send(1, "Find pending image downloads", "/prepare", '{"results":{}}'),
-            *supply_images(1, 2),
-        ],
-    )
-
-
-def fetch_bridge():
-    return blueprint(
-        "Post Mirror - fetch requested posts",
-        [
-            send(1, "Find requested posts", "/prepare", '{"results":{}}'),
-            module(
+            send(1, "Find requested posts and missing image downloads", "/prepare", '{"results":{}}'),
+            router(
                 2,
-                "builtin:BasicFeeder",
-                1,
-                "Iterate requested post batches",
-                mapper={"array": "{{1.data.post_batches}}"},
+                "Fetch requested posts, then images",
+                [post_batches_route(3), image_recovery_route(8)],
             ),
-            linkedin_batch(3, "Get requested posts", "posts", "{{2.ids_query}}"),
-            stringify(4, "{{3.body}}"),
-            stringify(5, "{{2.ids}}", name="Serialize requested post IDs"),
-            send(
-                6,
-                "Queue requested posts and find missing images",
-                "/prepare",
-                '{"requested_ids":{{5.json}},"response":{{4.json}}}',
-            ),
-            *supply_images(6, 7),
         ],
     )
 
@@ -188,6 +248,5 @@ if __name__ == "__main__":
     for filename, value in [
         ("acquisition.blueprint.json", main_bridge()),
         ("recovery.blueprint.json", recovery_bridge()),
-        ("fetch.blueprint.json", fetch_bridge()),
     ]:
         (HERE / filename).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")

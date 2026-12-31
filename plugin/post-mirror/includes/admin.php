@@ -356,6 +356,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
         'blocked' => __('Blocked', 'post-mirror'),
         'skipped' => __('Skipped', 'post-mirror'),
         'rejected' => __('Rejected', 'post-mirror'),
+        'requests' => __('Requested', 'post-mirror'),
     ];
     $rows = pmir_queue_rows($status, $list_counts, $state_labels);
     ?>
@@ -470,7 +471,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
             </tbody>
         </table>
         <p>
-            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-lists')); ?>"><?php esc_html_e('Open the failed, skipped and rejected lists', 'post-mirror'); ?></a>
+            <a class="button" href="<?php echo esc_url(pmir_admin_page_url('post-mirror-lists')); ?>"><?php esc_html_e('Open the failed, skipped, rejected and requested lists', 'post-mirror'); ?></a>
         </p>
     </div>
     <?php
@@ -478,7 +479,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
 
 /**
  * @param array<string, mixed> $status
- * @param array{skipped: int, rejected: int} $list_counts
+ * @param array{skipped: int, rejected: int, requests: int} $list_counts
  * @param array<string, string> $state_labels
  * @return array<string, int>
  */
@@ -496,6 +497,7 @@ function pmir_queue_rows(array $status, array $list_counts, array $state_labels)
     }
     $rows['skipped'] = $list_counts['skipped'];
     $rows['rejected'] = $list_counts['rejected'];
+    $rows['requests'] = $list_counts['requests'];
     return $rows;
 }
 

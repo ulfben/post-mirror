@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- These helpers run the plugin's own queue writes and deciding reads.
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception messages are plain database error text, never printed as HTML.
 
-const PMIR_SCHEMA_VERSION = 6;
+const PMIR_SCHEMA_VERSION = 7;
 
 /** A queue write or a deciding read failed at the database. */
 class PmirDatabaseException extends RuntimeException {}
@@ -226,6 +226,8 @@ function pmir_install_schema(): void
     dbDelta("CREATE TABLE $requests (
         urn $urn,
         requested_at bigint NOT NULL,
+        requested_by varchar(20) NOT NULL DEFAULT 'person',
+        attempts int NOT NULL DEFAULT 0,
         PRIMARY KEY  (urn),
         KEY waiting (requested_at, urn)
     ) $charset;");

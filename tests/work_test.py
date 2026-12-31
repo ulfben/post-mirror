@@ -25,7 +25,9 @@ def compose(*args, **kw):
 
 
 def php(code):
-    result = compose("run", "--rm", "-T", "cli", "wp", "eval", code)
+    # WP-Cron also runs at shutdown in WP-CLI, where the loopback address is
+    # unreachable and leaves its lock behind. Only the HTTP trigger starts cron.
+    result = compose("run", "--rm", "-T", "cli", "wp", "eval", "$_SERVER['REQUEST_URI'] = '/wp-cron.php'; " + code)
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     return json.loads(result.stdout)
