@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Operator commands: fetch a post again, reconcile with WordPress, and report.
+ * Operator commands: fetch a post again and reconcile with WordPress.
  */
 
 if (!defined('ABSPATH')) {
@@ -333,35 +333,3 @@ function pmir_reconcile_unknown_imports(array $known, array $known_ids): array
     return $unknown;
 }
 
-/**
- * Count every post seen and group the reasons for skipped and rejected ones.
- *
- * @return array{total: int, imported: int, failed: int, blocked: int, pending: int, rejected: int, skipped: int}
- */
-function pmir_report(): array
-{
-    global $wpdb;
-    $total = (int) $wpdb->get_var(
-        "SELECT COUNT(*) FROM (SELECT urn FROM {$wpdb->prefix}pmir_jobs UNION SELECT urn FROM {$wpdb->prefix}pmir_seen_posts) AS seen_posts",
-    );
-    $jobs = [];
-    foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
-        $jobs[(string) $row->state] = (int) $row->n;
-    }
-    $outcomes = [];
-    foreach ($wpdb->get_results(
-        "SELECT outcome, COUNT(*) AS n FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs) GROUP BY outcome",
-    ) as $row) {
-        $outcomes[(string) $row->outcome] = (int) $row->n;
-    }
-    return [
-        'total' => $total,
-        'imported' => $jobs['imported'] ?? 0,
-        'failed' => $jobs['failed'] ?? 0,
-        'blocked' => $jobs['blocked'] ?? 0,
-        'pending' => $jobs['pending'] ?? 0,
-        'rejected' => $outcomes['rejected'] ?? 0,
-        'skipped' => $outcomes['skipped'] ?? 0,
-    ];
-}

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Fetch, reconcile, report, retry-all, list table and Site Health checks.
+ * Fetch, reconcile, retry-all, list table and Site Health checks.
  * Run with `wp eval-file /tests/commands_cli.php`.
  */
 
@@ -318,70 +318,6 @@ foreach (['jobs', 'images', 'links', 'seen_posts', 'requests'] as $name) {
     pmir_check_same((int) $wpdb->get_var("SELECT COUNT(*) FROM $table"), $before_counts[$name], "reconcile changes no $name rows");
 }
 
-// Report: counts, reasons, skipped reshares and jobs taking precedence.
-pmir_test_clear_tables();
-$rep_base = 887000000;
-pmir_test_insert_job('urn:li:share:' . ($rep_base + 1), 'imported', ['wp_id' => 1]);
-pmir_test_insert_job('urn:li:share:' . ($rep_base + 2), 'imported', ['wp_id' => 2]);
-pmir_test_insert_job('urn:li:share:' . ($rep_base + 3), 'failed', ['error' => 'x']);
-pmir_test_insert_job('urn:li:share:' . ($rep_base + 4), 'blocked', ['error' => 'y']);
-pmir_test_insert_job('urn:li:share:' . ($rep_base + 5), 'pending');
-$rep_seen = [
-    // Rejected, not in jobs.
-    ['urn:li:share:' . ($rep_base + 11), 'rejected', 'not an organisation post', 1700000000, 1700000100, 2],
-    ['urn:li:share:' . ($rep_base + 12), 'rejected', 'not an organisation post', 1700000000, 1700000200, 1],
-    ['urn:li:share:' . ($rep_base + 13), 'rejected', 'visibility is LOGGED_IN', 1700000000, 1700000300, 1],
-    // Skipped reshares plus another skipped reason.
-    ['urn:li:share:' . ($rep_base + 21), 'skipped', PMIR_SHORT_RESHARE_REASON, 1700000000, 1700000500, 3],
-    ['urn:li:share:' . ($rep_base + 23), 'skipped', 'some other reason', 1700000000, 1700000800, 1],
-    // A seen row whose URN is also a job is counted by the job alone.
-    ['urn:li:share:' . ($rep_base + 5), 'skipped', PMIR_SHORT_RESHARE_REASON, 1700000000, 1700000900, 1],
-];
-foreach ($rep_seen as [$urn, $outcome, $reason, $first, $last, $count]) {
-    $wpdb->replace($seen, [
-        'urn' => $urn, 'outcome' => $outcome, 'reason' => $reason,
-        'first_seen' => $first, 'last_seen' => $last, 'seen' => $count,
-    ]);
-    $GLOBALS['pmir_test_urns'][$urn] = true;
-}
-for ($i = 1; $i <= 5; $i++) {
-    $GLOBALS['pmir_test_urns']['urn:li:share:' . ($rep_base + $i)] = true;
-}
-$report = pmir_report();
-pmir_check_same($report['total'], 10, 'report counts every distinct seen post');
-pmir_check_same($report['imported'], 2, 'report counts imported posts');
-pmir_check_same($report['failed'], 1, 'report counts failed posts');
-pmir_check_same($report['blocked'], 1, 'report counts blocked posts');
-pmir_check_same($report['pending'], 1, 'report counts pending posts');
-pmir_check_same($report['rejected'], 3, 'report counts rejected posts not in jobs');
-pmir_check_same($report['skipped'], 2, 'report counts skipped posts not in jobs');
-$reasons = [];
-pmir_require_list_tables();
-$_REQUEST = [];
-$rejected_reasons = new Pmir_Reasons_Table('rejected');
-$rejected_reasons->prepare_items();
-foreach ($rejected_reasons->items as $row) {
-    $reasons[$row->reason] = (int) $row->count;
-}
-pmir_check_same($reasons['not an organisation post'], 2, 'the reasons table groups rejected reasons');
-pmir_check_same($reasons['visibility is LOGGED_IN'], 1, 'the reasons table keeps distinct rejected reasons');
-pmir_check_same(
-    array_keys($reasons)[0],
-    'not an organisation post',
-    'the reasons table orders reasons by count descending',
-);
-$skipped_reshares = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
-$skipped_reshares->prepare_items();
-pmir_check_same(count($skipped_reshares->items), 1, 'the skipped reshare table lists only skipped reshares not in jobs');
-pmir_check_same(
-    array_map(static fn($row): string => (string) $row->urn, $skipped_reshares->items),
-    ['urn:li:share:' . ($rep_base + 21)],
-    'skipped reshares are newest first',
-);
-pmir_check_same((int) $skipped_reshares->items[0]->first_seen, 1700000000, 'skipped reshares keep their first seen time');
-pmir_check_same((int) $skipped_reshares->items[0]->last_seen, 1700000500, 'skipped reshares keep their last seen time');
-pmir_check_same((string) $skipped_reshares->items[0]->reason, PMIR_SHORT_RESHARE_REASON, 'skipped reshares keep their reason');
-
 // Retry all: failed and blocked reset, images cleared and a worker can continue.
 pmir_test_clear_tables();
 $retry_failed = pmir_test_urn(60);
@@ -463,7 +399,9 @@ foreach (['skipped' => 'skipped', 'rejected' => 'rejected'] as $outcome => $reas
         $wpdb->replace($seen, [
             'urn' => $urn,
             'outcome' => $outcome,
-            'reason' => $outcome === 'rejected' ? ($i % 2 ? 'bad visibility' : 'wrong author') : PMIR_SHORT_RESHARE_REASON,
+            'reason' => $outcome === 'rejected'
+                ? ($i % 2 ? 'bad visibility' : 'wrong author')
+                : ($i === 1 ? 'other skipped reason' : PMIR_SHORT_RESHARE_REASON),
             'first_seen' => 1700000000 + $i,
             'last_seen' => 1700001000 + $i,
             'seen' => $i,
@@ -472,16 +410,24 @@ foreach (['skipped' => 'skipped', 'rejected' => 'rejected'] as $outcome => $reas
     }
 }
 $_REQUEST = ['paged' => 1, 'orderby' => 'seen', 'order' => 'desc'];
-$skipped_table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
+$skipped_table = new Pmir_Seen_Table('skipped');
 $skipped_table->prepare_items();
-pmir_check_same($skipped_table->get_pagination_arg('total_items'), 25, 'the skipped reshare table lists skipped reshares');
+pmir_check_same($skipped_table->get_pagination_arg('total_items'), 25, 'the skipped table lists every skipped post');
 pmir_check_same(count($skipped_table->items), 20, 'the skipped table pages at 20 rows');
 pmir_check_same((int) $skipped_table->items[0]->seen, 25, 'the skipped table sorts by seen descending');
 pmir_check(array_key_exists('fetch', $skipped_table->get_bulk_actions()), 'the skipped table has a bulk fetch action');
 $_REQUEST = ['s' => ($list_base + 125)];
-$skipped_search = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
+$skipped_search = new Pmir_Seen_Table('skipped');
 $skipped_search->prepare_items();
 pmir_check_same($skipped_search->get_pagination_arg('total_items'), 1, 'the skipped table searches URN and reason');
+$_REQUEST = ['s' => 'under 200 characters'];
+$skipped_reason_search = new Pmir_Seen_Table('skipped');
+$skipped_reason_search->prepare_items();
+pmir_check_same($skipped_reason_search->get_pagination_arg('total_items'), 24, 'the skipped table finds skipped reshares by their reason');
+$_REQUEST = ['s' => 'other skipped reason'];
+$skipped_other_search = new Pmir_Seen_Table('skipped');
+$skipped_other_search->prepare_items();
+pmir_check_same($skipped_other_search->get_pagination_arg('total_items'), 1, 'the skipped table also finds other skipped reasons');
 ob_start();
 $skipped_table->display();
 $html = ob_get_clean();
@@ -492,17 +438,6 @@ $_REQUEST = ['paged' => 1];
 $rejected_table = new Pmir_Seen_Table('rejected');
 $rejected_table->prepare_items();
 pmir_check_same($rejected_table->get_pagination_arg('total_items'), 25, 'the rejected table lists rejected posts');
-
-$_REQUEST = ['s' => 'visibility'];
-$reasons_table = new Pmir_Reasons_Table('rejected');
-$reasons_table->prepare_items();
-pmir_check_same($reasons_table->get_pagination_arg('total_items'), 1, 'the reasons table searches reason text');
-pmir_check_same((string) $reasons_table->items[0]->reason, 'bad visibility', 'the reasons table returns the matching reason');
-pmir_check_same((int) $reasons_table->items[0]->count, 13, 'the reasons table counts matching posts');
-ob_start();
-$reasons_table->display();
-$html = ob_get_clean();
-pmir_check(strpos($html, 'bad visibility') !== false && strpos($html, '13') !== false, 'the reasons table renders reasons and counts');
 
 $reconcile_rows = [];
 for ($i = 1; $i <= 23; $i++) {

@@ -1,4 +1,4 @@
-"""Run the fetch, reconcile, report, retry-all, list and Site Health checks."""
+"""Run the fetch, reconcile, retry-all, list and Site Health checks."""
 
 import json
 import subprocess

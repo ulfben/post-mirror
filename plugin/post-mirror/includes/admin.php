@@ -58,7 +58,6 @@ function pmir_admin_tabs(): array
         'settings' => __('Settings', 'post-mirror'),
         'not-imported' => __('Not imported', 'post-mirror'),
         'reconcile' => __('Reconcile', 'post-mirror'),
-        'report' => __('Report', 'post-mirror'),
     ];
 }
 
@@ -363,8 +362,6 @@ function pmir_render_admin_page(): void
             pmir_render_not_imported_tab();
         } elseif ($tab === 'reconcile') {
             pmir_render_reconcile_tab();
-        } elseif ($tab === 'report') {
-            pmir_render_report_tab();
         } else {
             pmir_render_settings_tab();
         }
@@ -384,6 +381,7 @@ function pmir_render_settings_tab(): void
     $status_url = set_url_scheme(rest_url('post-mirror/v1/status'), $scheme);
     $token_set = (string) get_option('pmir_token_hash') !== '';
     $list_counts = pmir_list_view_counts();
+    $seen_count = pmir_seen_post_count();
     $state_labels = [
         'pending' => __('Pending', 'post-mirror'),
         'imported' => __('Imported', 'post-mirror'),
@@ -459,6 +457,10 @@ function pmir_render_settings_tab(): void
         <table class="widefat striped" style="max-width: 30em">
             <thead><tr><th><?php echo esc_html__('Queue', 'post-mirror'); ?></th><th><?php echo esc_html__('Count', 'post-mirror'); ?></th></tr></thead>
             <tbody>
+                <tr>
+                    <td><?php echo esc_html__('Seen posts', 'post-mirror'); ?></td>
+                    <td><?php echo esc_html((string) $seen_count); ?></td>
+                </tr>
                 <?php foreach ($rows as $state => $count) : ?>
                     <tr>
                         <td><?php echo esc_html($state_labels[$state] ?? (string) $state); ?></td>

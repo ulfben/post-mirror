@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The fetch, reconcile, report and retry-all commands in wp-admin.
+ * The fetch, reconcile and retry-all commands in wp-admin.
  */
 
 if (!defined('ABSPATH')) {
@@ -344,63 +344,3 @@ function pmir_render_not_imported_tab(): void
     <?php
 }
 
-/** Report tab: counts of every post seen and the reasons for skipped and rejected posts. */
-function pmir_render_report_tab(): void
-{
-    $report = pmir_report();
-    $counts = [
-        'total' => __('Seen posts', 'post-mirror'),
-        'imported' => __('Imported', 'post-mirror'),
-        'failed' => __('Failed', 'post-mirror'),
-        'blocked' => __('Blocked', 'post-mirror'),
-        'pending' => __('Pending', 'post-mirror'),
-        'rejected' => __('Rejected', 'post-mirror'),
-        'skipped' => __('Skipped', 'post-mirror'),
-    ];
-    $titles = [
-        'reasons_rejected' => __('Rejected reasons', 'post-mirror'),
-        'reasons_skipped' => __('Skipped reasons', 'post-mirror'),
-        'skipped_reshares' => __('Skipped reshares', 'post-mirror'),
-    ];
-    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view; no action is taken.
-    $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'reasons_rejected';
-    if (!isset($titles[$view])) {
-        $view = 'reasons_rejected';
-    }
-    if ($view === 'reasons_rejected') {
-        $table = new Pmir_Reasons_Table('rejected');
-    } elseif ($view === 'reasons_skipped') {
-        $table = new Pmir_Reasons_Table('skipped');
-    } else {
-        $table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
-    }
-    $table->prepare_items();
-    ?>
-        <p><?php esc_html_e('Report counts every post seen and groups the reasons for skipped and rejected posts.', 'post-mirror'); ?></p>
-        <h2><?php esc_html_e('Every post seen', 'post-mirror'); ?></h2>
-        <table class="widefat striped" style="max-width: 30em">
-            <tbody>
-                <?php foreach ($counts as $key => $label) : ?>
-                    <tr>
-                        <th scope="row"><?php echo esc_html($label); ?></th>
-                        <td><?php echo esc_html((string) $report[$key]); ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-
-        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
-        <?php pmir_render_fetch_form(); ?>
-        <h2><?php echo esc_html($titles[$view]); ?></h2>
-        <?php $table->views(); ?>
-        <?php pmir_render_search_form('report', $view, $table); ?>
-        <?php if ($view === 'skipped_reshares') : ?>
-            <form method="post" action="<?php echo esc_url(pmir_admin_url('report', ['view' => $view])); ?>">
-                <input type="hidden" name="pmir_table" value="skipped" />
-                <?php $table->display(); ?>
-            </form>
-        <?php else : ?>
-            <?php $table->display(); ?>
-        <?php endif; ?>
-    <?php
-}

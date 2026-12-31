@@ -1,4 +1,4 @@
-"""Exercise the fetch, reconcile, report, retry-all and bulk commands through wp-admin."""
+"""Exercise the fetch, reconcile, retry-all and bulk commands through wp-admin."""
 
 import base64
 import html as html_lib
@@ -151,7 +151,7 @@ def tabs(page):
     assert match, "missing tab navigation"
     nav = match.group(1)
     links = re.findall(r"<a\b[^>]*>.*?</a>", nav, re.S)
-    assert len(links) == 4, links
+    assert len(links) == 3, links
     active = [link for link in links if "nav-tab-active" in link and 'aria-current="page"' in link]
     assert len(active) == 1, links
     assert nav.count('aria-current="page"') == 1, "more than one current tab"
@@ -396,17 +396,18 @@ echo json_encode(['ok' => true]);
         settings_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror"
         not_imported_url = settings_url + "&tab=not-imported"
         reconcile_url = settings_url + "&tab=reconcile"
-        report_url = settings_url + "&tab=report"
         poster = f"{BASE}/wp-admin/admin-post.php"
 
         page = opener.open(settings_url, timeout=20).read().decode()
         assert_no_nested_forms(page, "settings page")
         assert "Fetch post" in page and 'name="pmir_fetch"' in page
         assert "pmir_fetch_input_nonce" in page
-        assert "tab=not-imported" in page and "tab=reconcile" in page and "tab=report" in page
+        assert "tab=not-imported" in page and "tab=reconcile" in page and "tab=report" not in page
         status_section = page.split("<h2>Status</h2>", 1)[1]
         assert "Site Health checks the settings" in status_section
         assert 'site-health.php">Open Site Health</a>' in status_section
+        seen_match = re.search(r"<td>Seen posts</td>\s*<td>(\d+)</td>", status_section)
+        assert seen_match and seen_match.group(1) == "10", seen_match
         assert "Failed" in page and "Blocked" in page and "Skipped" in page and "Rejected" in page
         assert "Requested" in page
 
@@ -424,7 +425,6 @@ echo json_encode(['ok' => true]);
             ("settings", settings_url, "tab="),
             ("not-imported", not_imported_url, "tab=not-imported"),
             ("reconcile", reconcile_url, "tab=reconcile"),
-            ("report", report_url, "tab=report"),
         ):
             tab_page = page if tab == "settings" else opener.open(url, timeout=20).read().decode()
             links, active = tabs(tab_page)
@@ -462,6 +462,15 @@ echo json_encode(['ok' => true]);
         assert urn(3) in skipped_page and urn(13) in skipped_page
         assert urn(5) in skipped_page
         assert link_for(skipped_page, "pmir_fetch_urn", urn(3))
+        skipped_reshare_search = (
+            opener.open(not_imported_url + "&view=skipped&s=under+200", timeout=20).read().decode()
+        )
+        assert urn(3) in skipped_reshare_search and urn(13) in skipped_reshare_search
+        assert urn(5) not in skipped_reshare_search
+        skipped_other_search = (
+            opener.open(not_imported_url + "&view=skipped&s=other+skipped+reason", timeout=20).read().decode()
+        )
+        assert urn(5) in skipped_other_search and urn(3) not in skipped_other_search
 
         rejected_page = opener.open(not_imported_url + "&view=rejected", timeout=20).read().decode()
         assert_no_nested_forms(rejected_page, "rejected list")
@@ -633,48 +642,6 @@ echo json_encode(['ok' => true]);
                 php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(number)) + "));") is True
             )
 
-        # Report shows counts and one table at a time: rejected reasons, skipped
-        # reasons or skipped reshares.
-        report = opener.open(report_url, timeout=20).read().decode()
-        assert_no_nested_forms(report, "report page")
-        assert report.count('class="wp-list-table') == 1, "one report table per page"
-        assert 'type="search"' in report and 'name="s"' in report
-        assert "Every post seen" in report and "Rejected reasons" in report
-        assert "Skipped reasons" in report and "Skipped reshares" in report
-        assert "not an organisation post" in report and "visibility is LOGGED_IN" in report
-        assert "other skipped reason" not in report
-        assert "Fetch post" in report
-
-        skipped_reasons_page = opener.open(report_url + "&view=reasons_skipped", timeout=20).read().decode()
-        assert_no_nested_forms(skipped_reasons_page, "report skipped reasons")
-        assert skipped_reasons_page.count('class="wp-list-table') == 1
-        assert "other skipped reason" in skipped_reasons_page
-        assert "not an organisation post" not in skipped_reasons_page
-
-        reshares_page = opener.open(report_url + "&view=skipped_reshares", timeout=20).read().decode()
-        assert_no_nested_forms(reshares_page, "report skipped reshares")
-        assert reshares_page.count('class="wp-list-table') == 1
-        assert urn(3) in reshares_page and urn(13) in reshares_page
-        report_nonce = bulk_nonce_for(reshares_page, "skipped")
-        reshares_url = report_url + "&view=skipped_reshares"
-        response = post(
-            opener,
-            reshares_url,
-            {
-                "pmir_table": "skipped",
-                "_wpnonce": report_nonce,
-                "_wp_http_referer": reshares_url,
-                "action": "fetch",
-                "urn[]": [urn(13)],
-            },
-        )
-        page = response.read().decode()
-        assert response.geturl() == reshares_url, response.geturl()
-        assert f"Requested {urn(13)}" in page
-        _, active = tabs(page)
-        assert "tab=report" in active
-        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(13)) + "));") is True
-
         # Retry all resets failed and blocked jobs and their unavailable images.
         lists_for_retry = opener.open(not_imported_url, timeout=20).read().decode()
         retry_all_nonce = field(lists_for_retry, "pmir_retry_all_nonce")
@@ -827,7 +794,7 @@ echo json_encode(['ok' => true]);
             (poster, {"action": "pmir_retry_all"}),
             (poster, {"action": "pmir_retry", "urn": urn(30)}),
             (not_imported_url, {"pmir_table": "problems", "action": "retry", "urn[]": [urn(30)]}),
-            (report_url + "&view=skipped_reshares", {"pmir_table": "skipped", "action": "fetch", "urn[]": [urn(30)]}),
+            (not_imported_url + "&view=skipped", {"pmir_table": "skipped", "action": "fetch", "urn[]": [urn(30)]}),
         ]
         for url, values in refusals:
             code, body = post_status(opener, url, values)
@@ -836,7 +803,7 @@ echo json_encode(['ok' => true]);
 
         # A subscriber cannot view or use the command pages.
         subscriber = login(subscriber_login, subscriber_password)
-        for url in (settings_url, not_imported_url, reconcile_url, report_url):
+        for url in (settings_url, not_imported_url, reconcile_url):
             code, body = get_status(subscriber, url)
             assert code == 403, (url, code, body[:200])
         nonce = web_php(
@@ -857,7 +824,7 @@ echo json_encode(['ok' => true]);
         assert code == 403, (code, body[:200])
 
         print(
-            "PASS admin commands (fetch field and buttons, reconcile, report, retry all, "
+            "PASS admin commands (fetch field and buttons, reconcile, retry all, "
             "bulk actions, nonces, capability)"
         )
     finally:
