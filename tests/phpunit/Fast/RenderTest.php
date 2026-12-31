@@ -577,27 +577,17 @@ final class RenderTest extends TestCase
     }
 
     /**
-     * @param array{urn: string, commentary: string, published_ms: int|float, is_reshare?: mixed, images: list<array{urn: string, alt: string}>} $post
      * @param list<array{urn: string, id: int, url: string}> $attachments
      * @param callable(string): array{0: string, 1: string} $resolver
      */
-    private static function render(array $post, array $attachments, callable $resolver, bool $omitPeople = true): array
+    private static function render(\PmirParsedPost $post, array $attachments, callable $resolver, bool $omitPeople = true): array
     {
         return \pmir_render_post($post, $attachments, $resolver, $omitPeople);
     }
 
-    /**
-     * @return array{urn: string, commentary: string, published_ms: int|float, is_reshare?: mixed, images: list<array{urn: string, alt: string}>}
-     */
-    private static function post(string $commentary, array $images = [], bool $reshare = false): array
+    private static function post(string $commentary, array $images = [], bool $reshare = false): \PmirParsedPost
     {
-        return [
-            'urn' => self::URN,
-            'commentary' => $commentary,
-            'published_ms' => 1669550430000,
-            'is_reshare' => $reshare,
-            'images' => $images,
-        ];
+        return new \PmirParsedPost(self::URN, $commentary, 1669550430000, $reshare, $images);
     }
 
     public function testRenderPostWritesParagraphsAndAttribution(): void

@@ -21,10 +21,8 @@ class PmirPermanentImportException extends RuntimeException {}
  * Return a public organization post or reshare, or null when another author or
  * visibility makes it ineligible. Throws InvalidArgumentException for payloads
  * that cannot be parsed.
- *
- * @return array{urn: string, commentary: string, published_ms: int|float, is_reshare: bool, images: list<array{urn: string, alt: string}>}|null
  */
-function pmir_parse_post(mixed $raw, mixed $organization): ?array
+function pmir_parse_post(mixed $raw, mixed $organization): ?PmirParsedPost
 {
     if (!is_array($raw)) {
         throw new InvalidArgumentException(__('LinkedIn post must be an object', 'post-mirror'));
@@ -40,13 +38,13 @@ function pmir_parse_post(mixed $raw, mixed $organization): ?array
     $commentary = pmir_parse_post_commentary($raw);
     $media = pmir_parse_post_media($raw);
     $images = pmir_parse_post_images($media);
-    return [
-        'urn' => $urn,
-        'commentary' => $commentary,
-        'published_ms' => $published,
-        'is_reshare' => array_key_exists('reshareContext', $raw) && $raw['reshareContext'] !== null,
-        'images' => $images,
-    ];
+    return new PmirParsedPost(
+        $urn,
+        $commentary,
+        $published,
+        array_key_exists('reshareContext', $raw) && $raw['reshareContext'] !== null,
+        $images,
+    );
 }
 
 /** @param array<mixed> $raw */
@@ -90,7 +88,7 @@ function pmir_parse_post_commentary(array $raw): string
 function pmir_parse_post_media(array $raw): array
 {
     $content = array_key_exists('content', $raw) ? $raw['content'] : [];
-    if (pmir_is_falsy($content)) {
+    if (in_array($content, [null, false, 0, 0.0, '', '0'], true)) {
         $content = [];
     }
     if (!is_array($content) || (array_is_list($content) && $content !== [])) {
@@ -140,7 +138,7 @@ function pmir_parse_post_images(array $media): array
             continue;
         }
         $alt = $item['altText'] ?? '';
-        if (pmir_is_falsy($alt)) {
+        if (in_array($alt, [null, false, 0, 0.0, '', '0', []], true)) {
             $alt = '';
         }
         if (!is_string($alt)) {

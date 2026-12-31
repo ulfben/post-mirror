@@ -143,13 +143,13 @@ final class PostLookupTest extends LabTestCase
                 'commentary' => 'Synthetic post',
                 'content' => [],
             ];
-            $this->assertSame([
-                'urn' => 'urn:li:share:990011',
-                'commentary' => 'Synthetic post',
-                'published_ms' => 1669550430000,
-                'is_reshare' => false,
-                'images' => [],
-            ], \pmir_parse_job_post($raw));
+            $this->assertEquals(new \PmirParsedPost(
+                'urn:li:share:990011',
+                'Synthetic post',
+                1669550430000,
+                false,
+                [],
+            ), \pmir_parse_job_post($raw));
 
             $other = $raw;
             $other['author'] = 'urn:li:organization:999';
@@ -280,13 +280,7 @@ final class PostLookupTest extends LabTestCase
         $attachment = $this->createAttachment('Stored image');
         $wpdb->delete($table, ['post_urn' => $postUrn]);
         try {
-            $post = [
-                'urn' => $postUrn,
-                'commentary' => 'Post',
-                'published_ms' => 1669550430000,
-                'is_reshare' => false,
-                'images' => [['urn' => $imageUrn, 'alt' => '']],
-            ];
+            $post = new \PmirParsedPost($postUrn, 'Post', 1669550430000, false, [['urn' => $imageUrn, 'alt' => '']]);
             try {
                 \pmir_job_images($postUrn, $post);
                 $this->fail('Missing image row should be refused');
@@ -302,14 +296,13 @@ final class PostLookupTest extends LabTestCase
                 'attachment_id' => $attachment,
             ]);
             [$images, $attachments] = \pmir_job_images($postUrn, $post);
-            $this->assertSame([['urn' => $imageUrn, 'alt' => 'Stored alt']], $images['images']);
+            $this->assertSame([['urn' => $imageUrn, 'alt' => 'Stored alt']], $images->images);
             $this->assertSame(
                 [['urn' => $imageUrn, 'id' => $attachment, 'url' => (string) wp_get_attachment_url($attachment)]],
                 $attachments,
             );
 
-            $wrong = $post;
-            $wrong['images'][0]['urn'] = 'urn:li:image:Other';
+            $wrong = new \PmirParsedPost($postUrn, 'Post', 1669550430000, false, [['urn' => 'urn:li:image:Other', 'alt' => '']]);
             $this->expectException(RuntimeException::class);
             $this->expectExceptionMessage('Imported images are incomplete or out of order');
             \pmir_job_images($postUrn, $wrong);

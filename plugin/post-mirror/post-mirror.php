@@ -31,15 +31,19 @@ const PMIR_POST_URN = '/^urn:li:(share|ugcPost):[0-9]+$/D';
 const PMIR_IMAGE_URN = '/^urn:li:image:[A-Za-z0-9_-]+$/D';
 
 require_once __DIR__ . '/includes/schema.php';
+require_once __DIR__ . '/includes/types.php';
 require_once __DIR__ . '/includes/text.php';
 require_once __DIR__ . '/includes/model.php';
 require_once __DIR__ . '/includes/render.php';
 require_once __DIR__ . '/includes/links.php';
 require_once __DIR__ . '/includes/media.php';
 require_once __DIR__ . '/includes/post.php';
+require_once __DIR__ . '/includes/store.php';
 require_once __DIR__ . '/includes/queue.php';
 require_once __DIR__ . '/includes/commands.php';
 require_once __DIR__ . '/includes/rest.php';
+require_once __DIR__ . '/includes/rest-posts.php';
+require_once __DIR__ . '/includes/rest-images.php';
 require_once __DIR__ . '/includes/doctor.php';
 require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/admin-commands.php';
@@ -47,7 +51,8 @@ require_once __DIR__ . '/includes/admin-commands.php';
 register_activation_hook(__FILE__, function (): void {
     pmir_install_schema();
     delete_option('pmir_worker_key');
-    if (pmir_is_falsy(wp_next_scheduled('pmir_tick'))) {
+    $next = wp_next_scheduled('pmir_tick');
+    if ($next === false || $next === 0) {
         wp_schedule_event(time() + 60, 'pmir_minute', 'pmir_tick');
     }
 });

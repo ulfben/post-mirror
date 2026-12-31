@@ -52,30 +52,31 @@ function pmir_find_post(mixed $urn, string $slug): array
 function pmir_find_post_candidates(string $urn, string $slug, string $url): array
 {
     global $wpdb;
-    $candidates = pmir_db_col($wpdb->prepare(
+    $candidates = pmir_db_col(
         "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
          LEFT JOIN {$wpdb->postmeta} m ON m.post_id=p.ID AND m.meta_key='_linkedin_mirror_source'
          WHERE p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft')
            AND (m.meta_value=%s OR p.post_name=%s)
          ORDER BY p.ID LIMIT 2",
-        $urn,
-        $slug,
-    ));
+        [$urn, $slug],
+    );
     if ($candidates !== []) {
         return $candidates;
     }
     // Earlier imports may only carry the source link at the end of the text.
-    return pmir_db_col($wpdb->prepare(
+    return pmir_db_col(
         "SELECT DISTINCT p.ID FROM {$wpdb->posts} p
          WHERE p.post_type='post' AND p.post_status NOT IN ('trash','auto-draft')
            AND p.post_name<>%s
            AND (p.post_name=%s OR p.post_content LIKE %s OR p.post_content LIKE %s)
          ORDER BY p.ID",
-        'test-' . $slug,
-        $slug,
-        '%' . $wpdb->esc_like($url . $urn . '/') . '%',
-        '%' . $wpdb->esc_like($url . rawurlencode($urn) . '/') . '%',
-    ));
+        [
+            'test-' . $slug,
+            $slug,
+            '%' . $wpdb->esc_like($url . $urn . '/') . '%',
+            '%' . $wpdb->esc_like($url . rawurlencode($urn) . '/') . '%',
+        ],
+    );
 }
 
 function pmir_content_has_attribution(string $content, string $url, string $urn): bool
@@ -84,7 +85,9 @@ function pmir_content_has_attribution(string $content, string $url, string $urn)
     foreach (array_reverse(parse_blocks($content)) as $block) {
         $block_name = $block['blockName'] ?? null;
         $inner = $block['innerHTML'];
-        if (pmir_is_falsy($block_name) && pmir_is_falsy(trim($inner))) {
+        $trimmed = trim($inner);
+        if (($block_name === null || $block_name === '' || $block_name === '0')
+            && ($trimmed === '' || $trimmed === '0')) {
             continue;
         }
         // Older importers placed the attribution immediately before their media.
@@ -138,7 +141,7 @@ function pmir_save_post(
     }
     $found = pmir_find_post($urn, pmir_post_slug($urn));
     $existing = $found['id'];
-    if (!pmir_is_falsy($existing) && $found['complete']) {
+    if ($existing !== null && $found['complete']) {
         return (int) $existing;
     }
     $author = (int) $author;
@@ -153,7 +156,7 @@ function pmir_save_post(
         'post_name' => pmir_pending_slug($urn),
         'meta_input' => ['_linkedin_mirror_source' => $urn],
     ];
-    if (!pmir_is_falsy($existing)) {
+    if ($existing !== null) {
         // Keep the existing row; its placeholder (or, from an older version,
         // its final slug) is cleared when the draft is marked complete.
         $data['ID'] = (int) $existing;
@@ -288,7 +291,7 @@ function pmir_create_post(stdClass $job): int
 {
     $urn = (string) $job->urn;
     $found = pmir_find_post($urn, pmir_post_slug($urn));
-    if (!pmir_is_falsy($found['id']) && $found['complete']) {
+    if ($found['id'] !== null && $found['complete']) {
         return (int) $found['id'];
     }
     $raw = pmir_decode_job_payload($job->payload);
@@ -318,10 +321,7 @@ function pmir_decode_job_payload(mixed $payload): mixed
     return $raw;
 }
 
-/**
- * @return array{urn: string, commentary: string, published_ms: int|float, is_reshare: bool, images: list<array{urn: string, alt: string}>}
- */
-function pmir_parse_job_post(mixed $raw): array
+function pmir_parse_job_post(mixed $raw): PmirParsedPost
 {
     $organization = (string) get_option('pmir_organization');
     try {
@@ -336,31 +336,30 @@ function pmir_parse_job_post(mixed $raw): array
 }
 
 /**
- * @param array{urn: string, commentary: string, published_ms: int|float, is_reshare: bool, images: list<array{urn: string, alt: string}>} $post
- * @return array{0: array{urn: string, commentary: string, published_ms: int|float, is_reshare: bool, images: list<array{urn: string, alt: string}>}, 1: list<array{urn: string, id: int, url: string}>}
+ * @return array{0: PmirParsedPost, 1: list<array{urn: string, id: int, url: string}>}
  */
-function pmir_job_images(string $urn, array $post): array
+function pmir_job_images(string $urn, PmirParsedPost $post): array
 {
     global $wpdb;
-    $rows = pmir_db_results($wpdb->prepare(
+    $rows = pmir_db_results(
         "SELECT * FROM {$wpdb->prefix}pmir_images WHERE post_urn = %s ORDER BY position",
-        $urn,
-    ));
-    if (count($post['images']) !== count($rows)) {
+        [$urn],
+    );
+    if (count($post->images) !== count($rows)) {
         throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
     }
     $images = [];
     $attachments = [];
     foreach ($rows as $index => $row) {
         $url = wp_get_attachment_url((int) $row->attachment_id);
-        if (!is_string($url) || pmir_is_falsy($url)) {
+        if (!is_string($url) || $url === '') {
             throw new RuntimeException(sprintf(
                 /* translators: %d: attachment ID. */
                 __('Attachment %d is missing', 'post-mirror'),
                 (int) $row->attachment_id,
             )); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal error; stored for the admin page, which escapes it.
         }
-        $ref = $post['images'][$index];
+        $ref = $post->images[$index];
         if ($ref['urn'] !== (string) $row->urn) {
             throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
         }
@@ -368,8 +367,7 @@ function pmir_job_images(string $urn, array $post): array
         $images[] = ['urn' => $ref['urn'], 'alt' => $alt];
         $attachments[] = ['urn' => $ref['urn'], 'id' => (int) $row->attachment_id, 'url' => $url];
     }
-    $post['images'] = $images;
-    return [$post, $attachments];
+    return [new PmirParsedPost($post->urn, $post->commentary, $post->published_ms, $post->is_reshare, $images), $attachments];
 }
 
 /** @return array<string, array{0: string, 1: string}> */
@@ -377,10 +375,10 @@ function pmir_job_link_map(string $urn): array
 {
     global $wpdb;
     $link_map = [];
-    $link_rows = pmir_db_results($wpdb->prepare(
+    $link_rows = pmir_db_results(
         "SELECT url, destination, label FROM {$wpdb->prefix}pmir_links WHERE post_urn = %s ORDER BY position",
-        $urn,
-    ));
+        [$urn],
+    );
     foreach ($link_rows as $row) {
         $link_map[(string) $row->url] = [(string) $row->destination, (string) $row->label];
     }

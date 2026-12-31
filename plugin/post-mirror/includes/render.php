@@ -478,25 +478,24 @@ function pmir_truncate_title(string $title, int $limit): string
 }
 
 /**
- * @param array{urn: string, commentary: string, published_ms: int|float, is_reshare?: mixed, images: list<array{urn: string, alt: string}>} $post
  * @param list<array{urn: string, id: int, url: string}> $attachments
  * @return array{0: string, 1: string, 2: int|null}
  */
-function pmir_render_post(array $post, array $attachments, ?callable $resolver = null, bool $omit_trailing_people = true): array
+function pmir_render_post(PmirParsedPost $post, array $attachments, ?callable $resolver = null, bool $omit_trailing_people = true): array
 {
-    $image_urns = array_map(static fn($image) => $image['urn'], $post['images']);
+    $image_urns = array_map(static fn($image) => $image['urn'], $post->images);
     $attachment_urns = array_map(static fn($attachment) => $attachment['urn'], $attachments);
     if ($image_urns !== $attachment_urns) {
         throw new RuntimeException(__('Imported images are incomplete or out of order', 'post-mirror'));
     }
-    [$paragraphs, $token_paragraphs] = pmir_split_commentary($post['commentary'], $omit_trailing_people);
+    [$paragraphs, $token_paragraphs] = pmir_split_commentary($post->commentary, $omit_trailing_people);
     if ($resolver === null) {
         $resolver = 'pmir_default_link_resolver';
     }
     $blocks = [];
-    $is_reshare = !pmir_is_falsy($post['is_reshare'] ?? null);
+    $is_reshare = $post->is_reshare;
     if ($is_reshare) {
-        $blocks[] = pmir_paragraph_block(pmir_reshare_note($post['urn']));
+        $blocks[] = pmir_paragraph_block(pmir_reshare_note($post->urn));
     }
     foreach ($token_paragraphs as $tokens) {
         foreach (pmir_paragraph_blocks($tokens, $resolver) as $block) {
@@ -504,9 +503,9 @@ function pmir_render_post(array $post, array $attachments, ?callable $resolver =
         }
     }
     foreach ($attachments as $index => $attachment) {
-        $blocks[] = pmir_image_block($attachment, $post['images'][$index]['alt'] ?? '');
+        $blocks[] = pmir_image_block($attachment, $post->images[$index]['alt'] ?? '');
     }
-    $blocks[] = pmir_paragraph_block('<em><a href="' . pmir_linkedin_post_url($post['urn']) . '">'
+    $blocks[] = pmir_paragraph_block('<em><a href="' . pmir_linkedin_post_url($post->urn) . '">'
         . 'Originally posted on LinkedIn</a></em>');
     $title = pmir_post_title($paragraphs, $is_reshare ? 'Reshare: ' : '');
     return [$title, implode("\n\n", $blocks), $attachments !== [] ? (int) $attachments[0]['id'] : null];

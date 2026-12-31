@@ -82,27 +82,20 @@ AI models write most of the code. That makes these rules matter more:
       nginx with PHP-FPM.
 - [x] **Make is documented.** `docs/make.md` covers the token, the three
       blueprints, testing with a small batch, scheduling and confidential data.
+- [x] **Quality is enforced automatically.** CI limits complexity, requires
+      types and measures coverage; one command runs every quick check, and
+      nothing merges unless CI passes.
+- [x] **An external review is worked through.** A model that had no part in the
+      plugin reviewed all of it, and each finding was checked against the code
+      before it was accepted. Database failures stop the batch or step, link
+      lookups refuse internal addresses, worker rounds stay within shared
+      hosting limits, an interrupted image upload leaves no duplicate, Site
+      Health warns about stalled Make contact and missing HTTPS, nightly
+      recovery collects requested and transiently failed posts, and request
+      and queue code are simpler.
 
 ## Before 1.0
 
-- [ ] **Quality is enforced automatically.** CI limits complexity, requires
-      types, and measures whether the tests catch bugs. One command runs every
-      quick check, and nothing merges unless CI passes.
-- [ ] **An external review is worked through.** A model that had no part in the
-      plugin reviewed all of it, and each finding was checked against the code
-      before it was accepted. What remains to be done:
-  - [ ] **No silent losses.** A failed database write stops the batch or the
-        step instead of being ignored. Link lookups refuse internal addresses
-        on every WordPress version the plugin supports. A worker round stays
-        within the time limits of shared hosting, an interrupted image upload
-        leaves no duplicate, and Site Health warns about posts that wait too
-        long for Make and about a site without HTTPS.
-  - [ ] **Requested posts arrive by themselves.** The nightly recovery scenario
-        also collects posts requested in wp-admin and posts LinkedIn could not
-        deliver for the moment, so Make needs two scenarios instead of three.
-  - [ ] **Simpler request and queue code.** Each batch is checked once and then
-        has one known shape, and the queue's database access is in one place.
-        This waits until the tests are known to catch bugs.
 - [ ] **A trial on our own site.** The version to be released first imports
       real posts there for several nights.
 - [ ] **A tagged release.** A changelog, and install and upgrade instructions

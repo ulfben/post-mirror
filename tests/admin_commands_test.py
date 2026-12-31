@@ -43,7 +43,7 @@ def compose(*args):
 
 
 def php(code):
-    result = compose("run", "--rm", "-T", "cli", "wp", "eval", code)
+    result = compose("run", "--rm", "-T", "cli", "wp", "eval", "require_once '/tests/pmir_test_helper.php'; " + code)
     if result.returncode != 0:
         raise SystemExit(result.stderr or result.stdout)
     return json.loads(result.stdout.strip().splitlines()[-1])
@@ -450,7 +450,7 @@ echo json_encode(['ok' => true]);
             .decode()
         )
         assert f"Requested {urn(4)}" in response
-        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(4)) + "));") is True
+        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(4)) + "));") is True
         response = (
             post(
                 opener,
@@ -465,7 +465,7 @@ echo json_encode(['ok' => true]);
             .decode()
         )
         assert f"Requested {urn(6)}" in response
-        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(6)) + "));") is True
+        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(6)) + "));") is True
         response = (
             post(
                 opener,
@@ -480,7 +480,7 @@ echo json_encode(['ok' => true]);
         # The Fetch link beside a skipped post.
         response = opener.open(link_for(skipped_page, "pmir_fetch_urn", urn(3)), timeout=20).read().decode()
         assert f"Requested {urn(3)}" in response
-        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(3)) + "));") is True
+        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(3)) + "));") is True
 
         # Reconcile shows one of the four differences at a time, with counts.
         before = snapshot()
@@ -523,7 +523,9 @@ echo json_encode(['ok' => true]);
         response = opener.open(link_for(missing_page, "pmir_fetch_urn", urn(8)), timeout=20).read().decode()
         assert f"Requested {urn(8)}" in response and "gone" in response
         for number in (8, 9, 10):
-            assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(number)) + "));") is True
+            assert (
+                php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(number)) + "));") is True
+            )
 
         # Report shows counts and one table at a time: rejected reasons, skipped
         # reasons or skipped reshares.
@@ -558,7 +560,7 @@ echo json_encode(['ok' => true]);
             .decode()
         )
         assert f"Requested {urn(13)}" in response
-        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(13)) + "));") is True
+        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(13)) + "));") is True
 
         # Retry all resets failed and blocked jobs and their unavailable images.
         lists_for_retry = opener.open(lists_url, timeout=20).read().decode()
@@ -653,7 +655,7 @@ echo json_encode(['ok' => true]);
             .decode()
         )
         assert f"Requested {urn(7)}" in response
-        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(7)) + "));") is True
+        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(7)) + "));") is True
 
         # Bulk actions without a selection or without an action explain what to do.
         response = (
@@ -709,7 +711,7 @@ echo json_encode(['ok' => true]);
         for url, values in refusals:
             code, body = post_status(opener, url, values)
             assert code == 403, (url, code, body[:200])
-        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(30)) + "));") is False
+        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(30)) + "));") is False
 
         # A subscriber cannot view or use the command pages.
         subscriber = login(subscriber_login, subscriber_password)
@@ -725,7 +727,7 @@ echo json_encode(['ok' => true]);
             {"action": "pmir_fetch_input", "pmir_fetch_input_nonce": nonce, "pmir_fetch": urn(31)},
         )
         assert code == 403, (code, body[:200])
-        assert php("global $wpdb; echo json_encode(pmir_is_requested(" + json.dumps(urn(31)) + "));") is False
+        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(31)) + "));") is False
         code, body = post_status(
             subscriber,
             lists_url,

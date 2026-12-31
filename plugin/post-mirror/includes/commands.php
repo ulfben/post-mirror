@@ -10,59 +10,15 @@ if (!defined('ABSPATH')) {
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin owns its queue tables and reads fresh state for each command.
 
-/**
- * Record an open request for a post. A person's request replaces an automatic
- * one, never the reverse, and starts counting failures again. A repeated
- * automatic failure moves it to the end of the queue. Returns true when a row
- * was added or changed.
- */
-function pmir_request_post(mixed $urn, string $requested_by = 'person'): bool
-{
-    global $wpdb;
-    $requested_by = $requested_by === 'automatic' ? 'automatic' : 'person';
-    $now = time();
-    $changed = pmir_db_write($wpdb->prepare(
-        "INSERT INTO {$wpdb->prefix}pmir_requests (urn, requested_at, requested_by, attempts) VALUES (%s, %d, %s, %d)
-         ON DUPLICATE KEY UPDATE
-            requested_at = IF(%s = 'person' AND requested_by = 'person', requested_at, %d),
-            attempts = IF(%s = 'person', IF(requested_by = 'person', attempts, 0), attempts + 1),
-            requested_by = IF(%s = 'person', 'person', requested_by)",
-        (string) $urn,
-        $now,
-        $requested_by,
-        $requested_by === 'automatic' ? 1 : 0,
-        $requested_by,
-        $now,
-        $requested_by,
-        $requested_by,
-    ));
-    return $changed > 0;
-}
-
-/** End requests that LinkedIn keeps failing; the posts stay in the rejected list. */
-function pmir_end_failing_requests(): void
-{
-    global $wpdb;
-    pmir_db_write($wpdb->prepare(
-        "DELETE FROM {$wpdb->prefix}pmir_requests WHERE attempts >= %d",
-        PMIR_REQUEST_ATTEMPTS,
-    ));
-}
-
 /** Who asked for a post, or null when nobody did. */
 function pmir_request_source(mixed $urn): ?string
 {
     global $wpdb;
-    $source = pmir_db_var($wpdb->prepare(
+    $source = pmir_db_var(
         "SELECT requested_by FROM {$wpdb->prefix}pmir_requests WHERE urn = %s",
-        (string) $urn,
-    ));
+        [(string) $urn],
+    );
     return $source === null ? null : (string) $source;
-}
-
-function pmir_is_requested(mixed $urn): bool
-{
-    return pmir_request_source($urn) !== null;
 }
 
 /**
@@ -119,10 +75,10 @@ function pmir_fetch_post(mixed $urn): array
             $urn,
         )];
     }
-    $job = pmir_db_row($wpdb->prepare(
+    $job = pmir_db_row(
         "SELECT urn, state, wp_id FROM {$wpdb->prefix}pmir_jobs WHERE urn = %s",
-        $urn,
-    ));
+        [$urn],
+    );
     if ($job !== null) {
         return pmir_fetch_job_result($job, $urn);
     }

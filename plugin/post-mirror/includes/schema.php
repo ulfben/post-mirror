@@ -37,11 +37,18 @@ function pmir_db_check_read(wpdb $wpdb): void
     }
 }
 
-/** Run a prepared write statement and throw when the database refuses it. */
-function pmir_db_write(string $sql): int
+/**
+ * @param list<mixed> $values
+ */
+function pmir_db_write(string $query, array $values = []): int
 {
     global $wpdb;
-    $result = $wpdb->query($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed transaction keyword.
+    if ($values === []) {
+        $result = $wpdb->query($query); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- A fixed statement such as a transaction keyword has no values.
+    } else {
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query template is prepared here with every caller-supplied value.
+        $result = $wpdb->query((string) $wpdb->prepare($query, ...$values));
+    }
     if ($result === false) {
         throw pmir_db_exception($wpdb);
     }
@@ -120,38 +127,72 @@ function pmir_db_rollback(): void
     }
 }
 
-/** Read one deciding value; a database error is thrown, not returned as null. */
-function pmir_db_var(string $sql): mixed
+/**
+ * Read one deciding value; a database error is thrown, not returned as null.
+ *
+ * @param list<mixed> $values
+ */
+function pmir_db_var(string $query, array $values = []): mixed
 {
     global $wpdb;
-    $value = $wpdb->get_var($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
+    if ($values === []) {
+        $value = $wpdb->get_var($query); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- A fixed query with no values.
+    } else {
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query template is prepared here with every caller-supplied value.
+        $value = $wpdb->get_var((string) $wpdb->prepare($query, ...$values));
+    }
     pmir_db_check_read($wpdb);
     return $value;
 }
 
-/** Read one deciding row; a database error is thrown, not returned as null. */
-function pmir_db_row(string $sql): ?stdClass
+/**
+ * Read one deciding row; a database error is thrown, not returned as null.
+ *
+ * @param list<mixed> $values
+ */
+function pmir_db_row(string $query, array $values = []): ?stdClass
 {
     global $wpdb;
-    $row = $wpdb->get_row($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
+    if ($values === []) {
+        $row = $wpdb->get_row($query); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- A fixed query with no values.
+    } else {
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query template is prepared here with every caller-supplied value.
+        $row = $wpdb->get_row((string) $wpdb->prepare($query, ...$values));
+    }
     pmir_db_check_read($wpdb);
     return $row instanceof stdClass ? $row : null;
 }
 
-/** @return list<string> */
-function pmir_db_col(string $sql): array
+/**
+ * @param list<mixed> $values
+ * @return list<string>
+ */
+function pmir_db_col(string $query, array $values = []): array
 {
     global $wpdb;
-    $rows = $wpdb->get_col($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
+    if ($values === []) {
+        $rows = $wpdb->get_col($query); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- A fixed query with no values.
+    } else {
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query template is prepared here with every caller-supplied value.
+        $rows = $wpdb->get_col((string) $wpdb->prepare($query, ...$values));
+    }
     pmir_db_check_read($wpdb);
     return is_array($rows) ? array_values(array_map(static fn(mixed $row): string => (string) $row, $rows)) : [];
 }
 
-/** @return list<stdClass> */
-function pmir_db_results(string $sql): array
+/**
+ * @param list<mixed> $values
+ * @return list<stdClass>
+ */
+function pmir_db_results(string $query, array $values = []): array
 {
     global $wpdb;
-    $rows = $wpdb->get_results($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Callers pass a prepared statement or a fixed query.
+    if ($values === []) {
+        $rows = $wpdb->get_results($query); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- A fixed query with no values.
+    } else {
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query template is prepared here with every caller-supplied value.
+        $rows = $wpdb->get_results((string) $wpdb->prepare($query, ...$values));
+    }
     pmir_db_check_read($wpdb);
     $objects = [];
     foreach (is_array($rows) ? $rows : [] as $row) {

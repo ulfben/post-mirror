@@ -6,6 +6,7 @@
  */
 
 $GLOBALS['pmir_checks'] = 0;
+require_once __DIR__ . '/pmir_test_helper.php';
 function pmir_check($condition, $message)
 {
     $GLOBALS['pmir_checks']++;
@@ -290,8 +291,7 @@ foreach ($prepare_targets as [$name, $pattern]) {
 
 // Deciding reads in /prepare report errors instead of taking an empty result as truth.
 $prepare_reads = [
-    ['read person requests', "/^SELECT urn FROM {$prefix}pmir_requests WHERE requested_by = 'person'$/"],
-    ['read all requests', "/^SELECT urn FROM {$prefix}pmir_requests$/"],
+    ['read requests', "/^SELECT urn, requested_by = 'person' AS is_person FROM {$prefix}pmir_requests$/"],
     ['read old state A', "/^SELECT state FROM {$prefix}pmir_jobs WHERE urn = 'urn:li:share:8101'/"],
     ['read missing images', "/^SELECT DISTINCT i\\.urn FROM {$prefix}pmir_images i JOIN {$prefix}pmir_jobs j/"],
     ['read request rows', "/^SELECT urn FROM {$prefix}pmir_requests ORDER BY requested_at, urn LIMIT 200$/"],
@@ -527,7 +527,7 @@ pmir_check(!pmir_request_post('urn:li:share:8304'), 'a second request is ignored
 pmir_dbt_break_one('request read', "/^SELECT requested_by FROM {$prefix}pmir_requests WHERE urn = 'urn:li:share:8304'/", 'error');
 $threw = false;
 try {
-    pmir_is_requested('urn:li:share:8304');
+    pmir_test_is_requested('urn:li:share:8304');
 } catch (Throwable $e) {
     $threw = true;
 }
