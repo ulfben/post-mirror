@@ -437,11 +437,7 @@ function pmir_render_settings_tab(): void
             </tr>
         </table>
 
-        <h2><?php echo esc_html__('Commands', 'post-mirror'); ?></h2>
-        <p>
-            <a class="button" href="<?php echo esc_url(admin_url('site-health.php')); ?>"><?php esc_html_e('Site Health', 'post-mirror'); ?></a>
-        </p>
-        <h3><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h3>
+        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
         <?php pmir_render_fetch_form(); ?>
 
         <h2><?php echo esc_html__('Status', 'post-mirror'); ?></h2>
@@ -475,6 +471,10 @@ function pmir_render_settings_tab(): void
                 </tr>
             </tbody>
         </table>
+        <p><?php esc_html_e('Site Health checks the settings, the token, WP-Cron and the contact with Make.', 'post-mirror'); ?></p>
+        <p>
+            <a class="button" href="<?php echo esc_url(admin_url('site-health.php')); ?>"><?php esc_html_e('Open Site Health', 'post-mirror'); ?></a>
+        </p>
     <?php
 }
 

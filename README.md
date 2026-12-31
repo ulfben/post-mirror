@@ -98,7 +98,7 @@ one step and creates no duplicate.
 - **Addresses for Make** shows the Prepare, Images and Status addresses using
   the site's configured scheme.
 - **Status** shows queue counts, the last worker run and the last time work was
-  asked for.
+  asked for, with a link to Site Health.
 - **Fetch post** takes a post's URN (`urn:li:share:...` or
   `urn:li:ugcPost:...`) or its LinkedIn address and asks Make to collect it on
   its next recovery run. An `activity` number is refused with a note saying where
