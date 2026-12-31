@@ -249,15 +249,34 @@ function pmir_record_arrays(array $records): array
 }
 
 /**
- * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string, requested_by: string}>}
+ * Counts, last run and health shared by the settings page and /status.
+ *
+ * @return array{counts: stdClass, images_waiting: int, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}}
  */
-function pmir_route_status(): array
+function pmir_status_summary(): array
 {
     global $wpdb;
     $counts = [];
     foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
         $counts[$row->state] = (int) $row->n;
     }
+    $asked = (int) get_option('pmir_last_asked', 0);
+    return [
+        'counts' => (object) $counts,
+        'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE attachment_id IS NULL"),
+        'last_run' => get_option('pmir_last_run', null),
+        'last_asked' => $asked > 0 ? pmir_iso_time($asked) : null,
+        'health' => pmir_health(),
+    ];
+}
+
+/**
+ * @return array{counts: stdClass, images_waiting: int, problems: array<mixed>, last_run: mixed, last_asked: string|null, health: array{ok: bool, failed: int, blocked: int, stalled: int, waiting: int, waiting_images: int, waiting_downloads: int, waiting_links: int, waiting_posts: int, oldest_waiting: string|null, oldest_ready: string|null, last_run: string|null, messages: list<string>}, rejected: list<array{urn: string, reason: string, first_seen: string, last_seen: string, seen: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>, requests: list<array{urn: string, requested_at: string, requested_by: string}>}
+ */
+function pmir_route_status(): array
+{
+    global $wpdb;
+    $summary = pmir_status_summary();
     $rejected = [];
     foreach ($wpdb->get_results(
         "SELECT urn, reason, first_seen, last_seen, seen FROM {$wpdb->prefix}pmir_seen_posts
@@ -296,14 +315,13 @@ function pmir_route_status(): array
             'requested_by' => (string) $row->requested_by,
         ];
     }
-    $asked = (int) get_option('pmir_last_asked', 0);
     return [
-        'counts' => (object) $counts,
-        'images_waiting' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pmir_images WHERE attachment_id IS NULL"),
+        'counts' => $summary['counts'],
+        'images_waiting' => $summary['images_waiting'],
         'problems' => $wpdb->get_results("SELECT urn, state, attempts, error FROM {$wpdb->prefix}pmir_jobs WHERE error IS NOT NULL ORDER BY urn"),
-        'last_run' => get_option('pmir_last_run', null),
-        'last_asked' => $asked > 0 ? pmir_iso_time($asked) : null,
-        'health' => pmir_health(),
+        'last_run' => $summary['last_run'],
+        'last_asked' => $summary['last_asked'],
+        'health' => $summary['health'],
         'rejected' => $rejected,
         'skipped_reshares' => $skipped_reshares,
         'requests' => $requests,

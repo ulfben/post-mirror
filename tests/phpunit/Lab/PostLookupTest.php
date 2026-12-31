@@ -175,7 +175,7 @@ final class PostLookupTest extends LabTestCase
         }
     }
 
-    public function testPostOptionsRequireExistingAuthorCategoryAndTag(): void
+    public function testPostOptionsAndSaveValidateRequireExistingAuthorCategoryAndTag(): void
     {
         $previous = [
             'pmir_author' => get_option('pmir_author', false),
@@ -185,8 +185,11 @@ final class PostLookupTest extends LabTestCase
         $terms = [];
         try {
             update_option('pmir_author', 0, false);
+            update_option('pmir_category', 0, false);
+            update_option('pmir_tag', 0, false);
+            $this->assertSame([0, 0, 0], \pmir_post_options());
             try {
-                \pmir_post_options();
+                \pmir_save_validate(0, 0, 0, 0);
                 $this->fail('Missing author should be refused');
             } catch (RuntimeException $exception) {
                 $this->assertStringContainsString('Post Mirror is not set up', $exception->getMessage());
@@ -196,10 +199,12 @@ final class PostLookupTest extends LabTestCase
             update_option('pmir_category', 0, false);
             update_option('pmir_tag', 0, false);
             $this->assertSame([1, 0, 0], \pmir_post_options());
+            \pmir_save_validate(1, 0, 0, 0);
 
             update_option('pmir_category', 999999, false);
+            $this->assertSame([1, 999999, 0], \pmir_post_options());
             try {
-                \pmir_post_options();
+                \pmir_save_validate(1, 999999, 0, 0);
                 $this->fail('Missing category should be refused');
             } catch (RuntimeException $exception) {
                 $this->assertStringContainsString('category no longer exists (term 999999)', $exception->getMessage());
@@ -208,7 +213,7 @@ final class PostLookupTest extends LabTestCase
             update_option('pmir_category', 0, false);
             update_option('pmir_tag', 999999, false);
             try {
-                \pmir_post_options();
+                \pmir_save_validate(1, 0, 999999, 0);
                 $this->fail('Missing tag should be refused');
             } catch (RuntimeException $exception) {
                 $this->assertStringContainsString('tag no longer exists (term 999999)', $exception->getMessage());
@@ -224,6 +229,7 @@ final class PostLookupTest extends LabTestCase
             update_option('pmir_category', (int) $category['term_id'], false);
             update_option('pmir_tag', (int) $tag['term_id'], false);
             $this->assertSame([1, (int) $category['term_id'], (int) $tag['term_id']], \pmir_post_options());
+            \pmir_save_validate(1, (int) $category['term_id'], (int) $tag['term_id'], 0);
         } finally {
             foreach ($terms as $term) {
                 wp_delete_term($term['term_id'], $term['taxonomy']);

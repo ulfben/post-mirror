@@ -249,8 +249,16 @@ function pmir_reconcile_known_ids(array $jobs): array
 function pmir_reconcile_posts_by_id(array $jobs): array
 {
     $posts_by_id = [];
+    $ids = [];
     foreach ($jobs as $job) {
-        $post = get_post((int) $job['wp_id']);
+        $ids[] = (int) $job['wp_id'];
+    }
+    $ids = array_values(array_unique(array_filter($ids, static fn(int $id): bool => $id > 0)));
+    if ($ids !== []) {
+        _prime_post_caches($ids, false, true);
+    }
+    foreach ($ids as $id) {
+        $post = get_post($id);
         if ($post !== null) {
             $posts_by_id[(int) $post->ID] = [
                 'id' => (int) $post->ID,
@@ -329,7 +337,7 @@ function pmir_reconcile_unknown_imports(array $known, array $known_ids): array
 /**
  * Count every post seen and group the reasons for skipped and rejected ones.
  *
- * @return array{total: int, imported: int, failed: int, blocked: int, pending: int, rejected: int, skipped: int, reasons: list<array{outcome: string, reason: string, count: int}>, skipped_reshares: list<array{urn: string, reason: string, first_seen: string, last_seen: string}>}
+ * @return array{total: int, imported: int, failed: int, blocked: int, pending: int, rejected: int, skipped: int}
  */
 function pmir_report(): array
 {
@@ -348,33 +356,6 @@ function pmir_report(): array
     ) as $row) {
         $outcomes[(string) $row->outcome] = (int) $row->n;
     }
-    $reasons = [];
-    foreach ($wpdb->get_results(
-        "SELECT outcome, reason, COUNT(*) AS count FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs)
-         GROUP BY outcome, reason ORDER BY outcome, count DESC, reason",
-    ) as $row) {
-        $reasons[] = [
-            'outcome' => (string) $row->outcome,
-            'reason' => (string) $row->reason,
-            'count' => (int) $row->count,
-        ];
-    }
-    $skipped_reshares = [];
-    foreach ($wpdb->get_results($wpdb->prepare(
-        "SELECT urn, reason, first_seen, last_seen FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE outcome = 'skipped' AND reason = %s
-           AND urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs)
-         ORDER BY last_seen DESC, urn",
-        PMIR_SHORT_RESHARE_REASON,
-    )) as $row) {
-        $skipped_reshares[] = [
-            'urn' => (string) $row->urn,
-            'reason' => (string) $row->reason,
-            'first_seen' => pmir_iso_time($row->first_seen),
-            'last_seen' => pmir_iso_time($row->last_seen),
-        ];
-    }
     return [
         'total' => $total,
         'imported' => $jobs['imported'] ?? 0,
@@ -383,7 +364,5 @@ function pmir_report(): array
         'pending' => $jobs['pending'] ?? 0,
         'rejected' => $outcomes['rejected'] ?? 0,
         'skipped' => $outcomes['skipped'] ?? 0,
-        'reasons' => $reasons,
-        'skipped_reshares' => $skipped_reshares,
     ];
 }

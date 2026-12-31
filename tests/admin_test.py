@@ -1,5 +1,6 @@
 """Run the settings, token, retry and uninstall checks."""
 
+import base64
 import html as html_lib
 import http.cookiejar
 import json
@@ -248,7 +249,7 @@ def admin_flow():
         global $wpdb;
         $wpdb->delete(pmir_table('jobs'), ['urn' => __URN__]);
         $wpdb->delete(pmir_table('images'), ['post_urn' => __URN__]);
-        $saved = json_decode(__SAVED__, true);
+        $saved = json_decode(base64_decode('__SAVED__'), true);
         foreach ($saved as $name => $value) {
             if ($value === null) {
                 delete_option($name);
@@ -257,7 +258,9 @@ def admin_flow():
             }
         }
         echo 1;
-        """.replace("__URN__", json.dumps(urn)).replace("__SAVED__", json.dumps(json.dumps(saved)))
+        """.replace("__URN__", json.dumps(urn)).replace(
+                "__SAVED__", base64.b64encode(json.dumps(saved).encode()).decode()
+            )
         )
 
 

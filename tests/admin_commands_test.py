@@ -1,5 +1,6 @@
 """Exercise the fetch, reconcile, report, retry-all and bulk commands through wp-admin."""
 
+import base64
 import html as html_lib
 import http.cookiejar
 import json
@@ -238,14 +239,14 @@ $ids = $wpdb->get_col("SELECT ID FROM {$wpdb->posts} WHERE post_title LIKE 'Post
 foreach ($ids as $id) {
     wp_delete_post((int) $id, true);
 }
-$saved = json_decode(__SAVED__, true);
+$saved = json_decode(base64_decode('__SAVED__'), true);
 foreach ($saved as $table => $rows) {
     $name = pmir_table($table);
     foreach ($rows as $row) {
         $wpdb->insert($name, $row);
     }
 }
-$options = json_decode(__OPTIONS__, true);
+$options = json_decode(base64_decode('__OPTIONS__'), true);
 foreach ($options as $name => $value) {
     if ($value === null) {
         delete_option($name);
@@ -254,8 +255,8 @@ foreach ($options as $name => $value) {
     }
 }
 echo json_encode(['ok' => true]);
-""".replace("__SAVED__", json.dumps(json.dumps(saved_tables))).replace(
-            "__OPTIONS__", json.dumps(json.dumps(saved_options))
+""".replace("__SAVED__", base64.b64encode(json.dumps(saved_tables).encode()).decode()).replace(
+            "__OPTIONS__", base64.b64encode(json.dumps(saved_options).encode()).decode()
         )
     )
 

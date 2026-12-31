@@ -357,25 +357,31 @@ pmir_check_same($report['pending'], 1, 'report counts pending posts');
 pmir_check_same($report['rejected'], 3, 'report counts rejected posts not in jobs');
 pmir_check_same($report['skipped'], 2, 'report counts skipped posts not in jobs');
 $reasons = [];
-foreach ($report['reasons'] as $row) {
-    $reasons[$row['outcome'] . '|' . $row['reason']] = $row['count'];
+pmir_require_list_tables();
+$_REQUEST = [];
+$rejected_reasons = new Pmir_Reasons_Table('rejected');
+$rejected_reasons->prepare_items();
+foreach ($rejected_reasons->items as $row) {
+    $reasons[$row->reason] = (int) $row->count;
 }
-pmir_check_same($reasons['rejected|not an organisation post'], 2, 'report groups rejected reasons');
-pmir_check_same($reasons['rejected|visibility is LOGGED_IN'], 1, 'report keeps distinct rejected reasons');
+pmir_check_same($reasons['not an organisation post'], 2, 'the reasons table groups rejected reasons');
+pmir_check_same($reasons['visibility is LOGGED_IN'], 1, 'the reasons table keeps distinct rejected reasons');
 pmir_check_same(
     array_keys($reasons)[0],
-    'rejected|not an organisation post',
-    'report orders reasons by outcome and then count descending',
+    'not an organisation post',
+    'the reasons table orders reasons by count descending',
 );
-pmir_check_same(count($report['skipped_reshares']), 1, 'report lists only skipped reshares not in jobs');
+$skipped_reshares = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
+$skipped_reshares->prepare_items();
+pmir_check_same(count($skipped_reshares->items), 1, 'the skipped reshare table lists only skipped reshares not in jobs');
 pmir_check_same(
-    array_column($report['skipped_reshares'], 'urn'),
+    array_map(static fn($row): string => (string) $row->urn, $skipped_reshares->items),
     ['urn:li:share:' . ($rep_base + 21)],
     'skipped reshares are newest first',
 );
-pmir_check_same($report['skipped_reshares'][0]['first_seen'], gmdate('c', 1700000000), 'skipped reshares keep their first seen time');
-pmir_check_same($report['skipped_reshares'][0]['last_seen'], gmdate('c', 1700000500), 'skipped reshares keep their last seen time');
-pmir_check_same($report['skipped_reshares'][0]['reason'], PMIR_SHORT_RESHARE_REASON, 'skipped reshares keep their reason');
+pmir_check_same((int) $skipped_reshares->items[0]->first_seen, 1700000000, 'skipped reshares keep their first seen time');
+pmir_check_same((int) $skipped_reshares->items[0]->last_seen, 1700000500, 'skipped reshares keep their last seen time');
+pmir_check_same((string) $skipped_reshares->items[0]->reason, PMIR_SHORT_RESHARE_REASON, 'skipped reshares keep their reason');
 
 // Retry all: failed and blocked reset, images cleared and a worker can continue.
 pmir_test_clear_tables();

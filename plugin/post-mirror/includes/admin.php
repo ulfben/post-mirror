@@ -298,8 +298,7 @@ function pmir_render_settings_page(mixed $new_token = ''): void
     }
     nocache_headers();
     pmir_require_list_tables();
-    $status = pmir_route_status();
-    $health = $status['health'];
+    $status = pmir_status_summary();
     $new_token = is_string($new_token) ? $new_token : '';
     $scheme = wp_parse_url(get_option('home'), PHP_URL_SCHEME);
     $scheme = is_string($scheme) ? $scheme : null;
@@ -326,17 +325,6 @@ function pmir_render_settings_page(mixed $new_token = ''): void
             <div class="notice notice-warning">
                 <p><strong><?php echo esc_html__('Post Mirror', 'post-mirror'); ?></strong></p>
                 <p><?php echo esc_html(pmir_https_warning()); ?></p>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($health['messages'] !== []) : ?>
-            <div class="notice notice-error">
-                <p><strong><?php echo esc_html__('Post Mirror needs attention', 'post-mirror'); ?></strong></p>
-                <ul>
-                    <?php foreach ($health['messages'] as $message) : ?>
-                        <li><?php echo esc_html($message); ?></li>
-                    <?php endforeach; ?>
-                </ul>
             </div>
         <?php endif; ?>
 
