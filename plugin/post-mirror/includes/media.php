@@ -228,17 +228,9 @@ function pmir_import_image(stdClass $image, ?float $deadline = null): int
     require_once ABSPATH . 'wp-admin/includes/media.php';
     require_once ABSPATH . 'wp-admin/includes/image.php';
     $source = ['_linkedin_mirror_image_source' => $image->urn, '_linkedin_mirror_post_source' => $image->post_urn];
-    $existing = pmir_find_media(
-        (string) $image->post_urn,
-        (string) $image->urn,
-        (int) $image->position,
-        (string) ($image->alt ?? ''),
-    );
-    if ($existing['id'] !== null && $existing['id'] !== 0) {
-        $id = (int) $existing['id'];
-        // A killed request can leave the file saved but its sizes unfinished.
-        wp_update_image_subsizes($id);
-        return $id;
+    $existing_id = pmir_existing_image_id($image);
+    if ($existing_id !== null) {
+        return $existing_id;
     }
     if (!pmir_valid_download_url($image->url)) {
         throw new RuntimeException(__('Image URL is outside the permitted LinkedIn hosts', 'post-mirror'));
@@ -280,6 +272,13 @@ function pmir_import_image(stdClass $image, ?float $deadline = null): int
         if ($extension === null) {
             throw new RuntimeException(__('Unsupported image format', 'post-mirror'));
         }
+        if (!pmir_worker_lock()) {
+            throw new PmirWorkerLockLostException(__('Another worker took over the import round', 'post-mirror'));
+        }
+        $existing_id = pmir_existing_image_id($image);
+        if ($existing_id !== null) {
+            return $existing_id;
+        }
         $title = pmir_media_title((string) $image->post_urn, (string) $image->urn, (int) $image->position);
         $id = media_handle_sideload(['name' => "$title.$extension", 'tmp_name' => $path], 0, null, [
             'post_title' => $title, 'meta_input' => $source,
@@ -298,4 +297,21 @@ function pmir_import_image(stdClass $image, ?float $deadline = null): int
             wp_delete_file($path);
         }
     }
+}
+
+function pmir_existing_image_id(stdClass $image): ?int
+{
+    $existing = pmir_find_media(
+        (string) $image->post_urn,
+        (string) $image->urn,
+        (int) $image->position,
+        (string) ($image->alt ?? ''),
+    );
+    if ($existing['id'] === null || $existing['id'] === 0) {
+        return null;
+    }
+    $id = (int) $existing['id'];
+    // A killed request can leave the file saved but its sizes unfinished.
+    wp_update_image_subsizes($id);
+    return $id;
 }
