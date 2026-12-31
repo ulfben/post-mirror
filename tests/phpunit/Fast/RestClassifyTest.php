@@ -67,26 +67,25 @@ final class RestClassifyTest extends TestCase
     }
 
     #[DataProvider('optionalJsonMapProvider')]
-    public function testReadsAnOptionalJsonMap(mixed $body, string $name, array $expected): void
+    public function testReadsAnOptionalJsonMap(stdClass $object, string $name, array $expected): void
     {
-        $this->assertSame($expected, \pmir_optional_json_map($body, $name));
+        $this->assertSame($expected, \pmir_optional_json_map($object, $name));
     }
 
     public static function optionalJsonMapProvider(): array
     {
         return [
-            'map' => [['errors' => ['a' => 1]], 'errors', ['a' => 1]],
-            'missing' => [['results' => []], 'errors', []],
-            'null' => [['errors' => null], 'errors', []],
-            'false' => [['errors' => false], 'errors', []],
-            'zero' => [['errors' => 0], 'errors', []],
-            'zero float' => [['errors' => 0.0], 'errors', []],
-            'empty string' => [['errors' => ''], 'errors', []],
-            'empty array' => [['errors' => []], 'errors', []],
-            'non-empty string' => [['errors' => 'not-a-map'], 'errors', []],
-            'integer' => [['errors' => 5], 'errors', []],
-            'list' => [['errors' => [1]], 'errors', [1]],
-            'body not array' => [null, 'errors', []],
+            'map' => [(object) ['errors' => (object) ['a' => 1]], 'errors', ['a' => 1]],
+            'missing' => [(object) ['results' => (object) []], 'errors', []],
+            'null' => [(object) ['errors' => null], 'errors', []],
+            'false' => [(object) ['errors' => false], 'errors', []],
+            'zero' => [(object) ['errors' => 0], 'errors', []],
+            'zero float' => [(object) ['errors' => 0.0], 'errors', []],
+            'empty string' => [(object) ['errors' => ''], 'errors', []],
+            'empty array' => [(object) ['errors' => []], 'errors', []],
+            'non-empty string' => [(object) ['errors' => 'not-a-map'], 'errors', []],
+            'integer' => [(object) ['errors' => 5], 'errors', []],
+            'list' => [(object) ['errors' => [1]], 'errors', []],
         ];
     }
 
@@ -600,31 +599,34 @@ final class RestClassifyTest extends TestCase
     {
         $this->assertSame(
             ['errors' => [], 'results' => ['urn:li:image:A' => ['id' => 'urn:li:image:A']]],
-            \pmir_images_input(['results' => ['urn:li:image:A' => ['id' => 'urn:li:image:A']]]),
+            \pmir_images_input('{"results":{"urn:li:image:A":{"id":"urn:li:image:A"}}}'),
         );
         $this->assertSame(
             ['errors' => ['urn:li:image:A' => ['status' => 500]], 'results' => []],
-            \pmir_images_input(['results' => [], 'errors' => ['urn:li:image:A' => ['status' => 500]]]),
+            \pmir_images_input('{"results":{},"errors":{"urn:li:image:A":{"status":500}}}'),
         );
-        $this->assertSame(['errors' => [], 'results' => []], \pmir_images_input(['results' => [], 'errors' => 'bad']));
+        $bad = \pmir_images_input('{"results":{},"errors":"bad"}');
+        $this->assertTrue($bad instanceof WP_Error);
+        $this->assertSame('Expected a LinkedIn image error map', $bad->get_error_message());
     }
 
     #[DataProvider('invalidImagesInputProvider')]
     public function testRejectsInvalidImageBatchInput(mixed $params): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Expected a LinkedIn batch images response with results');
-        \pmir_images_input($params);
+        $result = \pmir_images_input($params);
+        $this->assertTrue($result instanceof WP_Error);
+        $this->assertSame('Expected a LinkedIn batch images response with results', $result->get_error_message());
     }
 
     public static function invalidImagesInputProvider(): array
     {
         return [
-            'null' => [null],
-            'string' => ['bad'],
-            'missing results' => [[]],
-            'null results' => [['results' => null]],
-            'string results' => [['results' => 'bad']],
+            'null' => ['null'],
+            'string' => ['"bad"'],
+            'missing results' => ['{}'],
+            'null results' => ['{"results":null}'],
+            'string results' => ['{"results":"bad"}'],
+            'list results' => ['{"results":[]}'],
         ];
     }
 
@@ -632,7 +634,7 @@ final class RestClassifyTest extends TestCase
     {
         $this->assertSame(
             ['requested' => null, 'statuses' => [], 'errors' => [], 'results' => ['a' => []]],
-            \pmir_prepare_input(['results' => ['a' => []]]),
+            \pmir_prepare_input('{"results":{"a":[]}}'),
         );
         $this->assertSame(
             [
@@ -641,40 +643,34 @@ final class RestClassifyTest extends TestCase
                 'errors' => ['urn:li:share:2' => ['status' => 404]],
                 'results' => ['urn:li:share:1' => []],
             ],
-            \pmir_prepare_input([
-                'requested_ids' => ['urn:li:share:1'],
-                'response' => [
-                    'results' => ['urn:li:share:1' => []],
-                    'statuses' => ['urn:li:share:1' => 200],
-                    'errors' => ['urn:li:share:2' => ['status' => 404]],
-                ],
-            ]),
+            \pmir_prepare_input('{"requested_ids":["urn:li:share:1"],"response":{"results":{"urn:li:share:1":[]},"statuses":{"urn:li:share:1":200},"errors":{"urn:li:share:2":{"status":404}}}}'),
         );
         $this->assertSame(
             ['requested' => ['urn:li:share:1'], 'statuses' => [], 'errors' => [], 'results' => []],
-            \pmir_prepare_input(['requested_ids' => ['urn:li:share:1'], 'response' => ['results' => []]]),
+            \pmir_prepare_input('{"requested_ids":["urn:li:share:1"],"response":{"results":{}}}'),
         );
     }
 
     #[DataProvider('invalidPrepareInputProvider')]
     public function testRejectsInvalidPrepareBatchInput(mixed $params, string $message): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage($message);
-        \pmir_prepare_input($params);
+        $result = \pmir_prepare_input($params);
+        $this->assertTrue($result instanceof WP_Error);
+        $this->assertSame($message, $result->get_error_message());
     }
 
     public static function invalidPrepareInputProvider(): array
     {
         $expected = 'Expected a LinkedIn batch posts response with results';
         return [
-            'null' => [null, $expected],
-            'string' => ['bad', $expected],
-            'missing results' => [[], $expected],
-            'non-array results' => [['results' => 'bad'], $expected],
-            'response not array' => [['response' => 'bad', 'requested_ids' => []], $expected],
-            'missing requested ids' => [['response' => ['results' => []]], 'Missing requested LinkedIn post IDs'],
-            'non-array requested ids' => [['response' => ['results' => []], 'requested_ids' => 'bad'], 'Missing requested LinkedIn post IDs'],
+            'null' => ['null', $expected],
+            'string' => ['"bad"', $expected],
+            'missing results' => ['{}', $expected],
+            'non-object results' => ['{"results":"bad"}', $expected],
+            'list results' => ['{"results":[]}', $expected],
+            'response not object' => ['{"response":"bad","requested_ids":[]}', $expected],
+            'missing requested ids' => ['{"response":{"results":{}}}', 'Missing requested LinkedIn post IDs'],
+            'non-array requested ids' => ['{"response":{"results":{}},"requested_ids":"bad"}', 'Missing requested LinkedIn post IDs'],
         ];
     }
 
