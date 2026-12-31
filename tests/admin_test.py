@@ -129,14 +129,17 @@ def admin_flow():
                 "_wp_http_referer": settings_url,
                 "pmir_organization": "not-an-org",
                 "pmir_author": "999999",
-                "pmir_category": "0",
-                "pmir_tag": "0",
+                "pmir_category": "999999",
+                "pmir_tag": "999999",
                 "pmir_omit_trailing_people": "1",
             }
         ).encode()
         page = opener.open(options_url, data=form, timeout=20).read().decode()
-        assert "Organisation must be" in page and "Choose an author" in page
-        assert "Settings saved." not in page
+        assert page.count("Organisation must be") == 1
+        assert page.count("Choose an author") == 1
+        assert page.count("category does not exist") == 1
+        assert page.count("tag does not exist") == 1
+        assert page.count("Settings saved.") == 0
         assert web_php("echo json_encode(get_option('pmir_organization'));") == saved["pmir_organization"]
         assert web_php("echo json_encode(get_option('pmir_author'));") == saved["pmir_author"]
 
@@ -155,7 +158,7 @@ def admin_flow():
             }
         ).encode()
         page = opener.open(options_url, data=form, timeout=20).read().decode()
-        assert "Settings saved." in page
+        assert page.count("Settings saved.") == 1
         assert web_php("echo json_encode(get_option('pmir_organization'));") == "urn:li:organization:777777"
         assert web_php("echo json_encode(get_option('pmir_omit_trailing_people'));") == "0"
         assert 'name="pmir_omit_trailing_people" value="1"' in page
@@ -175,7 +178,7 @@ def admin_flow():
             }
         ).encode()
         page = opener.open(options_url, data=form, timeout=20).read().decode()
-        assert "Settings saved." in page
+        assert page.count("Settings saved.") == 1
         assert web_php("echo json_encode(get_option('pmir_omit_trailing_people'));") == "1"
 
         # A new token is shown once; the old one stops working and only the hash is stored.

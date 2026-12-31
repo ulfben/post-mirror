@@ -381,8 +381,6 @@ function pmir_render_settings_tab(string $new_token = ''): void
         </div>
     <?php endif; ?>
 
-    <?php settings_errors(); ?>
-
     <?php if ($new_token !== '') : ?>
         <div class="notice notice-success">
             <p><strong><?php echo esc_html__('New Make token', 'post-mirror'); ?></strong></p>
