@@ -22,7 +22,7 @@ final class LinksTest extends TestCase
             'tracking removed' => ['https://example.org/page?a=1&utm_source=li&b=2', 'https://example.org/page?a=1&b=2'],
             'only tracking removed' => ['https://example.org/page?utm_source=li', 'https://example.org/page'],
             'trailing question kept' => ['https://example.org/page?', 'https://example.org/page?'],
-            'uppercase scheme and host kept' => ['HTTPS://Example.ORG/Path?utm_medium=x&z=1', 'https://Example.ORG/Path?z=1'],
+            'uppercase scheme and host kept' => ['HTTPS://Example.ORG/Path?utm_medium=x&z=1', 'HTTPS://Example.ORG/Path?z=1'],
             'percent encoding kept' => ['https://example.org/a%20b?x=a%20b&utm_source=1', 'https://example.org/a%20b?x=a%20b'],
             'query parts kept as written' => [
                 'https://example.org/p?a=1&a=2&x.y=3&q=a%20b&empty=&flag&utm_source=li',

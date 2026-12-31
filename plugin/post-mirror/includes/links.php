@@ -56,19 +56,7 @@ function pmir_clean_url(string $value): string
     if ($new_query === null) {
         return $candidate;
     }
-    $query_start = strpos($candidate, '?');
-    if ($query_start === false) {
-        return $candidate;
-    }
-    $fragment_start = strpos($candidate, '#', $query_start);
-    $base = substr($candidate, 0, $query_start);
-    if (stripos($base, 'http://') === 0) {
-        $base = 'http://' . substr($base, 7);
-    } elseif (stripos($base, 'https://') === 0) {
-        $base = 'https://' . substr($base, 8);
-    }
-    $fragment = $fragment_start === false ? '' : substr($candidate, $fragment_start);
-    return $base . ($new_query === '' ? '' : '?' . $new_query) . $fragment;
+    return strstr($candidate, '?', true) . ($new_query === '' ? '' : '?' . $new_query) . strstr($candidate, '#');
 }
 
 /** Remove tracking parameters from a query string, keeping the rest as written. */
