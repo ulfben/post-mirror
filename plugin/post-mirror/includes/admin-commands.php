@@ -127,7 +127,6 @@ function pmir_retry_all_form(): void
     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="pmir-retry-all">
         <input type="hidden" name="action" value="pmir_retry_all" />
         <?php wp_nonce_field('pmir_retry_all', 'pmir_retry_all_nonce'); ?>
-        <?php wp_referer_field(); ?>
         <button type="submit" class="button"><?php esc_html_e('Retry all failed and blocked posts', 'post-mirror'); ?></button>
     </form>
     <?php

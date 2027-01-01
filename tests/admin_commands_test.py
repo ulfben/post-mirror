@@ -513,7 +513,7 @@ echo json_encode(['ok' => true]);
         ):
             assert view_page.count('name="pmir_fetch"') == 1, f"one fetch form on {view_name}"
             assert view_page.count('name="pmir_fetch_input_nonce"') == 1, f"one fetch nonce on {view_name}"
-            assert view_page.index("<h2>Fetch a post</h2>") < view_page.index("subsubsub"), f"fetch form above {view_name}"
+            assert view_page.index("<h2>Fetch a post</h2>") < view_page.index("subsubsub"), f"form above {view_name}"
 
         # The Fetch link beside an automatic request makes it a person's request.
         response = opener.open(link_for(requests_page, "pmir_fetch_urn", urn(15)), timeout=20).read().decode()
