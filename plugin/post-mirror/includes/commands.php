@@ -266,7 +266,7 @@ function pmir_reconcile_jobs(array $jobs, array $posts_by_id): array
     return ['missing' => $missing, 'in_trash' => $in_trash, 'reassigned' => $reassigned];
 }
 
-/** Count finished imports that the queue does not know, excluded from reconciliation views. */
+/** Count finished imports in WordPress that the queue has no job for. */
 function pmir_reconcile_earlier_import_count(): int
 {
     global $wpdb;

@@ -97,8 +97,8 @@ one step and creates no duplicate.
 - **Make token** creates a new token and shows it once.
 - **Addresses for Make** shows the Prepare, Images and Status addresses using
   the site's configured scheme.
-- **Status** shows queue counts, the number of posts seen, the last worker run
-  and the last time work was asked for, with a link to Site Health.
+- **Status** shows queue counts, the last worker run and the last time work was
+  asked for, with a link to Site Health.
 - The **Not imported** tab under **Settings > Post Mirror** shows one list at a time,
   chosen with `WP_List_Table` views that carry counts: **Failed and blocked**,
   **Skipped**, **Rejected** and **Requested**. Each is a paged, sortable,
@@ -107,9 +107,8 @@ one step and creates no duplicate.
   **Retry** link, a **Retry selected** bulk action and a **Retry all failed and
   blocked posts** button; retrying resets attempts, errors and image
   unavailable counts. Skipped posts have a **Fetch** link and bulk fetch
-  action, and skipped reshares also link to the post on LinkedIn. The
-  **Skipped** list includes skipped reshares, and its search also looks in the
-  reason. **Requested**
+  action, and skipped reshares also link to the post on LinkedIn. The search
+  also looks in the reason. **Requested**
   shows the post, whether a **Person** or an **Automatic** retry asked, and
   when, with a **Fetch** link and **Fetch selected** bulk action. Each list shows
   20 rows per page and page in SQL, so 2,000 posts do not slow the page down.

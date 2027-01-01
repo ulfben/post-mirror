@@ -97,7 +97,6 @@ function pmir_render_fetch_form(): void
     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="pmir-fetch-form">
         <input type="hidden" name="action" value="pmir_fetch_input" />
         <?php wp_nonce_field('pmir_fetch_input', 'pmir_fetch_input_nonce'); ?>
-        <?php wp_referer_field(); ?>
         <label for="pmir_fetch" class="screen-reader-text"><?php esc_html_e('Post URN or LinkedIn address', 'post-mirror'); ?></label>
         <input type="text" id="pmir_fetch" name="pmir_fetch" class="regular-text code"
             placeholder="urn:li:share:1234567890 or https://www.linkedin.com/feed/update/..." />
@@ -345,14 +344,14 @@ function pmir_render_not_imported_tab(): void
     }
     $table->prepare_items();
     ?>
+        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
+        <?php pmir_render_fetch_form(); ?>
         <h2><?php echo esc_html($titles[$view]); ?></h2>
         <?php $table->views(); ?>
         <?php pmir_render_search_form('not-imported', $view, $table); ?>
         <?php if ($view === 'problems') : ?>
             <?php pmir_retry_all_form(); ?>
         <?php endif; ?>
-        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
-        <?php pmir_render_fetch_form(); ?>
         <form method="post" action="<?php echo esc_url(pmir_admin_url('not-imported', ['view' => $view])); ?>">
             <input type="hidden" name="pmir_table" value="<?php echo esc_attr($view); ?>" />
             <?php $table->display(); ?>

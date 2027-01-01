@@ -431,8 +431,6 @@ echo json_encode(['ok' => true]);
         status_section = page.split("<h2>Status</h2>", 1)[1]
         assert "Site Health checks the settings" in status_section
         assert 'site-health.php">Open Site Health</a>' in status_section
-        seen_match = re.search(r"<td>Seen posts</td>\s*<td>(\d+)</td>", status_section)
-        assert seen_match and seen_match.group(1) == "10", seen_match
         assert "Failed" in page and "Blocked" in page and "Skipped" in page and "Rejected" in page
         assert "Requested" in page
 
@@ -515,7 +513,7 @@ echo json_encode(['ok' => true]);
         ):
             assert view_page.count('name="pmir_fetch"') == 1, f"one fetch form on {view_name}"
             assert view_page.count('name="pmir_fetch_input_nonce"') == 1, f"one fetch nonce on {view_name}"
-            assert "Fetch a post" in view_page, f"fetch heading on {view_name}"
+            assert view_page.index("<h2>Fetch a post</h2>") < view_page.index("subsubsub"), f"fetch form above {view_name}"
 
         # The Fetch link beside an automatic request makes it a person's request.
         response = opener.open(link_for(requests_page, "pmir_fetch_urn", urn(15)), timeout=20).read().decode()

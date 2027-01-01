@@ -111,7 +111,6 @@ if (!class_exists('Pmir_List_Table')) {
                 'requests' => [__('Requested', 'post-mirror'), $counts['requests']],
             ], $current);
         }
-
     }
 }
 
@@ -626,15 +625,6 @@ function pmir_list_view_counts(): array
             "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_requests",
         ),
     ];
-}
-
-/** Count every post seen, whether it has a job or only a seen row. */
-function pmir_seen_post_count(): int
-{
-    global $wpdb;
-    return (int) $wpdb->get_var(
-        "SELECT COUNT(*) FROM (SELECT urn FROM {$wpdb->prefix}pmir_jobs UNION SELECT urn FROM {$wpdb->prefix}pmir_seen_posts) AS seen_posts",
-    );
 }
 
 /** Return the list table for a bulk action identifier, or null. */

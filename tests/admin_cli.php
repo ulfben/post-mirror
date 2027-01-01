@@ -421,10 +421,6 @@ pmir_check(strpos($page, 'name="pmir_organization"') !== false && strpos($page, 
 pmir_check(strpos($page, 'pmir_new_token_nonce') !== false, 'the token form has a nonce');
 pmir_check(strpos($page, 'tab=not-imported') !== false, 'the page links to the Not imported tab');
 pmir_check(strpos($page, 'tab=report') === false, 'the page has no Report tab');
-$expected_seen = (int) $wpdb->get_var("SELECT COUNT(*) FROM (SELECT urn FROM $jobs UNION SELECT urn FROM $seen) AS seen_posts");
-pmir_check_same(pmir_seen_post_count(), $expected_seen, 'the seen posts count matches the queue and seen posts');
-preg_match('/<td>Seen posts<\/td>\s*<td>(\d+)<\/td>/', $page, $seen_match);
-pmir_check(isset($seen_match[1]) && (int) $seen_match[1] === $expected_seen, 'the Status table shows every seen post');
 pmir_check(strpos($page, '/post-mirror/v1/prepare') !== false, 'the page shows the Make prepare address');
 pmir_check(strpos($page, '/post-mirror/v1/images') !== false, 'the page shows the Make images address');
 pmir_check(pmir_site_needs_https(), 'the lab site over HTTP needs the HTTPS warning');
