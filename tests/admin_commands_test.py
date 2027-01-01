@@ -419,13 +419,14 @@ echo json_encode(['ok' => true]);
         opener = login("tester", ENV["ADMIN_PASSWORD"])
         settings_url = f"{BASE}/wp-admin/options-general.php?page=post-mirror"
         not_imported_url = settings_url + "&tab=not-imported"
+        skipped_url = not_imported_url + "&view=skipped"
         reconcile_url = settings_url + "&tab=reconcile"
         poster = f"{BASE}/wp-admin/admin-post.php"
 
         page = opener.open(settings_url, timeout=20).read().decode()
         assert_no_nested_forms(page, "settings page")
-        assert "Fetch post" in page and 'name="pmir_fetch"' in page
-        assert "pmir_fetch_input_nonce" in page
+        assert "Fetch a post" not in page and 'name="pmir_fetch"' not in page
+        assert 'name="pmir_fetch_input_nonce"' not in page
         assert "tab=not-imported" in page and "tab=reconcile" in page and "tab=report" not in page
         status_section = page.split("<h2>Status</h2>", 1)[1]
         assert "Site Health checks the settings" in status_section
@@ -480,20 +481,16 @@ echo json_encode(['ok' => true]);
         assert link_for(lists_page, "pmir_retry", urn(1))
         assert bulk_nonce_for(lists_page, "problems")
 
-        skipped_page = opener.open(not_imported_url + "&view=skipped", timeout=20).read().decode()
+        skipped_page = opener.open(skipped_url, timeout=20).read().decode()
         assert_no_nested_forms(skipped_page, "skipped list")
         assert skipped_page.count('class="wp-list-table') == 1
         assert urn(3) in skipped_page and urn(13) in skipped_page
         assert urn(5) in skipped_page
         assert link_for(skipped_page, "pmir_fetch_urn", urn(3))
-        skipped_reshare_search = (
-            opener.open(not_imported_url + "&view=skipped&s=under+200", timeout=20).read().decode()
-        )
+        skipped_reshare_search = opener.open(skipped_url + "&s=under+200", timeout=20).read().decode()
         assert urn(3) in skipped_reshare_search and urn(13) in skipped_reshare_search
         assert urn(5) not in skipped_reshare_search
-        skipped_other_search = (
-            opener.open(not_imported_url + "&view=skipped&s=other+skipped+reason", timeout=20).read().decode()
-        )
+        skipped_other_search = opener.open(skipped_url + "&s=other+skipped+reason", timeout=20).read().decode()
         assert urn(5) in skipped_other_search and urn(3) not in skipped_other_search
 
         rejected_page = opener.open(not_imported_url + "&view=rejected", timeout=20).read().decode()
@@ -510,6 +507,15 @@ echo json_encode(['ok' => true]);
         assert "Person" in requests_page and "Automatic" in requests_page
         assert link_for(requests_page, "pmir_fetch_urn", urn(15))
         assert bulk_nonce_for(requests_page, "requests")
+        for view_name, view_page in (
+            ("problems", lists_page),
+            ("skipped", skipped_page),
+            ("rejected", rejected_page),
+            ("requests", requests_page),
+        ):
+            assert view_page.count('name="pmir_fetch"') == 1, f"one fetch form on {view_name}"
+            assert view_page.count('name="pmir_fetch_input_nonce"') == 1, f"one fetch nonce on {view_name}"
+            assert "Fetch a post" in view_page, f"fetch heading on {view_name}"
 
         # The Fetch link beside an automatic request makes it a person's request.
         response = opener.open(link_for(requests_page, "pmir_fetch_urn", urn(15)), timeout=20).read().decode()
@@ -538,12 +544,20 @@ echo json_encode(['ok' => true]);
         _, active = tabs(searched)
         assert "tab=not-imported" in active
 
-        fetch_nonce = field(page, "pmir_fetch_input_nonce")
+        fetch_nonce = field(lists_page, "pmir_fetch_input_nonce")
+        fetch_referer = html_lib.unescape(field(lists_page, "_wp_http_referer"))
 
         # The fetch field refuses empty, activity and unrelated input.
         response = (
             post(
-                opener, poster, {"action": "pmir_fetch_input", "pmir_fetch_input_nonce": fetch_nonce, "pmir_fetch": ""}
+                opener,
+                poster,
+                {
+                    "action": "pmir_fetch_input",
+                    "pmir_fetch_input_nonce": fetch_nonce,
+                    "_wp_http_referer": fetch_referer,
+                    "pmir_fetch": "",
+                },
             )
             .read()
             .decode()
@@ -556,6 +570,7 @@ echo json_encode(['ok' => true]);
                 {
                     "action": "pmir_fetch_input",
                     "pmir_fetch_input_nonce": fetch_nonce,
+                    "_wp_http_referer": fetch_referer,
                     "pmir_fetch": "urn:li:activity:1234567890",
                 },
             )
@@ -570,6 +585,7 @@ echo json_encode(['ok' => true]);
                 {
                     "action": "pmir_fetch_input",
                     "pmir_fetch_input_nonce": fetch_nonce,
+                    "_wp_http_referer": fetch_referer,
                     "pmir_fetch": "https://example.org/not-linkedin",
                 },
             )
@@ -579,16 +595,19 @@ echo json_encode(['ok' => true]);
         assert "Not a LinkedIn post URN" in response
 
         # Fetch by URN, by LinkedIn address and again.
-        response = (
-            post(
-                opener,
-                poster,
-                {"action": "pmir_fetch_input", "pmir_fetch_input_nonce": fetch_nonce, "pmir_fetch": urn(4)},
-            )
-            .read()
-            .decode()
+        response = post(
+            opener,
+            poster,
+            {
+                "action": "pmir_fetch_input",
+                "pmir_fetch_input_nonce": fetch_nonce,
+                "_wp_http_referer": fetch_referer,
+                "pmir_fetch": urn(4),
+            },
         )
-        assert f"Requested {urn(4)}" in response
+        page = response.read().decode()
+        assert response.geturl() == not_imported_url + "&view=problems", response.geturl()
+        assert f"Requested {urn(4)}" in page
         assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(4)) + "));") is True
         response = (
             post(
@@ -597,6 +616,7 @@ echo json_encode(['ok' => true]);
                 {
                     "action": "pmir_fetch_input",
                     "pmir_fetch_input_nonce": fetch_nonce,
+                    "_wp_http_referer": fetch_referer,
                     "pmir_fetch": "https://www.linkedin.com/posts/name_words-share-772000006-AbCd",
                 },
             )
@@ -609,22 +629,57 @@ echo json_encode(['ok' => true]);
             post(
                 opener,
                 poster,
-                {"action": "pmir_fetch_input", "pmir_fetch_input_nonce": fetch_nonce, "pmir_fetch": urn(4)},
+                {
+                    "action": "pmir_fetch_input",
+                    "pmir_fetch_input_nonce": fetch_nonce,
+                    "_wp_http_referer": fetch_referer,
+                    "pmir_fetch": urn(4),
+                },
             )
             .read()
             .decode()
         )
         assert "already requested" in response
 
+        # Fetching from the Skipped view returns to the Skipped view with the result shown.
+        skipped_fetch_nonce = field(skipped_page, "pmir_fetch_input_nonce")
+        skipped_referer = html_lib.unescape(field(skipped_page, "_wp_http_referer"))
+        assert urllib.parse.urljoin(BASE, skipped_referer) == skipped_url, skipped_referer
+        response = post(
+            opener,
+            poster,
+            {
+                "action": "pmir_fetch_input",
+                "pmir_fetch_input_nonce": skipped_fetch_nonce,
+                "_wp_http_referer": skipped_referer,
+                "pmir_fetch": urn(32),
+            },
+        )
+        page = response.read().decode()
+        assert response.geturl() == skipped_url, response.geturl()
+        assert f"Requested {urn(32)}" in page
+        assert "Fetch a post" in page
+        _, active = tabs(page)
+        assert "tab=not-imported" in active
+        assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(32)) + "));") is True
+
         # The Fetch link beside a skipped post.
-        response = opener.open(link_for(skipped_page, "pmir_fetch_urn", urn(3)), timeout=20).read().decode()
-        assert f"Requested {urn(3)}" in response
+        response = opener.open(
+            urllib.request.Request(link_for(skipped_page, "pmir_fetch_urn", urn(3)), headers={"Referer": skipped_url}),
+            timeout=20,
+        )
+        page = response.read().decode()
+        assert response.geturl() == skipped_url, response.geturl()
+        assert f"Requested {urn(3)}" in page
         assert php("global $wpdb; echo json_encode(pmir_test_is_requested(" + json.dumps(urn(3)) + "));") is True
 
         # Reconcile shows one of the three differences at a time, with counts.
         before = snapshot()
         reconcile = opener.open(reconcile_url, timeout=20).read().decode()
         assert_no_nested_forms(reconcile, "reconcile page")
+        assert "Fetch a post" not in reconcile
+        assert 'name="pmir_fetch"' not in reconcile
+        assert 'name="pmir_fetch_input_nonce"' not in reconcile
         assert reconcile.count('class="wp-list-table') == 1, "one reconcile table per page"
         assert 'type="search"' in reconcile and 'name="s"' in reconcile
         assert "Fetch beside a post asks Make for it again." in reconcile
@@ -641,10 +696,7 @@ echo json_encode(['ok' => true]);
         assert urn(8) in reconcile
         assert urn(9) not in reconcile and urn(10) not in reconcile and urn(12) not in reconcile
         reconcile_text = html_lib.unescape(reconcile)
-        assert (
-            "1 earlier import is not in the queue. It is recognised and won't be imported again."
-            in reconcile_text
-        )
+        assert "1 earlier import is not in the queue. It is recognised and won't be imported again." in reconcile_text
         assert "1 earlier imports" not in reconcile_text
         assert snapshot() == before, "reconcile must change nothing"
 
@@ -674,17 +726,13 @@ echo json_encode(['ok' => true]);
         admin_post(urn(17), "trash", True)
         ignored_page = html_lib.unescape(opener.open(reconcile_url, timeout=20).read().decode())
         assert urn(16) not in ignored_page and urn(17) not in ignored_page
-        assert (
-            "1 earlier import is not in the queue. It is recognised and won't be imported again."
-            in ignored_page
-        )
+        assert "1 earlier import is not in the queue. It is recognised and won't be imported again." in ignored_page
         assert "3 earlier imports" not in ignored_page
         admin_post(urn(18), "publish", True)
         admin_post(urn(19), "publish", True)
         several_page = html_lib.unescape(opener.open(reconcile_url, timeout=20).read().decode())
         assert (
-            "3 earlier imports are not in the queue. They are recognised and won't be imported again."
-            in several_page
+            "3 earlier imports are not in the queue. They are recognised and won't be imported again." in several_page
         )
         assert "1 earlier import is not in the queue." not in several_page
         php(
@@ -880,10 +928,7 @@ echo json_encode(['ok' => true]);
         )
         assert code == 403, (code, body[:200])
 
-        print(
-            "PASS admin commands (fetch field and buttons, reconcile, retry all, "
-            "bulk actions, nonces, capability)"
-        )
+        print("PASS admin commands (fetch field and buttons, reconcile, retry all, bulk actions, nonces, capability)")
     finally:
         if subscriber_id:
             php(

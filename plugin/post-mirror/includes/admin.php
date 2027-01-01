@@ -435,9 +435,6 @@ function pmir_render_settings_tab(): void
             </tr>
         </table>
 
-        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
-        <?php pmir_render_fetch_form(); ?>
-
         <h2><?php echo esc_html__('Status', 'post-mirror'); ?></h2>
         <p>
             <?php echo esc_html(pmir_last_run_message($status['last_run'])); ?>
