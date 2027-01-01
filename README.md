@@ -88,8 +88,8 @@ one step and creates no duplicate.
 
 ## Post Mirror page
 
-**Settings > Post Mirror** is one page with four tabs: **Settings**, **Lists**,
-**Reconcile** and **Report**. It is available to administrators with
+**Settings > Post Mirror** is one page with three tabs: **Settings**,
+**Not imported** and **Reconcile**. It is available to administrators with
 `manage_options`. Every form has a nonce and all output is escaped.
 
 - **Settings** saves the organisation, author, optional category and tag, and
@@ -97,14 +97,9 @@ one step and creates no duplicate.
 - **Make token** creates a new token and shows it once.
 - **Addresses for Make** shows the Prepare, Images and Status addresses using
   the site's configured scheme.
-- **Status** shows queue counts, the last worker run and the last time work was
-  asked for, with a link to Site Health.
-- **Fetch post** takes a post's URN (`urn:li:share:...` or
-  `urn:li:ugcPost:...`) or its LinkedIn address and asks Make to collect it on
-  its next recovery run. An `activity` number is refused with a note saying where
-  to find the post URN. A **Fetch** link sits beside each skipped, rejected
-  and missing post, and in the requested list.
-- The **Lists** tab under **Settings > Post Mirror** shows one list at a time,
+- **Status** shows queue counts, the number of posts seen, the last worker run
+  and the last time work was asked for, with a link to Site Health.
+- The **Not imported** tab under **Settings > Post Mirror** shows one list at a time,
   chosen with `WP_List_Table` views that carry counts: **Failed and blocked**,
   **Skipped**, **Rejected** and **Requested**. Each is a paged, sortable,
   searchable table. The first
@@ -112,17 +107,25 @@ one step and creates no duplicate.
   **Retry** link, a **Retry selected** bulk action and a **Retry all failed and
   blocked posts** button; retrying resets attempts, errors and image
   unavailable counts. Skipped posts have a **Fetch** link and bulk fetch
-  action, and skipped reshares also link to the post on LinkedIn. **Requested**
+  action, and skipped reshares also link to the post on LinkedIn. The
+  **Skipped** list includes skipped reshares, and its search also looks in the
+  reason. **Requested**
   shows the post, whether a **Person** or an **Automatic** retry asked, and
-  when, with a **Fetch** link and **Fetch selected** bulk action. Lists show
+  when, with a **Fetch** link and **Fetch selected** bulk action. Each list shows
   20 rows per page and page in SQL, so 2,000 posts do not slow the page down.
-- The **Reconcile** tab under **Settings > Post Mirror** shows one of the four
-  differences at a time, chosen with views that carry counts, without changing
-  anything: posts missing from WordPress, in the trash, whose WordPress ID now
-  belongs to another source, and finished imports the queue does not know.
-- The **Report** tab under **Settings > Post Mirror** counts every post seen
-  and shows one of three views at a time, also chosen with views and counts:
-  rejected reasons, skipped reasons and skipped reshares.
+- **Fetch a post** sits at the top of the **Not imported** tab in every view. It
+  takes a post's URN (`urn:li:share:...` or `urn:li:ugcPost:...`) or its
+  LinkedIn address and asks Make to collect it on its next recovery run. An
+  `activity` number is refused with a note saying where to find the post URN. A
+  **Fetch** link sits beside each post in the skipped, rejected, requested and
+  reconcile lists, and those lists have a **Fetch selected** bulk action.
+- The **Reconcile** tab under **Settings > Post Mirror** compares the import
+  queue with WordPress and changes nothing. It shows one of three differences
+  at a time, chosen with views that carry counts: posts missing from WordPress,
+  in the trash, and whose WordPress ID now belongs to another source. When
+  earlier imports are not in the queue, one sentence gives how many; they are
+  recognised before every import and will not be imported again. A **Fetch**
+  link beside a post asks Make for it again.
 - **Site Health** (`Tools > Site Health`) adds eleven Post Mirror tests:
   organisation, author, category, tag, Make token, uploads directory, queue
   tables, link lookups, HTTPS, WP-Cron and the last contact from Make.
@@ -212,15 +215,17 @@ Images answered only in LinkedIn's error map are handled like other unavailable
 results and listed in the response. If LinkedIn keeps reporting an image as
 unavailable three times, the post is marked blocked. Signed query strings are
 redacted from stored error messages. Administrators can see the reason and
-retry a failed or blocked post from the **Lists** tab under **Settings > Post
-Mirror**.
+retry a failed or blocked post from the **Not imported** tab under **Settings >
+Post Mirror**.
 
 ### Get one post again
 
-On **Settings > Post Mirror**, enter a post's URN (`urn:li:share:...` or
-`urn:li:ugcPost:...`) or its LinkedIn address and press **Fetch post**. A
-**Fetch** link appears beside each skipped, rejected and missing post in the
-lists; failed and blocked posts have a **Retry** link instead. An activity
+On the **Not imported** tab under **Settings > Post Mirror**, above the list,
+enter a post's URN (`urn:li:share:...` or `urn:li:ugcPost:...`) or its LinkedIn
+address and press **Fetch post**. A **Fetch** link appears beside each post in
+the skipped, rejected, requested and reconcile lists; failed and blocked posts
+have a **Retry** link instead. After a fetch, the page returns to the tab and
+view it came from with the result shown. An activity
 number cannot be used; open the post
 on LinkedIn and copy its address or URN instead, or find the URN in the
 `Watch organization posts` output in Make.

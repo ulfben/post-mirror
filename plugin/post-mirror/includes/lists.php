@@ -1,7 +1,7 @@
 <?php
 
 /**
- * WP_List_Table tables for queue problems, seen posts and reconcile.
+ * WP_List_Table tables for posts that were not imported and reconcile.
  * Loaded on demand so front-end requests never need the admin list classes.
  */
 

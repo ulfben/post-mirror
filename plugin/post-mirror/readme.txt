@@ -27,6 +27,12 @@ are imported into the Media Library, where WordPress serves them publicly,
 before the post is reviewed. Imported text, links, images and page titles are
 treated as untrusted content.
 
+The plugin's page under Settings > Post Mirror has three tabs: Settings, Not
+imported and Reconcile. Not imported lists failed, blocked, skipped, rejected
+and requested posts, with retry and fetch actions and a form to fetch a post by
+URN or LinkedIn address. Reconcile compares the import queue with WordPress
+without changing anything.
+
 == Installation ==
 
 1. Upload the `post-mirror` folder to `wp-content/plugins/`, or upload the zip
@@ -61,7 +67,7 @@ No. Post Mirror is for single-site WordPress installations.
 = Does it warn when the site uses HTTP? =
 
 Yes. When the site address starts with http:// outside local development, Site
-Health and the Settings tab under Settings > Post Mirror warn that the Make
+Health and the Settings tab of Settings > Post Mirror warn that the Make
 token can be read on the way and to switch the site to HTTPS. Requests are
 still accepted for proxies that terminate HTTPS in front of an HTTP address.
 
