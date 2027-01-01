@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The fetch, reconcile, report and retry-all commands in wp-admin.
+ * The fetch, reconcile and retry-all commands in wp-admin.
  */
 
 if (!defined('ABSPATH')) {
@@ -127,7 +127,6 @@ function pmir_retry_all_form(): void
     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="pmir-retry-all">
         <input type="hidden" name="action" value="pmir_retry_all" />
         <?php wp_nonce_field('pmir_retry_all', 'pmir_retry_all_nonce'); ?>
-        <?php wp_referer_field(); ?>
         <button type="submit" class="button"><?php esc_html_e('Retry all failed and blocked posts', 'post-mirror'); ?></button>
     </form>
     <?php
@@ -280,27 +279,40 @@ function pmir_handle_retry_all(): void
     pmir_redirect_back();
 }
 
-/** Reconcile tab: the four differences between the queue and WordPress. */
+/** Reconcile tab: the three differences between the queue and WordPress. */
 function pmir_render_reconcile_tab(): void
 {
-    $report = pmir_reconcile();
+    $reconcile = pmir_reconcile();
     $sections = [
         'missing' => __('Missing from WordPress', 'post-mirror'),
         'in_trash' => __('In the WordPress trash', 'post-mirror'),
         'reassigned' => __('WordPress ID now belongs to another source', 'post-mirror'),
-        'unknown_imports' => __('Finished imports the queue does not know', 'post-mirror'),
     ];
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view; no action is taken.
     $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'missing';
     if (!isset($sections[$view])) {
         $view = 'missing';
     }
-    $table = new Pmir_Reconcile_Table($view, $report[$view], $report['counts']);
+    $table = new Pmir_Reconcile_Table($view, $reconcile[$view], $reconcile['counts']);
     $table->prepare_items();
     ?>
-        <p><?php esc_html_e('Compares the import queue with WordPress and changes nothing. Use Fetch to request a post again.', 'post-mirror'); ?></p>
-        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
-        <?php pmir_render_fetch_form(); ?>
+        <p><?php esc_html_e('Compares the import queue with WordPress and changes nothing. Fetch beside a post asks Make for it again.', 'post-mirror'); ?></p>
+        <?php if ($reconcile['earlier_imports'] > 0) : ?>
+            <p>
+                <?php
+                echo esc_html(sprintf(
+                    /* translators: %d: number of posts. */
+                    _n(
+                        '%d earlier import is not in the queue. It is recognised and won\'t be imported again.',
+                        '%d earlier imports are not in the queue. They are recognised and won\'t be imported again.',
+                        $reconcile['earlier_imports'],
+                        'post-mirror',
+                    ),
+                    $reconcile['earlier_imports'],
+                ));
+            ?>
+            </p>
+        <?php endif; ?>
         <h2><?php echo esc_html($sections[$view]); ?></h2>
         <?php $table->views(); ?>
         <?php pmir_render_search_form('reconcile', $view, $table); ?>
@@ -311,8 +323,8 @@ function pmir_render_reconcile_tab(): void
     <?php
 }
 
-/** Lists tab: failed and blocked, skipped, rejected and requested posts, one list at a time. */
-function pmir_render_lists_tab(): void
+/** Not imported tab: failed and blocked, skipped, rejected and requested posts, one list at a time. */
+function pmir_render_not_imported_tab(): void
 {
     $titles = [
         'problems' => __('Posts that failed or are blocked', 'post-mirror'),
@@ -331,76 +343,17 @@ function pmir_render_lists_tab(): void
     }
     $table->prepare_items();
     ?>
-        <h2><?php echo esc_html($titles[$view]); ?></h2>
-        <?php $table->views(); ?>
-        <?php pmir_render_search_form('lists', $view, $table); ?>
-        <?php if ($view === 'problems') : ?>
-            <?php pmir_retry_all_form(); ?>
-        <?php endif; ?>
-        <form method="post" action="<?php echo esc_url(pmir_admin_url('lists', ['view' => $view])); ?>">
-            <input type="hidden" name="pmir_table" value="<?php echo esc_attr($view); ?>" />
-            <?php $table->display(); ?>
-        </form>
-    <?php
-}
-
-/** Report tab: counts of every post seen and the reasons for skipped and rejected posts. */
-function pmir_render_report_tab(): void
-{
-    $report = pmir_report();
-    $counts = [
-        'total' => __('Seen posts', 'post-mirror'),
-        'imported' => __('Imported', 'post-mirror'),
-        'failed' => __('Failed', 'post-mirror'),
-        'blocked' => __('Blocked', 'post-mirror'),
-        'pending' => __('Pending', 'post-mirror'),
-        'rejected' => __('Rejected', 'post-mirror'),
-        'skipped' => __('Skipped', 'post-mirror'),
-    ];
-    $titles = [
-        'reasons_rejected' => __('Rejected reasons', 'post-mirror'),
-        'reasons_skipped' => __('Skipped reasons', 'post-mirror'),
-        'skipped_reshares' => __('Skipped reshares', 'post-mirror'),
-    ];
-    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view; no action is taken.
-    $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'reasons_rejected';
-    if (!isset($titles[$view])) {
-        $view = 'reasons_rejected';
-    }
-    if ($view === 'reasons_rejected') {
-        $table = new Pmir_Reasons_Table('rejected');
-    } elseif ($view === 'reasons_skipped') {
-        $table = new Pmir_Reasons_Table('skipped');
-    } else {
-        $table = new Pmir_Seen_Table('skipped', [PMIR_SHORT_RESHARE_REASON]);
-    }
-    $table->prepare_items();
-    ?>
-        <p><?php esc_html_e('Report counts every post seen and groups the reasons for skipped and rejected posts.', 'post-mirror'); ?></p>
-        <h2><?php esc_html_e('Every post seen', 'post-mirror'); ?></h2>
-        <table class="widefat striped" style="max-width: 30em">
-            <tbody>
-                <?php foreach ($counts as $key => $label) : ?>
-                    <tr>
-                        <th scope="row"><?php echo esc_html($label); ?></th>
-                        <td><?php echo esc_html((string) $report[$key]); ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-
         <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
         <?php pmir_render_fetch_form(); ?>
         <h2><?php echo esc_html($titles[$view]); ?></h2>
         <?php $table->views(); ?>
-        <?php pmir_render_search_form('report', $view, $table); ?>
-        <?php if ($view === 'skipped_reshares') : ?>
-            <form method="post" action="<?php echo esc_url(pmir_admin_url('report', ['view' => $view])); ?>">
-                <input type="hidden" name="pmir_table" value="skipped" />
-                <?php $table->display(); ?>
-            </form>
-        <?php else : ?>
-            <?php $table->display(); ?>
+        <?php pmir_render_search_form('not-imported', $view, $table); ?>
+        <?php if ($view === 'problems') : ?>
+            <?php pmir_retry_all_form(); ?>
         <?php endif; ?>
+        <form method="post" action="<?php echo esc_url(pmir_admin_url('not-imported', ['view' => $view])); ?>">
+            <input type="hidden" name="pmir_table" value="<?php echo esc_attr($view); ?>" />
+            <?php $table->display(); ?>
+        </form>
     <?php
 }

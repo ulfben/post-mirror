@@ -1,7 +1,7 @@
 <?php
 
 /**
- * WP_List_Table lists for queue problems, seen posts, reconcile and report.
+ * WP_List_Table tables for posts that were not imported and reconcile.
  * Loaded on demand so front-end requests never need the admin list classes.
  */
 
@@ -101,27 +101,14 @@ if (!class_exists('Pmir_List_Table')) {
         /**
          * @return array<string, string>
          */
-        protected function lists_views(string $current): array
+        protected function not_imported_views(string $current): array
         {
             $counts = pmir_list_view_counts();
-            return $this->view_links('lists', [
+            return $this->view_links('not-imported', [
                 'problems' => [__('Failed and blocked', 'post-mirror'), $counts['problems']],
                 'skipped' => [__('Skipped', 'post-mirror'), $counts['skipped']],
                 'rejected' => [__('Rejected', 'post-mirror'), $counts['rejected']],
                 'requests' => [__('Requested', 'post-mirror'), $counts['requests']],
-            ], $current);
-        }
-
-        /**
-         * @return array<string, string>
-         */
-        protected function report_views(string $current): array
-        {
-            $counts = pmir_report_view_counts();
-            return $this->view_links('report', [
-                'reasons_rejected' => [__('Rejected reasons', 'post-mirror'), $counts['reasons_rejected']],
-                'reasons_skipped' => [__('Skipped reasons', 'post-mirror'), $counts['reasons_skipped']],
-                'skipped_reshares' => [__('Skipped reshares', 'post-mirror'), $counts['skipped_reshares']],
             ], $current);
         }
     }
@@ -166,7 +153,7 @@ class Pmir_Problems_Table extends Pmir_List_Table
 
     protected function get_views(): array
     {
-        return $this->lists_views('problems');
+        return $this->not_imported_views('problems');
     }
 
     public function prepare_items(): void
@@ -238,14 +225,10 @@ class Pmir_Problems_Table extends Pmir_List_Table
 class Pmir_Seen_Table extends Pmir_List_Table
 {
     private string $outcome;
-    /** @var list<string>|null */
-    private ?array $reasons;
 
-    /** @param list<string>|null $reasons */
-    public function __construct(string $outcome, ?array $reasons = null)
+    public function __construct(string $outcome)
     {
         $this->outcome = $outcome;
-        $this->reasons = $reasons;
         parent::__construct([
             'singular' => 'post',
             'plural' => 'post-mirror-' . $this->outcome,
@@ -283,10 +266,7 @@ class Pmir_Seen_Table extends Pmir_List_Table
 
     protected function get_views(): array
     {
-        if ($this->reasons !== null) {
-            return $this->report_views('skipped_reshares');
-        }
-        return $this->lists_views($this->outcome);
+        return $this->not_imported_views($this->outcome);
     }
 
     public function prepare_items(): void
@@ -302,15 +282,10 @@ class Pmir_Seen_Table extends Pmir_List_Table
         ];
         $sort = esc_sql($columns[$orderby] ?? 's.last_seen');
         $direction = esc_sql($orderby === '' ? 'DESC' : ($order === 'DESC' ? 'DESC' : 'ASC'));
-        $reason_in = implode(', ', array_fill(0, count((array) $this->reasons), '%s'));
-        $reason_sql = $reason_in === '' ? '' : " AND s.reason IN ($reason_in)";
-        $where = "s.outcome = %s AND (s.urn LIKE %s OR s.reason LIKE %s)$reason_sql"
+        $where = "s.outcome = %s AND (s.urn LIKE %s OR s.reason LIKE %s)"
             . " AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)";
         $like = $this->like_placeholder($search);
         $params = [$this->outcome, $like, $like];
-        if (is_array($this->reasons)) {
-            $params = array_merge($params, $this->reasons);
-        }
         $count_sql = "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts s WHERE $where";
         $total = (int) $wpdb->get_var($wpdb->prepare($count_sql, ...$params));
         $offset = ($paged - 1) * $this->per_page;
@@ -325,8 +300,6 @@ class Pmir_Seen_Table extends Pmir_List_Table
     {
         if ($this->outcome === 'rejected') {
             esc_html_e('No rejected posts.', 'post-mirror');
-        } elseif ($this->reasons !== null) {
-            esc_html_e('No skipped reshares.', 'post-mirror');
         } else {
             esc_html_e('No skipped posts.', 'post-mirror');
         }
@@ -416,7 +389,7 @@ class Pmir_Requests_Table extends Pmir_List_Table
 
     protected function get_views(): array
     {
-        return $this->lists_views('requests');
+        return $this->not_imported_views('requests');
     }
 
     public function prepare_items(): void
@@ -491,7 +464,7 @@ class Pmir_Requests_Table extends Pmir_List_Table
     }
 }
 
-/** One of the four reconcile differences, built from pmir_reconcile(). */
+/** One of the three reconcile differences, built from pmir_reconcile(). */
 class Pmir_Reconcile_Table extends Pmir_List_Table
 {
     private string $kind;
@@ -549,7 +522,6 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
             'missing' => __('Missing from WordPress', 'post-mirror'),
             'in_trash' => __('In the WordPress trash', 'post-mirror'),
             'reassigned' => __('WordPress ID now belongs to another source', 'post-mirror'),
-            'unknown_imports' => __('Finished imports the queue does not know', 'post-mirror'),
         ];
         $views = [];
         foreach ($labels as $key => $label) {
@@ -629,88 +601,6 @@ class Pmir_Reconcile_Table extends Pmir_List_Table
 
 }
 
-/** Grouped skipped or rejected reasons for the report page. */
-class Pmir_Reasons_Table extends Pmir_List_Table
-{
-    private string $outcome;
-
-    public function __construct(string $outcome)
-    {
-        $this->outcome = $outcome;
-        parent::__construct([
-            'singular' => 'reason',
-            'plural' => 'post-mirror-reasons-' . $this->outcome,
-            'ajax' => false,
-        ]);
-    }
-
-    public function get_columns(): array
-    {
-        return [
-            'reason' => esc_html__('Reason', 'post-mirror'),
-            'count' => esc_html__('Count', 'post-mirror'),
-        ];
-    }
-
-    public function get_sortable_columns(): array
-    {
-        return [
-            'reason' => ['reason', false],
-            'count' => ['count', true],
-        ];
-    }
-
-    public function get_bulk_actions(): array
-    {
-        return [];
-    }
-
-    protected function get_views(): array
-    {
-        return $this->report_views('reasons_' . $this->outcome);
-    }
-
-    public function prepare_items(): void
-    {
-        global $wpdb;
-        [$paged, $orderby, $order, $search] = $this->paging_args();
-        $sort = esc_sql($orderby === 'reason' ? 'reason' : 'count');
-        $direction = esc_sql($orderby === 'reason' ? ($order === 'DESC' ? 'DESC' : 'ASC') : 'DESC');
-        $where = "s.outcome = %s AND s.reason LIKE %s"
-            . " AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)";
-        $params = [$this->outcome, $this->like_placeholder($search)];
-        $total = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM (SELECT 1 FROM {$wpdb->prefix}pmir_seen_posts s WHERE $where GROUP BY s.reason) AS grouped",
-            ...$params,
-        ));
-        $offset = ($paged - 1) * $this->per_page;
-        $query = "SELECT s.reason, COUNT(*) AS count FROM {$wpdb->prefix}pmir_seen_posts s WHERE $where"
-            . " GROUP BY s.reason ORDER BY $sort $direction, s.reason ASC LIMIT %d OFFSET %d";
-        $this->items = $wpdb->get_results($wpdb->prepare($query, ...[...$params, $this->per_page, $offset]));
-        $this->pagination_args($total);
-        $this->set_column_headers();
-    }
-
-    public function no_items(): void
-    {
-        if ($this->outcome === 'rejected') {
-            esc_html_e('No rejected reasons recorded.', 'post-mirror');
-        } else {
-            esc_html_e('No skipped reasons recorded.', 'post-mirror');
-        }
-    }
-
-    public function column_reason(mixed $item): string
-    {
-        return esc_html((string) $item->reason);
-    }
-
-    public function column_count(mixed $item): string
-    {
-        return esc_html((string) (int) $item->count);
-    }
-}
-
 /**
  * Counts for the failed/blocked, skipped, rejected and requested list views.
  *
@@ -737,35 +627,6 @@ function pmir_list_view_counts(): array
     ];
 }
 
-/**
- * Counts for the report page's three views.
- *
- * @return array{reasons_rejected: int, reasons_skipped: int, skipped_reshares: int}
- */
-function pmir_report_view_counts(): array
-{
-    global $wpdb;
-    $reason_count = static function (string $outcome) use ($wpdb): int {
-        return (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM (SELECT 1 FROM {$wpdb->prefix}pmir_seen_posts s
-             WHERE s.outcome = %s
-             AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)
-             GROUP BY s.reason) AS grouped",
-            $outcome,
-        ));
-    };
-    return [
-        'reasons_rejected' => $reason_count('rejected'),
-        'reasons_skipped' => $reason_count('skipped'),
-        'skipped_reshares' => (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM {$wpdb->prefix}pmir_seen_posts s
-             WHERE s.outcome = 'skipped' AND s.reason = %s
-             AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j WHERE j.urn = s.urn)",
-            PMIR_SHORT_RESHARE_REASON,
-        )),
-    ];
-}
-
 /** Return the list table for a bulk action identifier, or null. */
 function pmir_list_table_for(string $which): ?Pmir_List_Table
 {
@@ -779,14 +640,9 @@ function pmir_list_table_for(string $which): ?Pmir_List_Table
             return new Pmir_Seen_Table('rejected');
         case 'requests':
             return new Pmir_Requests_Table();
-        case 'reasons_rejected':
-            return new Pmir_Reasons_Table('rejected');
-        case 'reasons_skipped':
-            return new Pmir_Reasons_Table('skipped');
         case 'reconcile_missing':
         case 'reconcile_in_trash':
         case 'reconcile_reassigned':
-        case 'reconcile_unknown_imports':
             return new Pmir_Reconcile_Table(substr($which, strlen('reconcile_')), []);
     }
     return null;

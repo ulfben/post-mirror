@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Operator commands: fetch a post again, reconcile with WordPress, and report.
+ * Operator commands: fetch a post again and reconcile with WordPress.
  */
 
 if (!defined('ABSPATH')) {
@@ -108,7 +108,7 @@ function pmir_fetch_job_result(stdClass $job, string $urn): array
             'ok' => false,
             'message' => sprintf(
                 /* translators: 1: LinkedIn post URN, 2: queue state. */
-                __('Cannot fetch %1$s: its job is %2$s; retry it first from Settings > Post Mirror.', 'post-mirror'),
+                __('Cannot fetch %1$s: its job is %2$s; retry it first from Settings > Post Mirror > Not imported.', 'post-mirror'),
                 $urn,
                 $state,
             ),
@@ -189,7 +189,7 @@ function pmir_fetch_imported_result(string $urn, ?array $post): array
 /**
  * Compare the import queue with WordPress without changing either side.
  *
- * @return array{missing: list<array{urn: string, wp_id: int|null}>, in_trash: list<array{urn: string, wp_id: int}>, reassigned: list<array{urn: string, wp_id: int, wordpress_source: mixed}>, unknown_imports: list<array{urn: string, wp_id: int}>, counts: array{missing: int, in_trash: int, reassigned: int, unknown_imports: int}}
+ * @return array{missing: list<array{urn: string, wp_id: int|null}>, in_trash: list<array{urn: string, wp_id: int}>, reassigned: list<array{urn: string, wp_id: int, wordpress_source: mixed}>, earlier_imports: int, counts: array{missing: int, in_trash: int, reassigned: int}}
  */
 function pmir_reconcile(): array
 {
@@ -198,47 +198,19 @@ function pmir_reconcile(): array
         "SELECT urn, wp_id FROM {$wpdb->prefix}pmir_jobs WHERE state = 'imported' ORDER BY urn",
         ARRAY_A,
     );
-    $known = pmir_reconcile_known_urns();
-    $known_ids = pmir_reconcile_known_ids($jobs);
     $posts_by_id = pmir_reconcile_posts_by_id($jobs);
     $classified = pmir_reconcile_jobs($jobs, $posts_by_id);
-    $unknown = pmir_reconcile_unknown_imports($known, $known_ids);
     return [
         'missing' => $classified['missing'],
         'in_trash' => $classified['in_trash'],
         'reassigned' => $classified['reassigned'],
-        'unknown_imports' => $unknown,
+        'earlier_imports' => pmir_reconcile_earlier_import_count(),
         'counts' => [
             'missing' => count($classified['missing']),
             'in_trash' => count($classified['in_trash']),
             'reassigned' => count($classified['reassigned']),
-            'unknown_imports' => count($unknown),
         ],
     ];
-}
-
-/** @return array<string, true> */
-function pmir_reconcile_known_urns(): array
-{
-    global $wpdb;
-    $known = [];
-    foreach ($wpdb->get_col("SELECT urn FROM {$wpdb->prefix}pmir_jobs") as $urn) {
-        $known[(string) $urn] = true;
-    }
-    return $known;
-}
-
-/**
- * @param array<int, array<string, mixed>> $jobs
- * @return array<int, true>
- */
-function pmir_reconcile_known_ids(array $jobs): array
-{
-    $known_ids = [];
-    foreach ($jobs as $job) {
-        $known_ids[(int) $job['wp_id']] = true;
-    }
-    return $known_ids;
 }
 
 /**
@@ -294,74 +266,21 @@ function pmir_reconcile_jobs(array $jobs, array $posts_by_id): array
     return ['missing' => $missing, 'in_trash' => $in_trash, 'reassigned' => $reassigned];
 }
 
-/**
- * @param array<string, true> $known
- * @param array<int, true> $known_ids
- * @return list<array{urn: string, wp_id: int}>
- */
-function pmir_reconcile_unknown_imports(array $known, array $known_ids): array
+/** Count finished imports in WordPress that the queue has no job for. */
+function pmir_reconcile_earlier_import_count(): int
 {
     global $wpdb;
-    $unknown = [];
-    $after_id = 0;
-    while (true) {
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT p.ID, m.meta_value AS urn
-             FROM {$wpdb->posts} p
-             JOIN {$wpdb->postmeta} m ON m.post_id = p.ID
-               AND m.meta_key = '_linkedin_mirror_source'
-             JOIN {$wpdb->postmeta} c ON c.post_id = p.ID
-               AND c.meta_key = '_linkedin_mirror_complete' AND c.meta_value = '1'
-             WHERE p.post_type = 'post' AND p.post_status NOT IN ('trash', 'auto-draft')
-               AND p.ID > %d
-             ORDER BY p.ID
-             LIMIT %d",
-            $after_id,
-            100,
-        ));
-        foreach ($rows as $row) {
-            $urn = (string) $row->urn;
-            if (!isset($known[$urn]) && !isset($known_ids[(int) $row->ID])) {
-                $unknown[] = ['urn' => $urn, 'wp_id' => (int) $row->ID];
-            }
-        }
-        if (count($rows) < 100) {
-            break;
-        }
-        $after_id = (int) $rows[count($rows) - 1]->ID;
-    }
-    return $unknown;
-}
-
-/**
- * Count every post seen and group the reasons for skipped and rejected ones.
- *
- * @return array{total: int, imported: int, failed: int, blocked: int, pending: int, rejected: int, skipped: int}
- */
-function pmir_report(): array
-{
-    global $wpdb;
-    $total = (int) $wpdb->get_var(
-        "SELECT COUNT(*) FROM (SELECT urn FROM {$wpdb->prefix}pmir_jobs UNION SELECT urn FROM {$wpdb->prefix}pmir_seen_posts) AS seen_posts",
+    return (int) $wpdb->get_var(
+        "SELECT COUNT(*)
+         FROM {$wpdb->posts} p
+         JOIN {$wpdb->postmeta} m ON m.post_id = p.ID
+           AND m.meta_key = '_linkedin_mirror_source'
+         JOIN {$wpdb->postmeta} c ON c.post_id = p.ID
+           AND c.meta_key = '_linkedin_mirror_complete' AND c.meta_value = '1'
+         WHERE p.post_type = 'post' AND p.post_status NOT IN ('trash', 'auto-draft')
+           AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j
+                           WHERE j.urn = CONVERT(m.meta_value USING ascii) COLLATE ascii_bin)
+           AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}pmir_jobs j
+                           WHERE j.state = 'imported' AND j.wp_id = p.ID)",
     );
-    $jobs = [];
-    foreach ($wpdb->get_results("SELECT state, COUNT(*) AS n FROM {$wpdb->prefix}pmir_jobs GROUP BY state") as $row) {
-        $jobs[(string) $row->state] = (int) $row->n;
-    }
-    $outcomes = [];
-    foreach ($wpdb->get_results(
-        "SELECT outcome, COUNT(*) AS n FROM {$wpdb->prefix}pmir_seen_posts
-         WHERE urn NOT IN (SELECT urn FROM {$wpdb->prefix}pmir_jobs) GROUP BY outcome",
-    ) as $row) {
-        $outcomes[(string) $row->outcome] = (int) $row->n;
-    }
-    return [
-        'total' => $total,
-        'imported' => $jobs['imported'] ?? 0,
-        'failed' => $jobs['failed'] ?? 0,
-        'blocked' => $jobs['blocked'] ?? 0,
-        'pending' => $jobs['pending'] ?? 0,
-        'rejected' => $outcomes['rejected'] ?? 0,
-        'skipped' => $outcomes['skipped'] ?? 0,
-    ];
 }

@@ -56,9 +56,8 @@ function pmir_admin_tabs(): array
 {
     return [
         'settings' => __('Settings', 'post-mirror'),
-        'lists' => __('Lists', 'post-mirror'),
+        'not-imported' => __('Not imported', 'post-mirror'),
         'reconcile' => __('Reconcile', 'post-mirror'),
-        'report' => __('Report', 'post-mirror'),
     ];
 }
 
@@ -359,12 +358,10 @@ function pmir_render_admin_page(): void
         </nav>
         <?php pmir_render_fetch_result(); ?>
         <?php
-        if ($tab === 'lists') {
-            pmir_render_lists_tab();
+        if ($tab === 'not-imported') {
+            pmir_render_not_imported_tab();
         } elseif ($tab === 'reconcile') {
             pmir_render_reconcile_tab();
-        } elseif ($tab === 'report') {
-            pmir_render_report_tab();
         } else {
             pmir_render_settings_tab();
         }
@@ -436,9 +433,6 @@ function pmir_render_settings_tab(): void
                 <td><input type="text" readonly="readonly" id="pmir_status_url" class="large-text code" value="<?php echo esc_attr($status_url); ?>" /></td>
             </tr>
         </table>
-
-        <h2><?php esc_html_e('Fetch a post', 'post-mirror'); ?></h2>
-        <?php pmir_render_fetch_form(); ?>
 
         <h2><?php echo esc_html__('Status', 'post-mirror'); ?></h2>
         <p>

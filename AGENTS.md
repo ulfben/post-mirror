@@ -21,7 +21,7 @@ WordPress for what you can find yourself, and confirm it. Don't guess.
 - **Ask before you** change the site's configuration or file permissions,
   create a new token, retry a failed or blocked post, or remove anything. A
   missing post may have been deleted on purpose.
-- **Don't edit the queue tables.** Use the **Lists** tab under **Settings >
+- **Don't edit the queue tables.** Use the **Not imported** tab under **Settings >
   Post Mirror** and its Retry button. Don't work around a permission error by
   opening files to everyone or running WordPress as root.
 - **WordPress first.** When WordPress has a function, class or screen for

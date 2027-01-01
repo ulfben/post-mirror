@@ -29,7 +29,7 @@ that the token can be read on the way and to switch the site to HTTPS.
   database access. It does not run as root and needs no separate server or
   account.
 - Only administrators with `manage_options` can open **Settings > Post Mirror**,
-  its **Lists**, **Reconcile** and **Report** tabs, or change its settings. Every form,
+  its **Not imported** and **Reconcile** tabs, or change its settings. Every form,
   fetch button and bulk action has a nonce, and all output is escaped.
 - The plugin has its own queue tables. It does not read or change other
   plugins' data.
